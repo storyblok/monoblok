@@ -1,6 +1,6 @@
 import { coercionBetween } from "@storyblok/schema/internal/codegen";
 
-import type { DiffResult, RemoteSchemaData, SchemaData } from "../../types";
+import type { DiffResult, RemoteSchemaData, SchemaData } from "../types";
 import type { DeclaredRename } from "./declared-renames";
 import type { BreakingChange, ComponentBreakingChanges, RenameMatch } from "./types";
 

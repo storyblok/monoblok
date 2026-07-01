@@ -1,6 +1,6 @@
-import { CommandError } from "../../../../utils";
-import type { RemoteSchemaData, SchemaData } from "../../types";
-import type { BlockRename } from "../../rename-block";
+import { CommandError } from "../../../utils";
+import type { RemoteSchemaData, SchemaData } from "../types";
+import type { BlockRename } from "../rename-block";
 import type { ComponentBreakingChanges } from "./types";
 
 export type DeclaredRename = { block: string; field: string; to: string };

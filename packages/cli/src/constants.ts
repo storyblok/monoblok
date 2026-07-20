@@ -17,6 +17,7 @@ export const commands = {
   SCHEMA: "schema",
   WEBHOOKS: "webhooks",
   TELEMETRY: "telemetry",
+  OAUTH: "oauth",
 } as const;
 
 export const colorPalette = {
@@ -40,6 +41,7 @@ export const colorPalette = {
   STORIES: "#a185ff",
   SCHEMA: "#e91e63",
   TELEMETRY: "#6d6d6d",
+  OAUTH: "#8d60ff",
 } as const;
 
 export interface ReadonlyArray<T> {

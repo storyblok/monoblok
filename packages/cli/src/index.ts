@@ -9,7 +9,6 @@ import { recordTelemetryCommanderExit, recordTelemetryError } from "./lib/teleme
 import { sendTelemetryOnExit } from "./lib/telemetry/telemetry";
 import "./commands/login";
 import "./commands/logout";
-import "./commands/oauth";
 import "./commands/signup";
 import "./commands/user";
 import "./commands/components";

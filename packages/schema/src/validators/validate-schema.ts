@@ -1,10 +1,40 @@
 import type { SchemaFieldLike, SchemaLike } from "./shapes";
 import type { ValidationIssue, ValidationResult } from "./types";
 import { FIELD_TYPES, isLayoutFieldType } from "../field-types";
-import { DERIVED_RESTRICTION_KEYS, EDITOR_RESTRICT_TYPES, TAG_LIST_KEYS } from "../restrictions";
+import {
+  DERIVED_RESTRICTION_KEYS,
+  type DerivedRestrictionKey,
+  EDITOR_RESTRICT_TYPES,
+  TAG_LIST_KEYS,
+} from "../restrictions";
 import { isRecord, toValues } from "./shapes";
 
 const FIELD_TYPE_LIST = FIELD_TYPES.map((value) => `"${value}"`).join(", ");
+
+// TypeScript flags a deprecated key in completions and hover only, never once
+// it is written into an object literal, so these warnings are what surface it.
+const DEPRECATED_FIELD_KEY_FIXES = {
+  component_whitelist: 'Use "allow" with block names or `defineBlock` refs instead.',
+  component_group_whitelist: 'Use "allow" with `defineFolder` refs instead.',
+  component_tag_whitelist: 'Use "allow" with `{ tag: name }` entries instead.',
+  component_denylist: 'Use "deny" with block names or `defineBlock` refs instead.',
+  component_group_denylist: 'Use "deny" with `defineFolder` refs instead.',
+  component_tag_denylist: 'Use "deny" with `{ tag: name }` entries instead.',
+  restrict_components: 'Remove it: "allow" and "deny" derive it.',
+} as const satisfies Record<DerivedRestrictionKey, string>;
+
+const DEPRECATED_BLOCK_KEY_FIXES = {
+  component_group_uuid: 'Use "folder" with a `defineFolder` ref or display path instead.',
+  internal_tag_ids: 'Use "tags" with tag names instead.',
+} as const;
+
+function deprecatedKeysIn<T extends Record<string, string>>(
+  entity: Partial<Record<keyof T, unknown>>,
+  fixes: T,
+): (keyof T & string)[] {
+  return (Object.keys(fixes) as (keyof T & string)[]).filter((key) => entity[key] !== undefined);
+}
+
 function isConditionallyRequired(field: SchemaFieldLike): boolean {
   const settings: unknown = field.conditional_settings;
   if (!Array.isArray(settings)) {
@@ -120,7 +150,8 @@ function validateDimensions(slug: string, dimensions: unknown): ValidationIssue[
  * resolves to a defined datasource; every field declares a known `type`;
  * every `custom` field's `field_type` resolves to a registered field plugin; no
  * field mixes `allow`/`deny` with the wire restriction keys they derive; no
- * layout field is required, statically or by a condition).
+ * layout field is required, statically or by a condition). Warns about
+ * deprecated keys that have a space-independent replacement.
  *
  * @example
  * const result = validateSchema({ blocks: { hero }, datasources: { colors } });
@@ -256,6 +287,20 @@ export function validateSchema(schema: SchemaLike): ValidationResult {
       });
     }
 
+    for (const key of deprecatedKeysIn(block ?? {}, DEPRECATED_BLOCK_KEY_FIXES)) {
+      // Beside `tags`, `internal_tag_ids` is already a `conflicting_block_tags` error.
+      if (key === "internal_tag_ids" && block?.tags !== undefined) {
+        continue;
+      }
+      issues.push({
+        severity: "warning",
+        code: "deprecated_key",
+        path: ["blocks", blockKey, key],
+        entity: blockEntity,
+        message: `${blockLabel.charAt(0).toUpperCase()}${blockLabel.slice(1)} sets deprecated "${key}". ${DEPRECATED_BLOCK_KEY_FIXES[key]}`,
+      });
+    }
+
     const fieldNames = new Set<string>();
     const fields = block?.fields ?? [];
     for (let index = 0; index < fields.length; index++) {
@@ -376,6 +421,22 @@ export function validateSchema(schema: SchemaLike): ValidationResult {
             message: `Field "${fieldName}" sets "${key}" alongside "allow"/"deny", which derives it. Keep one of the two.`,
           });
         }
+      }
+
+      // Beside `allow`/`deny`, each of these keys is either a `conflicting_restriction`
+      // error or a tag list the DSL cannot express next to a name or folder restriction.
+      const deprecatedFieldKeys =
+        field.allow !== undefined || field.deny !== undefined
+          ? []
+          : deprecatedKeysIn(field, DEPRECATED_FIELD_KEY_FIXES);
+      for (const key of deprecatedFieldKeys) {
+        issues.push({
+          severity: "warning",
+          code: "deprecated_key",
+          path: ["blocks", blockKey, fieldName ?? index, key],
+          entity: blockEntity,
+          message: `${fieldLabel} in ${blockLabel} sets deprecated "${key}". ${DEPRECATED_FIELD_KEY_FIXES[key]}`,
+        });
       }
 
       // `restrict_type` selects which restriction dimension the editor reads.

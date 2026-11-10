@@ -3,7 +3,7 @@ import type { Component } from "../../../types";
 import { CommandError, isRecord } from "../../../utils";
 import type { BlockRename } from "../rename-block";
 import type { DiffResult, RemoteSchemaData, SchemaData } from "../types";
-import { pairOf } from "../migrations/declared-renames";
+import { pairOf } from "./migrations/declared-renames";
 
 /** Parses `--rename-block` values, refusing two that rename one block or onto one block. */
 export function parseDeclaredBlockRenames(values: readonly string[]): BlockRename[] {

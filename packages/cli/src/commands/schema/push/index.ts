@@ -31,20 +31,20 @@ import {
 } from "../dimensions";
 import { buildChangesetEntries, executePush, formatDiffOutput } from "./actions";
 import { saveChangeset } from "../changeset";
-import { analyzeBreakingChanges } from "../migrations/analyze";
-import type { BreakingChange, ComponentBreakingChanges } from "../migrations/types";
+import { analyzeBreakingChanges } from "./migrations/analyze";
+import type { BreakingChange, ComponentBreakingChanges } from "./migrations/types";
 import {
   applyDeclaredRenames,
   checkDeclaredRenames,
   type DeclaredRename,
   parseDeclaredRenames,
-} from "../migrations/declared-renames";
+} from "./migrations/declared-renames";
 import {
   migrationTitle,
   renderMigrationCode,
   toMigrationOps,
   writeMigrationFile,
-} from "../migrations/generate";
+} from "./migrations/generate";
 import {
   MIGRATION_FORMATS,
   pendingContentMigrations,

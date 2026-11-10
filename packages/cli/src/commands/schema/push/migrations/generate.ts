@@ -7,9 +7,9 @@ import {
   quoteString,
 } from "@storyblok/schema/internal/codegen";
 
-import { resolvePath } from "../../../utils/filesystem";
-import { buildMigrationFilename } from "../../migrations/migration-filename";
-import { fileTimestamp } from "../utils";
+import { resolvePath } from "../../../../utils/filesystem";
+import { buildMigrationFilename } from "../../../migrations/migration-filename";
+import { fileTimestamp } from "../../utils";
 import type { BreakingChange, ComponentBreakingChanges } from "./types";
 
 /** Returns a safe default literal for a Storyblok field type, or null if no safe default exists. */

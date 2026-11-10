@@ -149,11 +149,12 @@
     "targets": {
       "generate": {
         "dependsOn": [
-          "^build"
+          "^build",
+          "generate:openapi"
         ],
         "outputs": [
-          "{projectRoot}/src/generated/render-map.generated.ts",
-          "{projectRoot}/src/generated/richtext-element-types.generated.ts"
+          "{projectRoot}/src/core/render-map.generated.ts",
+          "{projectRoot}/src/core/richtext-element-types.generated.ts"
         ]
       },
       "generate:openapi": {
@@ -163,10 +164,8 @@
           "openapiCodegen"
         ],
         "outputs": [
-          "{projectRoot}/src/generated/capi",
-          "{projectRoot}/src/generated/mapi",
-          "{projectRoot}/src/generated/overlay",
-          "{projectRoot}/src/generated/types"
+          "{projectRoot}/src/generated",
+          "{projectRoot}/src/generated.sha256"
         ],
         "cache": true,
         "dependsOn": [
@@ -176,10 +175,17 @@
       "build": {
         "dependsOn": [
           "generate",
-          "^build"
+          "^build",
+          "generate:openapi"
         ],
         "outputs": [
           "{projectRoot}/dist/**"
+        ]
+      },
+      "playground": {
+        "dependsOn": [
+          "^build",
+          "generate:openapi"
         ]
       }
     }

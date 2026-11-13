@@ -1,6 +1,6 @@
 import { colorPalette } from "../constants";
 import type { SessionState } from "../session";
-import { CommandError, handleError } from "./error";
+import { handleError, NotLoggedInError } from "./error";
 import chalk from "chalk";
 
 type AuthenticatedSessionState = SessionState & {
@@ -28,7 +28,9 @@ export function requireAuthentication(
 ): state is AuthenticatedSessionState {
   if (!state.isLoggedIn || !state.password || !state.region) {
     handleError(
-      new CommandError(notLoggedInMessage((command) => chalk.hex(colorPalette.PRIMARY)(command))),
+      new NotLoggedInError(
+        notLoggedInMessage((command) => chalk.hex(colorPalette.PRIMARY)(command)),
+      ),
       verbose,
     );
     return false;

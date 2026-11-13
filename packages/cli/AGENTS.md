@@ -58,6 +58,10 @@ Throw the typed errors from `src/utils/error/`: `APIError` (ID from `API_ERRORS`
 Exception: the CRUD commands built on `src/lib/crud/` report errors through `reportError()` in
 `src/lib/crud/errors.ts`; every other command uses `handleError()`.
 
+Telemetry reports an error by its class name (`TimeoutError` → `TIMEOUT_ERROR`), so give new error
+classes a name that reads as a code. A command that exits non-zero to report a result, not a
+failure, calls `recordTelemetryFindings()`; any other non-zero exit counts as an error.
+
 ## Tests
 
 Follow `docs/testing-patterns.md`. CLI specifics:

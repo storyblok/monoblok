@@ -896,6 +896,9 @@ importers:
       read-package-up:
         specifier: ^11.0.0
         version: 11.0.0
+      std-env:
+        specifier: ^4.3.0
+        version: 4.3.0
     devDependencies:
       '@release-it/conventional-changelog':
         specifier: 10.0.0
@@ -35560,6 +35563,7 @@ snapshots:
       open: 10.2.0
       pathe: 2.0.3
       read-package-up: 11.0.0
+      std-env: 4.3.0
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil

@@ -23,7 +23,7 @@ import type { ChangesetData, SchemaData } from "../types";
 import { loadSchema } from "../load-schema";
 import { diffSchema } from "../diff-schema";
 import { fetchRemoteSchema, localToNormalized, remoteToNormalized } from "../actions";
-import { buildGroupPathByUuid } from "../folders";
+import { buildFolderByPath } from "../folders";
 import {
   describeDimensionConflicts,
   describeDuplicateDimensions,
@@ -731,12 +731,7 @@ schemaCommand
           (d) => d.type === "folder" && d.action === "stale",
         );
         if (staleFolders.length > 0) {
-          const uuidByPath = new Map<string, string>();
-          for (const [uuid, segments] of buildGroupPathByUuid([
-            ...remote.componentFolders.values(),
-          ])) {
-            uuidByPath.set(segments.join("/"), uuid);
-          }
+          const remoteFolderByPath = buildFolderByPath([...remote.componentFolders.values()]);
           // Only components that survive the push are truly ungrouped. A stale
           // component inside the folder is being deleted, not ungrouped, so it
           // must not inflate the count.
@@ -746,7 +741,7 @@ schemaCommand
               .map((d) => d.name),
           );
           for (const folder of staleFolders) {
-            const uuid = uuidByPath.get(folder.name);
+            const uuid = remoteFolderByPath.get(folder.name)?.uuid;
             if (!uuid) {
               continue;
             }

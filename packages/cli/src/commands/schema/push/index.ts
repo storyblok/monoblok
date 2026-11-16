@@ -793,12 +793,10 @@ schemaCommand
 
       failOnUnanswered();
 
-      // 8. Save changeset
+      // 8. Build changeset
       const resolvedPath = resolvePath(basePath, "");
-      const timestamp = new Date().toISOString();
-
       const changeset: ChangesetData = {
-        timestamp,
+        timestamp: new Date().toISOString(),
         spaceId: Number(space),
         remote: {
           components: rawComponents,
@@ -808,12 +806,14 @@ schemaCommand
         changes: buildChangesetEntries(diffResult, local, remote, { delete: options.delete }),
         migrations: contentMigrationIds(generatedMigrations?.files ?? []),
       };
-      const changesetPath = await saveChangeset(resolvedPath, changeset);
-      logger.info("Changeset saved", { path: displayPath(changesetPath, basePath) });
 
       // 9. Execute push (skipped when nothing to push).
       let pushResult: Awaited<ReturnType<typeof executePush>> | null = null;
       if (!nothingToPush) {
+        // Saved before the push so that a push failing midway can still be rolled back.
+        const changesetPath = await saveChangeset(resolvedPath, changeset);
+        logger.info("Changeset saved", { path: displayPath(changesetPath, basePath) });
+
         const pushSpinner = ui.createSpinner("Pushing schema...");
         const stalledRenames = new Set<string>();
         const pushedComponents = new Set<string>();

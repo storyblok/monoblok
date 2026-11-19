@@ -20,8 +20,7 @@ describe("createPreviewHandler", () => {
         </details>
       </main>
     `;
-    // The handler is created while the page still matches the server render;
-    // the user's interaction happens afterwards.
+    // Created before the user interacts, while the page matches the server render.
     const handler = createPreviewHandler({ debounceMs: 0 });
 
     const details = document.querySelector("details") as HTMLDetailsElement;

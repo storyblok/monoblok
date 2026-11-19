@@ -113,9 +113,11 @@ describe("morphStoryblokDom", () => {
   it("preserves matching block attributes when preserveElementAttributes is enabled", () => {
     document.body.innerHTML = `
       <main data-blok-uid="main">
-        <div data-blok-uid="block" data-client-state="open">Before</div>
+        <div data-blok-uid="block">Before</div>
       </main>
     `;
+    captureServerAttributes(document.body);
+    document.querySelector('[data-blok-uid="block"]')!.setAttribute("data-client-state", "open");
     const nextBody = document.implementation.createHTMLDocument().body;
     nextBody.innerHTML = `
       <main data-blok-uid="main">
@@ -247,6 +249,55 @@ describe("morphStoryblokDom", () => {
       );
 
       expect(section().getAttribute("class")).toBe("raised");
+    });
+
+    it("applies an attribute the server removes on an element without a stored render", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" class="raised">A</section>`;
+
+      morphStoryblokDom(document.body, renderNext(`<section data-blok-uid="hero">A</section>`), {
+        preserveElementAttributes: true,
+      });
+      expect(section().hasAttribute("class")).toBe(false);
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="flat">A</section>`),
+        { preserveElementAttributes: true },
+      );
+      expect(section().getAttribute("class")).toBe("flat");
+    });
+
+    it("merges class names, so a client-added class doesn't block a server class change", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" class="hero base">A</section>`;
+      captureServerAttributes(document.body);
+      section().classList.add("is-visible");
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="hero raised">A</section>`),
+        { preserveElementAttributes: true },
+      );
+      expect(section().getAttribute("class")).toBe("hero raised is-visible");
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="hero base">A</section>`),
+        { preserveElementAttributes: true },
+      );
+      expect(section().getAttribute("class")).toBe("hero base is-visible");
+    });
+
+    it("keeps a class the client removed removed while applying server class changes", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" class="hero base is-hidden">A</section>`;
+      captureServerAttributes(document.body);
+      section().classList.remove("is-hidden");
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="hero raised is-hidden">A</section>`),
+        { preserveElementAttributes: true },
+      );
+      expect(section().getAttribute("class")).toBe("hero raised");
     });
   });
 

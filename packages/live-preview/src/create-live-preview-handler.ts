@@ -80,8 +80,7 @@ export function createLivePreviewHandler<TStory extends Story = Story>(
   let active = true;
 
   if (options.morph?.preserveElementAttributes) {
-    // The page is still as the server rendered it: record that, so client
-    // attribute changes made before the first update survive it.
+    // The page still matches the server render here.
     captureServerAttributes(options.currentRoot());
   }
 

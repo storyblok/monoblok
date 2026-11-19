@@ -1,6 +1,6 @@
 # ADR-0004: OpenAPI Specs Pulled on Demand
 
-**Status:** Superseded by [ADR-0026](0026-public-openapi-specs-generated-on-build.md)  
+**Status:** Superseded by [ADR-0040](adr-0040.md)  
 **Date:** 2026-05-27
 
 ## Context

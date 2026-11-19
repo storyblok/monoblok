@@ -60,4 +60,25 @@ describe("createPreviewHandler", () => {
     expect(after.classList.contains("client-added")).toBe(true);
     expect(after.querySelector("p")?.textContent).toBe("Updated content");
   });
+
+  it("unmounts the framework of an island the update removed", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<main data-blok-uid="main"><astro-island component-url="/Counter.jsx"></astro-island></main>`;
+    const handler = createPreviewHandler({ debounceMs: 0 });
+    const unmounted = vi.fn();
+    document.querySelector("astro-island")!.addEventListener("astro:unmount", unmounted);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(`<main data-blok-uid="main"></main>`)),
+    );
+
+    await handler.handle({
+      action: "input",
+      story: { id: 1, content: { component: "page", _uid: "1" } },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelector("astro-island")).toBeNull();
+    expect(unmounted).toHaveBeenCalledOnce();
+  });
 });

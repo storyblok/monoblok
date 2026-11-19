@@ -50,6 +50,10 @@ export const textFormBlock = defineBlock({
       description: "Displayed at the top, bold font",
       translatable: true,
       type: "textarea",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        customize_toolbar: true,
+      } as object),
     }),
     defineField("main_text", {
       allow: [

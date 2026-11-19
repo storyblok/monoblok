@@ -15,6 +15,21 @@ export const newsletterSectionBlock = defineBlock({
     defineField("headline", {
       type: "text",
     }),
+    defineField("headline_size", {
+      default_value: "normal",
+      options: [
+        {
+          name: "Normal",
+          value: "normal",
+        },
+        {
+          name: "Big",
+          value: "big",
+        },
+      ],
+      type: "option",
+      use_uuid: true,
+    }),
     defineField("text", {
       customize_toolbar: true,
       toolbar: ["bold", "italic", "strike", "underline", "paragraph"],
@@ -44,21 +59,6 @@ export const newsletterSectionBlock = defineBlock({
       ],
       source: "internal",
       type: "custom",
-    }),
-    defineField("headline_size", {
-      default_value: "normal",
-      options: [
-        {
-          name: "Normal",
-          value: "normal",
-        },
-        {
-          name: "Big",
-          value: "big",
-        },
-      ],
-      type: "option",
-      use_uuid: true,
     }),
   ],
 });

@@ -138,6 +138,7 @@ export const partnerBlock = defineBlock({
       ],
       field_type: "native-color-picker",
       key: "custom_background_color",
+      options: [],
       type: "custom",
     }),
     defineField("company_size", {

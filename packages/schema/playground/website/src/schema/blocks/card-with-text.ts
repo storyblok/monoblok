@@ -16,6 +16,10 @@ export const cardWithTextBlock = defineBlock({
       source: "internal",
       type: "option",
       use_uuid: true,
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        filetypes: ["images"],
+      } as object),
     }),
     defineField("title", {
       required: true,

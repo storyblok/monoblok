@@ -13,6 +13,11 @@ export const quizResponseSingleOptionBlock = defineBlock({
     defineField("label", {
       required: true,
       type: "text",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        customize_toolbar: true,
+        toolbar: ["bold", "italic"],
+      } as object),
     }),
     defineField("options", {
       allow: ["quiz_response_option"],

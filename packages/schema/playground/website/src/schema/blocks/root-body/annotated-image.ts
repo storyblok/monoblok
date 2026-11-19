@@ -80,6 +80,7 @@ export const annotatedImageBlock = defineBlock({
     }),
     defineField("source", {
       field_type: "native-color-picker",
+      options: [],
       type: "custom",
     }),
     defineField("alt", {

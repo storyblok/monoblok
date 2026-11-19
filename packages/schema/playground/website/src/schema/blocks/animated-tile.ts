@@ -57,6 +57,11 @@ export const animatedTileBlock = defineBlock({
       description: "One bullet point per row",
       translatable: true,
       type: "textarea",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        customize_toolbar: true,
+        toolbar: ["list"],
+      } as object),
     }),
   ],
 });

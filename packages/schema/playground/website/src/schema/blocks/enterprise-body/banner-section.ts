@@ -17,6 +17,11 @@ export const bannerSectionBlock = defineBlock({
       filetypes: ["images"],
       type: "asset",
     }),
+    defineField("video_url", {
+      description: "Must be a youtube embed url:\nhttps://www.youtube.com/embed/PUT_VIDEO_ID_HERE",
+      regex: "^https:\\/\\/www\\.youtube\\.com\\/embed\\/[\\w-]{11}(\\?[\\w&=-]*)?$",
+      type: "text",
+    }),
     defineField("sub_headline", {
       translatable: true,
       type: "text",
@@ -34,11 +39,6 @@ export const bannerSectionBlock = defineBlock({
       allow: ["enterprise_cta"],
       maximum: 2,
       type: "bloks",
-    }),
-    defineField("video_url", {
-      description: "Must be a youtube embed url:\nhttps://www.youtube.com/embed/PUT_VIDEO_ID_HERE",
-      regex: "^https:\\/\\/www\\.youtube\\.com\\/embed\\/[\\w-]{11}(\\?[\\w&=-]*)?$",
-      type: "text",
     }),
   ],
 });

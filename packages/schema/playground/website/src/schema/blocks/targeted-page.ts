@@ -143,6 +143,10 @@ export const targetedPageBlock = defineBlock({
     }),
     defineField("hide_date", {
       type: "boolean",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        use_uuid: true,
+      } as object),
     }),
   ],
 });

@@ -12,6 +12,10 @@ export const contentBoardListBlock = defineBlock({
       translatable: true,
       type: "text",
     }),
+    defineField("items", {
+      allow: ["content_board_list_item"],
+      type: "bloks",
+    }),
     defineField("text", {
       translatable: true,
       type: "textarea",
@@ -40,10 +44,6 @@ export const contentBoardListBlock = defineBlock({
       ],
       source: "internal",
       type: "custom",
-    }),
-    defineField("items", {
-      allow: ["content_board_list_item"],
-      type: "bloks",
     }),
   ],
 });

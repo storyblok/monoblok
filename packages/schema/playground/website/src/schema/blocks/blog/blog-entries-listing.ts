@@ -1,4 +1,4 @@
-import { defineBlock, defineField } from "@storyblok/schema";
+import { defineBlock } from "@storyblok/schema";
 
 import { blogFolder } from "../../folders";
 

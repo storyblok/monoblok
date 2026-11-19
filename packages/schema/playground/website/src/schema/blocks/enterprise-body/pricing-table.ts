@@ -26,6 +26,11 @@ export const pricingTableBlock = defineBlock({
       folder_slug: "pricing/pricing-features/general",
       source: "internal_stories",
       type: "options",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        maximum: 1,
+        minimum: 0,
+      } as object),
     }),
     defineField("content", {
       allow: ["pricing_table_section"],

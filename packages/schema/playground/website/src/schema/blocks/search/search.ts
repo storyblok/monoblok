@@ -17,21 +17,41 @@ export const searchBlock = defineBlock({
       allow: ["featured_search_result"],
       maximum: 10,
       type: "bloks",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        folder_slug: "tc/,tp/",
+        source: "internal_stories",
+      } as object),
     }),
     defineField("featured_blog_entries", {
       allow: ["featured_search_result"],
       maximum: 4,
       type: "bloks",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        folder_slug: "mp/",
+        source: "internal_stories",
+      } as object),
     }),
     defineField("featured_docs", {
       allow: ["featured_search_result"],
       maximum: 10,
       type: "bloks",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        folder_slug: "docs/,faq/",
+        source: "internal_stories",
+      } as object),
     }),
     defineField("featured_pages", {
       allow: ["featured_search_result"],
       maximum: 10,
       type: "bloks",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        source: "internal_stories",
+        use_uuid: true,
+      } as object),
     }),
     defineField("tab-5778798d-1f32-4319-9613-3b7157cb2ee0", {
       display_name: "Settings",

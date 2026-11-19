@@ -18,6 +18,10 @@ export const textLogosLinksGroupBlock = defineBlock({
       minimum: 1,
       required: true,
       type: "bloks",
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        filetypes: ["images"],
+      } as object),
     }),
     defineField("link_text", {
       required: true,

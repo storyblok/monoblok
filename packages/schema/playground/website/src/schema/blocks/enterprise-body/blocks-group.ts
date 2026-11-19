@@ -49,6 +49,10 @@ export const blocksGroupBlock = defineBlock({
       source: "internal",
       type: "option",
       use_uuid: true,
+      // Untyped: `schema push` writes these back. Delete them to remove them from the space.
+      ...({
+        filetypes: ["images"],
+      } as object),
     }),
     defineField("background_image_alignment", {
       conditional_settings: [

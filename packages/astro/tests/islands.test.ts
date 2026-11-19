@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { morphStoryblokDom } from "@storyblok/live-preview";
+import { unmountDetachedIslands, updateIsland } from "../src/live-preview/islands";
+
+const island = (props: string, inner: string, extra = "") =>
+  `<astro-island uid="u" component-url="/Counter.jsx" component-export="default" renderer-url="/react.js" props='${props}' client="load" ${extra}>${inner}</astro-island>`;
+
+const morph = (html: string) => {
+  const nextBody = document.implementation.createHTMLDocument().body;
+  nextBody.innerHTML = html;
+  morphStoryblokDom(document.body, nextBody, {
+    preserveElementAttributes: true,
+    onBeforeElUpdated: updateIsland,
+  });
+};
+
+const counter = (count: string, headline: string) =>
+  `<div><pre>${count}</pre><p>${headline}</p></div>`;
+
+describe("updateIsland", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("hands new props to a hydrated island without touching its DOM", () => {
+    // Hydrated (no `ssr`), and the user clicked "+" twice.
+    document.body.innerHTML = `<main>${island('{"h":"Old"}', counter("2", "Old"))}</main>`;
+    const live = document.querySelector("astro-island")!;
+    const mutations: string[] = [];
+    new MutationObserver((records) => {
+      mutations.push(...records.map((record) => record.attributeName ?? record.type));
+    }).observe(live, { attributes: true, childList: true, subtree: true, characterData: true });
+
+    morph(`<main>${island('{"h":"New"}', counter("0", "New"), "ssr")}</main>`);
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.getAttribute("props")).toBe('{"h":"New"}');
+    expect(live.querySelector("pre")!.textContent).toBe("2");
+    return Promise.resolve().then(() => {
+      // `ssr` first: the renderer re-renders only an island marked `ssr`.
+      expect(mutations).toEqual(["ssr", "props"]);
+    });
+  });
+
+  it("leaves a hydrated island alone when its props didn't change", () => {
+    document.body.innerHTML = `<main>${island('{"h":"A"}', counter("2", "A"))}</main>`;
+
+    morph(`<main>${island('{"h":"A"}', counter("0", "A"), "ssr")}<p>New sibling</p></main>`);
+
+    const live = document.querySelector("astro-island")!;
+    expect(live.hasAttribute("ssr")).toBe(false);
+    expect(live.querySelector("pre")!.textContent).toBe("2");
+    expect(document.querySelector("main > p")!.textContent).toBe("New sibling");
+  });
+
+  it("morphs an island that hasn't hydrated yet like any other element", () => {
+    document.body.innerHTML = `<main>${island('{"h":"Old"}', counter("0", "Old"), "ssr")}</main>`;
+
+    morph(`<main>${island('{"h":"New"}', counter("0", "New"), "ssr")}</main>`);
+
+    expect(document.querySelector("astro-island p")!.textContent).toBe("New");
+  });
+
+  it("replaces a hydrated island when its slot content changes", () => {
+    document.body.innerHTML = `<main>${island("{}", "<div><astro-slot>Old</astro-slot></div>")}</main>`;
+    const live = document.querySelector("astro-island")!;
+
+    morph(`<main>${island("{}", "<div><astro-slot>New</astro-slot></div>", "ssr")}</main>`);
+
+    const replaced = document.querySelector("astro-island")!;
+    expect(replaced).not.toBe(live);
+    expect(replaced.hasAttribute("ssr")).toBe(true);
+    expect(replaced.querySelector("astro-slot")!.textContent).toBe("New");
+  });
+
+  it("replaces a hydrated island when it renders a different component", () => {
+    document.body.innerHTML = `<main>${island("{}", counter("2", "A"))}</main>`;
+    const live = document.querySelector("astro-island")!;
+
+    morph(
+      `<main>${island("{}", counter("0", "A"), "ssr").replace("/Counter.jsx", "/Other.jsx")}</main>`,
+    );
+
+    expect(document.querySelector("astro-island")).not.toBe(live);
+    expect(document.querySelector("astro-island")!.getAttribute("component-url")).toBe(
+      "/Other.jsx",
+    );
+  });
+
+  it("compares slots against the last server render, not the hydrated DOM", () => {
+    const nested = (extra: string, count: string) =>
+      `<astro-island component-url="/Nested.jsx" props="{}" ${extra}><b>${count}</b></astro-island>`;
+    const outer = (props: string, extra: string, count: string) =>
+      island(props, `<div><astro-slot>${nested(extra, count)}</astro-slot></div>`, extra);
+    document.body.innerHTML = `<main>${outer('{"h":"A"}', "", "0")}</main>`;
+
+    // First update: no server record yet, and the nested island's DOM is the
+    // server's, so the outer island is kept.
+    morph(`<main>${outer('{"h":"B"}', "ssr", "0")}</main>`);
+    const live = document.querySelector("astro-island")!;
+    live.removeAttribute("ssr");
+    // The nested island hydrates and changes its own DOM.
+    live.querySelector("astro-island")!.removeAttribute("ssr");
+    live.querySelector("b")!.textContent = "5";
+
+    morph(`<main>${outer('{"h":"C"}', "ssr", "0")}</main>`);
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.querySelector("b")!.textContent).toBe("5");
+  });
+});
+
+describe("unmountDetachedIslands", () => {
+  it("dispatches astro:unmount on islands no longer in the page", () => {
+    document.body.innerHTML = `<main><astro-island id="kept"></astro-island><astro-island id="removed"></astro-island></main>`;
+    const islands = Array.from(document.querySelectorAll("astro-island"));
+    const unmounted = vi.fn();
+    for (const element of islands) {
+      element.addEventListener("astro:unmount", () => unmounted(element.id));
+    }
+
+    document.querySelector("#removed")!.remove();
+    unmountDetachedIslands(islands);
+
+    expect(unmounted).toHaveBeenCalledExactlyOnceWith("removed");
+  });
+});

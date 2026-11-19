@@ -567,6 +567,9 @@ request. `storyblokPreviewMiddleware` captures it, and `getPayload()` returns it
 - Elements with the `data-preserve-state` attribute keep their content across updates, regardless of
   focus.
 - Updates keep attribute changes made in the browser, such as an open `<details>` element.
+- Hydrated islands keep their component state. An update passes new props to the component and
+  leaves the island's DOM to its framework. A changed component or slot content replaces the island,
+  which resets its state.
 
 ```html
 <div data-preserve-state></div>

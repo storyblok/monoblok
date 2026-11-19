@@ -65,3 +65,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   Component implementation, and the root import resolves to the Server Component one in RSC.
 - `adr-0033.md`: `migrations run` and `rollback` handle both migration functions and content
   migrations.
+- `adr-0034.md`: `schema push --typed` generates typed content migrations against committed schema
+  snapshots.

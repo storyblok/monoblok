@@ -27,17 +27,13 @@ export type DomMorphOptions = {
    */
   preserveStateAttribute?: string;
   /**
-   * Keep attributes the client changed, added, or removed since the last
-   * server render (an opened `<details>`, a class toggled by a script)
-   * instead of resetting them to the next render's values. Attributes the
-   * client never touched still follow the server, so a server-driven change
-   * (a new image `src`, a `class` derived from a field) is applied either
-   * way. When the client and the server both changed the same attribute,
-   * the client's value wins.
+   * Keep attributes the client changed since the last server render (an
+   * opened `<details>`, a class added by a script). Attributes it didn't
+   * touch still follow the next render. `class` is merged per class name;
+   * for any other attribute both sides changed, the client wins.
    *
-   * Off by default: the next render's attributes are applied verbatim. To
-   * protect one specific element or subtree completely (e.g. a framework
-   * island), use `preserveStateAttribute` instead.
+   * Off by default. To freeze a whole subtree (e.g. a framework island), use
+   * `preserveStateAttribute` instead.
    */
   preserveElementAttributes?: boolean;
   /** Additional element update policy applied after the default policy. */
@@ -67,9 +63,8 @@ export type DomMorphResult = {
  * match in document order is used.
  *
  * This mutates `nextRoot`: the focused element gets `focusedAttribute` set on
- * it, and, with `preserveElementAttributes` on, elements carrying client-side
- * attribute changes have them written onto their `nextRoot` counterpart.
- * Don't reuse or cache `nextRoot` afterwards.
+ * it, and, with `preserveElementAttributes` on, client attribute changes are
+ * written onto it. Don't reuse or cache `nextRoot` afterwards.
  *
  * Skips the morph entirely (no DOM mutations, no `onBeforeElUpdated` calls)
  * when the relevant subtree (the focused element, or `currentRoot`/`nextRoot`
@@ -160,8 +155,6 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
       preserveClientAttributes(fromEl, toEl, options.keyAttribute);
       const shouldUpdate = options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
       if (shouldUpdate !== false) {
-        // morphdom keeps `fromEl` and syncs it to `toEl`, so `fromEl` now
-        // stands for this server render.
         serverAttributes.set(fromEl, nextServerAttributes);
       }
       return shouldUpdate;
@@ -265,11 +258,7 @@ function preserveInteractiveState(fromEl: Element, toEl: Element): void {
 /** Attributes whose live state lives on properties handled by `preserveInteractiveState`, not on the attribute copied here. */
 const INTERACTIVE_STATE_ATTRIBUTES = new Set(["value", "checked", "selected"]);
 
-/**
- * Attributes of each live element as the server last rendered them: the base
- * of the three-way merge in `preserveClientAttributes`. A `WeakMap`, so
- * elements removed from the page don't leak.
- */
+/** Each live element's attributes as the server last rendered them: the base of the merge in `preserveClientAttributes`. */
 const serverAttributes = new WeakMap<Element, Map<string, string>>();
 
 function readAttributes(element: Element): Map<string, string> {
@@ -277,11 +266,9 @@ function readAttributes(element: Element): Map<string, string> {
 }
 
 /**
- * Records the attributes of `root` and its descendants as server-rendered,
- * so client-side changes made afterwards (before the first live update) can
- * be told apart from the server's. Call it while the DOM still matches the
- * server render, e.g. when the live-preview handler is created. Elements
- * that already have a record keep it.
+ * Records the attributes of `root` and its descendants as the server render,
+ * so client changes made before the first update are kept. Call it while the
+ * DOM still matches the server render.
  */
 export function captureServerAttributes(root: Element): void {
   for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
@@ -291,35 +278,40 @@ export function captureServerAttributes(root: Element): void {
   }
 }
 
-/**
- * Writes attributes the client changed since the last server render onto
- * `toEl`, so morphdom keeps them, and leaves every other attribute at the
- * next render's value. Without a record of the last render (an element the
- * client inserted), only attributes the next render doesn't define are kept.
- */
+/** Writes client changes since the last server render onto `toEl`, so morphdom keeps them. */
 function preserveClientAttributes(fromEl: Element, toEl: Element, keyAttribute: string): void {
   // A different block reusing this element: none of its state applies.
   if (fromEl.getAttribute(keyAttribute) !== toEl.getAttribute(keyAttribute)) {
     return;
   }
   const isMergeable = (name: string) =>
-    name !== keyAttribute && !INTERACTIVE_STATE_ATTRIBUTES.has(name);
-  const base = serverAttributes.get(fromEl);
+    name !== keyAttribute && name !== "class" && !INTERACTIVE_STATE_ATTRIBUTES.has(name);
+  // No stored render: assume no client changes, so the next render applies as is.
+  const base = serverAttributes.get(fromEl) ?? readAttributes(fromEl);
 
   for (const { name, value } of Array.from(fromEl.attributes)) {
-    if (!isMergeable(name)) {
-      continue;
-    }
-    const isClientChange = base ? base.get(name) !== value : !toEl.hasAttribute(name);
-    if (isClientChange) {
+    if (isMergeable(name) && base.get(name) !== value) {
       toEl.setAttribute(name, value);
     }
   }
 
   // Attributes the client removed stay removed, unless the server changed them too.
-  base?.forEach((value, name) => {
+  base.forEach((value, name) => {
     if (isMergeable(name) && !fromEl.hasAttribute(name) && toEl.getAttribute(name) === value) {
       toEl.removeAttribute(name);
+    }
+  });
+
+  // Merged per class name, so a class a script toggled doesn't block field-derived ones.
+  const baseClasses = new Set(base.get("class")?.split(/\s+/).filter(Boolean));
+  for (const className of Array.from(fromEl.classList)) {
+    if (!baseClasses.has(className)) {
+      toEl.classList.add(className);
+    }
+  }
+  baseClasses.forEach((className) => {
+    if (!fromEl.classList.contains(className)) {
+      toEl.classList.remove(className);
     }
   });
 }

@@ -3,11 +3,40 @@ Ships in 1.0.0: keep the current page as `v0.mdx` before these changes land in `
 -->
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#createapiclient -->
-<!-- Replaces the `fetch` row of the `createApiClient()` options table. -->
+<!-- Replaces the `inlineRelations` and `fetch` rows of the `createApiClient()` options table, and removes its `circularRelations` row. -->
 
-| Option  | Description                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fetch` | A custom `fetch` implementation to use instead of the global `fetch`. Useful for testing or platform-specific fetch wrappers. The wrapper must return the original `Response`. If it returns a rebuilt one (`new Response(body, init)`, response interceptors, Next.js `cacheComponents` prerender caches), an app that reads no stories may see publishes only once cached entries expire. |
+| Option            | Description                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inlineRelations` | If `true`, the client replaces resolved relation UUIDs in story content with full story objects, up to two levels deep. Defaults to `false`. Refer to [inline relations](#inline-relations).                                                                                                                                                                                                |
+| `fetch`           | A custom `fetch` implementation to use instead of the global `fetch`. Useful for testing or platform-specific fetch wrappers. The wrapper must return the original `Response`. If it returns a rebuilt one (`new Response(body, init)`, response interceptors, Next.js `cacheComponents` prerender caches), an app that reads no stories may see publishes only once cached entries expire. |
+
+<!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#inline-relations -->
+<!-- Replaces the last item of the "When enabled:" list (`Stories that reference each other…`). -->
+
+- Related stories are inlined up to two levels deep, and the result is never circular. Refer to
+  [relation depth](#relation-depth).
+
+<!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#inline-relations -->
+<!-- Removes the caution aside about cyclic object references, including both `devalue` examples. -->
+
+<!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#circular-relations -->
+<!-- Replaces the whole "Circular relations" section, heading and badge included. -->
+
+## Relation depth
+
+With `inlineRelations: true`, the client inlines the relations of the requested stories and the
+relations of those related stories, the same way `storyblok-js-client` does. Relations one level
+deeper stay UUID strings, so the result is never circular. `JSON.stringify` and framework features
+that serialize data as JSON (such as Astro island props or Next.js Pages Router props) accept every
+result.
+
+For example, if story A references story B and story B references story A, the client inlines story
+B into story A and a copy of story A into story B. The relation field of that copy keeps the UUID of
+story B.
+
+To read a story below the inlined levels, look up its UUID in the `rels` array of the response. If
+the story isn't in `rels`, fetch it with the `by_uuids` query parameter of
+[`client.stories.list()`](#clientstorieslist).
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#caching -->
 <!-- Replaces the `cv` and `flush` rows of the `cache` options table. -->

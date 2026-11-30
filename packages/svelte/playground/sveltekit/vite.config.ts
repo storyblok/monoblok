@@ -5,8 +5,8 @@ import { resolve } from "pathe";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 
 export default defineConfig({
-  // Kit 3 looks for a legacy `svelte.config.js` in the root, which defaults to the cwd. Tools that load
-  // this config from the package directory would find the package's own `svelte.config.js`.
+  // The root defaults to the cwd. Pin it so tools that load this config from another directory (e.g.
+  // the package directory) still resolve this app.
   root: import.meta.dirname,
   plugins: [sveltekit({ adapter: adapter() }), basicSsl()],
   resolve: {

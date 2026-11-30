@@ -4,8 +4,8 @@ This tests the infinite loop prevention - without it, this would cause:
 HeadingWithRichText -> StoryblokRichText -> HeadingWithRichText -> ...
 -->
 <script lang="ts">
-  import type { StoryblokSvelteRichTextProps } from '$lib/richtext-helpers';
-  import StoryblokRichText from '$lib/components/StoryblokRichText.svelte';
+  import type { StoryblokSvelteRichTextProps } from '../../lib/richtext-helpers';
+  import StoryblokRichText from '../../lib/components/StoryblokRichText.svelte';
 
   const { attrs, content, context }: StoryblokSvelteRichTextProps<'heading'> = $props();
   const level = $derived(attrs?.level || 1);

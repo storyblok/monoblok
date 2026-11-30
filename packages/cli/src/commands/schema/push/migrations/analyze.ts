@@ -148,72 +148,86 @@ export function detectRenames(
   const splits: RenameDetectionResult["splits"] = [];
   const usedRemoved = new Set<string>();
   const usedAdded = new Set<string>();
-
-  // Group added fields by type for efficient candidate lookup
-  const addedByType = new Map<string, FieldClassification["added"]>();
-  for (const addedField of added) {
-    if (!addedByType.has(addedField.type)) {
-      addedByType.set(addedField.type, []);
-    }
-    addedByType.get(addedField.type)!.push(addedField);
-  }
-
   const isSinglePair = removed.length === 1 && added.length === 1;
 
-  for (const removedField of removed) {
-    const candidates = addedByType.get(removedField.type) ?? [];
-    const availableCandidates = candidates.filter((c) => !usedAdded.has(c.field));
-    if (availableCandidates.length === 0) {
-      continue;
-    }
-
-    const ranked = availableCandidates
-      .map((candidate) => ({
-        field: candidate.field,
-        score: nameSimilarity(removedField.field, candidate.field),
+  /** The new fields of the same type that could hold `removedField`, best match first. */
+  const candidatesFor = (removedField: FieldClassification["removed"][number]) =>
+    added
+      .filter(
+        (addedField) => addedField.type === removedField.type && !usedAdded.has(addedField.field),
+      )
+      .map((addedField) => ({
+        field: addedField.field,
+        score: nameSimilarity(removedField.field, addedField.field),
       }))
+      .filter((candidate) => isSinglePair || candidate.score >= MIN_RENAME_SCORE)
       .sort((a, b) => b.score - a.score);
-    const [best] = ranked;
-    const bestCandidate = { field: best.field };
-    const bestScore = best.score;
 
-    if (!isSinglePair && bestScore < MIN_RENAME_SCORE) {
-      continue;
-    }
-
-    // Several new fields named about as closely as the best one, such as
-    // `full_name` → `given_name` and `family_name`, are more likely a split
-    // than a rename of one of them. Unless another removed field of the same
-    // type is a candidate for them too: `first_name` and `last_name` →
-    // `given_name` and `family_name` are two renames.
+  // Several new fields named about as closely as the best one, such as
+  // `full_name` → `given_name` and `family_name`, are more likely a split
+  // than a rename of one of them. Unless another removed field of the same
+  // type fits one of them at least as well, as `last_name` does next to
+  // `first_name`: names can't tell a split from renames then, so assume
+  // neither for that type, and content doesn't move to the wrong field unasked.
+  const ambiguousTypes = new Set<string>();
+  for (const removedField of removed) {
+    const ranked = candidatesFor(removedField);
     const comparable = ranked.filter(
-      (candidate) =>
-        candidate.score >= MIN_RENAME_SCORE && candidate.score >= bestScore * SPLIT_SCORE_RATIO,
+      (candidate) => candidate.score >= ranked[0].score * SPLIT_SCORE_RATIO,
     );
-    const hasCompetingRemoved = removed.some(
+    if (comparable.length < 2) continue;
+    const fitsAsWell = removed.some(
       (other) =>
         other !== removedField &&
         other.type === removedField.type &&
         !usedRemoved.has(other.field) &&
         comparable.some(
-          (candidate) => nameSimilarity(other.field, candidate.field) >= MIN_RENAME_SCORE,
+          (candidate) => nameSimilarity(other.field, candidate.field) >= candidate.score,
         ),
     );
-    if (comparable.length > 1 && !hasCompetingRemoved) {
-      splits.push({ field: removedField.field, into: comparable.map((c) => c.field) });
-      usedRemoved.add(removedField.field);
-      for (const candidate of comparable) usedAdded.add(candidate.field);
+    if (fitsAsWell) {
+      ambiguousTypes.add(removedField.type);
       continue;
     }
-
-    renames.push({
-      oldField: removedField.field,
-      newField: bestCandidate.field,
-      fieldType: removedField.type,
-    });
+    splits.push({ field: removedField.field, into: comparable.map((c) => c.field) });
     usedRemoved.add(removedField.field);
-    usedAdded.add(bestCandidate.field);
+    for (const candidate of comparable) usedAdded.add(candidate.field);
   }
+
+  // Pair the closest names across all fields first, so the order of the
+  // fields doesn't decide a rename. When two pairings of the same fields fit
+  // equally well, names can't tell them apart either.
+  const pairs = removed
+    .filter(
+      (removedField) =>
+        !usedRemoved.has(removedField.field) && !ambiguousTypes.has(removedField.type),
+    )
+    .flatMap((removedField) =>
+      candidatesFor(removedField).map((candidate) => ({ removedField, ...candidate })),
+    )
+    .sort((a, b) => b.score - a.score);
+  for (const pair of pairs) {
+    const { removedField, field, score } = pair;
+    if (usedRemoved.has(removedField.field) || usedAdded.has(field)) continue;
+    if (ambiguousTypes.has(removedField.type)) continue;
+    const tied = pairs.some(
+      (other) =>
+        other !== pair &&
+        other.score === score &&
+        (other.removedField === removedField || other.field === field) &&
+        !usedRemoved.has(other.removedField.field) &&
+        !usedAdded.has(other.field),
+    );
+    if (tied) {
+      ambiguousTypes.add(removedField.type);
+      continue;
+    }
+    renames.push({ oldField: removedField.field, newField: field, fieldType: removedField.type });
+    usedRemoved.add(removedField.field);
+    usedAdded.add(field);
+  }
+  const removedOrder = removed.map((removedField) => removedField.field);
+  renames.sort((a, b) => removedOrder.indexOf(a.oldField) - removedOrder.indexOf(b.oldField));
 
   const unmatchedRemoved = removed.filter((r) => !usedRemoved.has(r.field));
   const unmatchedAdded = added.filter((a) => !usedAdded.has(a.field));

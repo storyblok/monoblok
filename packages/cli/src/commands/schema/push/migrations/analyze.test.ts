@@ -230,9 +230,31 @@ describe("detectRenames", () => {
     expect(result.unmatchedAdded).toEqual([{ field: "role", type: "text", required: false }]);
   });
 
-  it("should match two renames instead of a split when another removed field competes for the new fields", () => {
+  it.each([
+    ["first_name", "last_name"],
+    ["last_name", "first_name"],
+  ])("should assume no rename when %s and %s fit the new fields equally well", (first, second) => {
+    const removed = [
+      { field: first, type: "text" },
+      { field: second, type: "text" },
+    ];
+    const added = [
+      { field: "given_name", type: "text", required: false },
+      { field: "family_name", type: "text", required: false },
+    ];
+
+    const result = detectRenames(removed, added);
+
+    expect(result.renames).toEqual([]);
+    expect(result.splits).toEqual([]);
+    expect(result.unmatchedRemoved).toEqual(removed);
+    expect(result.unmatchedAdded).toEqual(added);
+  });
+
+  it("should assume no rename when a third removed field fits the new fields as well", () => {
     const removed = [
       { field: "first_name", type: "text" },
+      { field: "middle_name", type: "text" },
       { field: "last_name", type: "text" },
     ];
     const added = [
@@ -242,13 +264,44 @@ describe("detectRenames", () => {
 
     const result = detectRenames(removed, added);
 
-    expect(result.renames).toEqual([
-      { oldField: "first_name", newField: "given_name", fieldType: "text" },
-      { oldField: "last_name", newField: "family_name", fieldType: "text" },
-    ]);
+    expect(result.renames).toEqual([]);
     expect(result.splits).toEqual([]);
-    expect(result.unmatchedRemoved).toEqual([]);
-    expect(result.unmatchedAdded).toEqual([]);
+    expect(result.unmatchedRemoved).toEqual(removed);
+  });
+
+  it("should pair renames by the best match across fields, regardless of field order", () => {
+    const removed = [
+      { field: "image_alt", type: "text" },
+      { field: "images", type: "text" },
+    ];
+    const added = [
+      { field: "image", type: "text", required: false },
+      { field: "alt_text", type: "text", required: false },
+    ];
+
+    const result = detectRenames(removed, added);
+
+    expect(result.renames).toEqual([
+      { oldField: "image_alt", newField: "alt_text", fieldType: "text" },
+      { oldField: "images", newField: "image", fieldType: "text" },
+    ]);
+  });
+
+  it("should assume no split or rename when another removed field fits the new fields as well", () => {
+    const removed = [
+      { field: "full_name", type: "text" },
+      { field: "company_name", type: "text" },
+    ];
+    const added = [
+      { field: "given_name", type: "text", required: false },
+      { field: "family_name", type: "text", required: false },
+    ];
+
+    const result = detectRenames(removed, added);
+
+    expect(result.renames).toEqual([]);
+    expect(result.splits).toEqual([]);
+    expect(result.unmatchedRemoved).toEqual(removed);
   });
 
   it("should propose a split when the other removed fields of its type don't compete for the new fields", () => {

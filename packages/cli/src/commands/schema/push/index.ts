@@ -48,13 +48,9 @@ import {
 } from "../../migrations/content-migrations";
 import { writeLocalComponents } from "./write-local-components";
 import { detectBlockRenames, withBlockRenames, withRenamedBlocks } from "./block-renames";
-import type { BlockRename } from "./block-renames";
-import { countStoriesUsing, describeFolder, foldersNaming } from "./story-folders";
-
-/** Quotes a path for pasting into a shell when it holds characters the shell would split or expand. */
-function shellQuote(path: string): string {
-  return /^[\w./:@-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
-}
+import { countStoriesUsing, renameRepair, shellQuote } from "../rename-block";
+import type { BlockRename } from "../rename-block";
+import { describeFolder, foldersNaming } from "./story-folders";
 
 const describeRename = ({ from, to }: BlockRename): string => `${from} → ${to}`;
 
@@ -158,10 +154,9 @@ schemaCommand
     const summary = { total: 0, succeeded: 0, failed: 0 };
     let generatedMigrations: { files: string[]; changes: ComponentBreakingChanges[] } | undefined;
     const runCommand = "migrations run";
-    const spaceAndPath = `--space ${space}${basePath ? ` --path ${shellQuote(basePath)}` : ""}`;
-    const runMigrations = `storyblok ${runCommand} ${spaceAndPath}`;
-    const renameRepairMigration = ({ from, to }: BlockRename): string =>
-      `a content migration that holds renameBlock({ block: '${from}', to: '${to}' }), written without a .before.ts snapshot (storyblok migrations generate ${to} --format typed --schema ${shellQuote(entryFile)} --no-snapshot ${spaceAndPath})`;
+    const runMigrations = `storyblok ${runCommand} --space ${space}${basePath ? ` --path ${shellQuote(basePath)}` : ""}`;
+    const repairRename = (rename: BlockRename) =>
+      renameRepair(rename, { space, path: basePath, schema: entryFile });
 
     try {
       // 1. Load local schema
@@ -668,11 +663,13 @@ schemaCommand
               ui.info(
                 `Waiting for the space to rename ${from} → ${to} in ${plural(stories, "story", "stories")}...`,
               ),
-            onRenameStalled: (rename, stories) =>
+            onRenameStalled: (rename, stories) => {
+              const repair = repairRename(rename);
               ui.warn(
-                `${plural(stories, "story", "stories")} still ${stories === 1 ? "uses" : "use"} ${rename.from}: the space stopped renaming the block to ${rename.to} in them. Rename it there with ${renameRepairMigration(rename)}, then run it.`,
-              ),
-            renameRepairMigration,
+                `${plural(stories, "story", "stories")} still ${stories === 1 ? "uses" : "use"} ${rename.from}: the space stopped renaming the block to ${rename.to} in them. Rename it there with ${repair.migration}, then run it with ${repair.run}.`,
+              );
+            },
+            renameRepair: repairRename,
           });
         } catch (error) {
           pushSpinner.failed("Failed to push schema");

@@ -14,7 +14,7 @@ import { DEFAULT_SPACE, getID } from "../../__tests__/helpers";
 
 import { loadSchema } from "../load-schema";
 import { delay } from "../../../utils/fetch";
-import { RENAME_STALL_MS, RENAME_TIMEOUT_MS } from "./block-renames";
+import { RENAME_STALL_MS, RENAME_TIMEOUT_MS } from "../rename-block";
 import { getProgram } from "../../../program";
 
 // loadSchema uses jiti to dynamically import TypeScript entry files at runtime.
@@ -1885,7 +1885,7 @@ describe("schema push command", () => {
       ]);
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining(
-          `The space is still renaming banner to hero in the stories that use it. Wait until it finishes, then run schema push again to push the rest of the schema before you run content migrations. If stories still use banner once it stops, rename the block there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE}), and run it.`,
+          `The space is still renaming banner to hero in the stories that use it. Wait until it finishes, then run schema push again to push the rest of the schema before you run content migrations. If stories still use banner once it stops, rename the block there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE}), and run it with storyblok migrations run --space ${DEFAULT_SPACE}. Its dry run (--dry-run) shows how many stories still use banner.`,
         ),
       );
     });
@@ -1913,7 +1913,7 @@ describe("schema push command", () => {
       ]);
       expect(console.warn).toHaveBeenCalledWith(
         expect.stringContaining(
-          `300 stories still use banner: the space stopped renaming the block to hero in them. Rename it there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE}), then run it.`,
+          `300 stories still use banner: the space stopped renaming the block to hero in them. Rename it there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE}), then run it with storyblok migrations run --space ${DEFAULT_SPACE}.`,
         ),
       );
       expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Schema pushed to space"));
@@ -1940,7 +1940,7 @@ describe("schema push command", () => {
 
       expect(console.warn).toHaveBeenCalledWith(
         expect.stringContaining(
-          `300 stories still use banner: the space stopped renaming the block to hero in them. Rename it there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE} --path 'my project'), then run it.`,
+          `300 stories still use banner: the space stopped renaming the block to hero in them. Rename it there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE} --path 'my project'), then run it with storyblok migrations run --space ${DEFAULT_SPACE} --path 'my project'.`,
         ),
       );
       expect(console.error).not.toHaveBeenCalledWith(

@@ -2393,7 +2393,7 @@ describe("schema push command", () => {
       expect(migration).not.toContain("renameField({");
     });
 
-    it("should propose two renames instead of a split when two fields are replaced by two similarly named ones", async () => {
+    it("should leave the pairing to the migration author when two removed fields fit two new fields equally well", async () => {
       preconditions.hasLocalSchema({
         components: [
           quote({ given_name: { type: "text", pos: 0 }, family_name: { type: "text", pos: 1 } }),
@@ -2401,18 +2401,19 @@ describe("schema push command", () => {
         datasources: [],
       });
       preconditions.hasRemoteComponents([
-        quote({ first_name: { type: "text", pos: 0 }, last_name: { type: "text", pos: 1 } }),
+        quote({ last_name: { type: "text", pos: 0 }, first_name: { type: "text", pos: 1 } }),
       ]);
 
-      await push("--migration-format", "typed", "--migrations");
+      await push("--migration-format", "typed", "--yes");
 
       const migration = writtenFile("20261016090503-update-quote.ts");
-      expect(migration).toContain(
-        "renameField({ block: 'quote', field: 'first_name', to: 'given_name' })",
-      );
-      expect(migration).toContain(
-        "renameField({ block: 'quote', field: 'last_name', to: 'family_name' })",
-      );
+      for (const field of ["first_name", "last_name"]) {
+        expect(migration).toContain(
+          `TODO: if '${field}' was renamed to 'given_name' or 'family_name', replace this removeField`,
+        );
+        expect(migration).toContain(`removeField({ block: 'quote', field: '${field}' })`);
+      }
+      expect(migration).not.toContain("renameField({ block");
       expect(migration).not.toContain("splitField({");
     });
 

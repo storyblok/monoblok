@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { StoryblokSvelteRichTextProps } from '$lib/richtext-helpers';
+  import type { StoryblokSvelteRichTextProps } from '../../lib/richtext-helpers';
 
   const { attrs }: StoryblokSvelteRichTextProps<'blok'> = $props();
 </script>

@@ -155,7 +155,7 @@ export async function useAsyncStoryblok<T = any>(
 
   const result = (await useAsyncData(
     uniqueKey,
-    () => storyblokApiInstance.get(`cdn/stories/${url}`, { ...toValue(api) }),
+    (): Promise<ISbStory<T>> => storyblokApiInstance.get(`cdn/stories/${url}`, { ...toValue(api) }),
     rest,
   )) as AsyncData<ISbStory<T>, NuxtError<unknown>>;
 

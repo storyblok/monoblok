@@ -85,6 +85,8 @@ export interface RenameDetectionResult {
   splits: { field: string; into: string[] }[];
   unmatchedRemoved: FieldClassification["removed"];
   unmatchedAdded: FieldClassification["added"];
+  /** Removed fields that names can't pair with new fields, so none of them is assumed renamed. */
+  ambiguous: { removed: string[]; added: string[] }[];
 }
 
 /**
@@ -146,9 +148,18 @@ export function detectRenames(
 ): RenameDetectionResult {
   const renames: RenameMatch[] = [];
   const splits: RenameDetectionResult["splits"] = [];
+  const ambiguous: RenameDetectionResult["ambiguous"] = [];
   const usedRemoved = new Set<string>();
   const usedAdded = new Set<string>();
   const isSinglePair = removed.length === 1 && added.length === 1;
+
+  /** Leaves fields names can't pair unmatched, so no content moves into the wrong field. */
+  const markAmbiguous = (removedFields: readonly string[], addedFields: readonly string[]) => {
+    const group = { removed: [...new Set(removedFields)], added: [...new Set(addedFields)] };
+    ambiguous.push(group);
+    for (const field of group.removed) usedRemoved.add(field);
+    for (const field of group.added) usedAdded.add(field);
+  };
 
   /** The new fields of the same type that could hold `removedField`, best match first. */
   const candidatesFor = (removedField: FieldClassification["removed"][number]) =>
@@ -165,18 +176,17 @@ export function detectRenames(
 
   // Several new fields named about as closely as the best one, such as
   // `full_name` → `given_name` and `family_name`, are more likely a split
-  // than a rename of one of them. Unless another removed field of the same
-  // type fits one of them at least as well, as `last_name` does next to
-  // `first_name`: names can't tell a split from renames then, so assume
-  // neither for that type, and content doesn't move to the wrong field unasked.
-  const ambiguousTypes = new Set<string>();
+  // than a rename of one of them. Unless other removed fields of the same
+  // type fit one of them at least as well, as `last_name` does next to
+  // `first_name`: names can't tell a split from renames then.
   for (const removedField of removed) {
+    if (usedRemoved.has(removedField.field)) continue;
     const ranked = candidatesFor(removedField);
     const comparable = ranked.filter(
       (candidate) => candidate.score >= ranked[0].score * SPLIT_SCORE_RATIO,
     );
     if (comparable.length < 2) continue;
-    const fitsAsWell = removed.some(
+    const fittingAsWell = removed.filter(
       (other) =>
         other !== removedField &&
         other.type === removedField.type &&
@@ -185,8 +195,11 @@ export function detectRenames(
           (candidate) => nameSimilarity(other.field, candidate.field) >= candidate.score,
         ),
     );
-    if (fitsAsWell) {
-      ambiguousTypes.add(removedField.type);
+    if (fittingAsWell.length > 0) {
+      markAmbiguous(
+        [removedField, ...fittingAsWell].map((field) => field.field),
+        comparable.map((candidate) => candidate.field),
+      );
       continue;
     }
     splits.push({ field: removedField.field, into: comparable.map((c) => c.field) });
@@ -195,13 +208,10 @@ export function detectRenames(
   }
 
   // Pair the closest names across all fields first, so the order of the
-  // fields doesn't decide a rename. When two pairings of the same fields fit
-  // equally well, names can't tell them apart either.
+  // fields doesn't decide a rename. Two pairings of the same fields that fit
+  // equally well are another case names can't tell apart.
   const pairs = removed
-    .filter(
-      (removedField) =>
-        !usedRemoved.has(removedField.field) && !ambiguousTypes.has(removedField.type),
-    )
+    .filter((removedField) => !usedRemoved.has(removedField.field))
     .flatMap((removedField) =>
       candidatesFor(removedField).map((candidate) => ({ removedField, ...candidate })),
     )
@@ -209,8 +219,7 @@ export function detectRenames(
   for (const pair of pairs) {
     const { removedField, field, score } = pair;
     if (usedRemoved.has(removedField.field) || usedAdded.has(field)) continue;
-    if (ambiguousTypes.has(removedField.type)) continue;
-    const tied = pairs.some(
+    const tied = pairs.filter(
       (other) =>
         other !== pair &&
         other.score === score &&
@@ -218,8 +227,11 @@ export function detectRenames(
         !usedRemoved.has(other.removedField.field) &&
         !usedAdded.has(other.field),
     );
-    if (tied) {
-      ambiguousTypes.add(removedField.type);
+    if (tied.length > 0) {
+      markAmbiguous(
+        [pair, ...tied].map((other) => other.removedField.field),
+        [pair, ...tied].map((other) => other.field),
+      );
       continue;
     }
     renames.push({ oldField: removedField.field, newField: field, fieldType: removedField.type });
@@ -229,10 +241,16 @@ export function detectRenames(
   const removedOrder = removed.map((removedField) => removedField.field);
   renames.sort((a, b) => removedOrder.indexOf(a.oldField) - removedOrder.indexOf(b.oldField));
 
-  const unmatchedRemoved = removed.filter((r) => !usedRemoved.has(r.field));
-  const unmatchedAdded = added.filter((a) => !usedAdded.has(a.field));
+  const ambiguousRemoved = new Set(ambiguous.flatMap((group) => group.removed));
+  const ambiguousAdded = new Set(ambiguous.flatMap((group) => group.added));
+  const unmatchedRemoved = removed.filter(
+    (r) => !usedRemoved.has(r.field) || ambiguousRemoved.has(r.field),
+  );
+  const unmatchedAdded = added.filter(
+    (a) => !usedAdded.has(a.field) || ambiguousAdded.has(a.field),
+  );
 
-  return { renames, splits, unmatchedRemoved, unmatchedAdded };
+  return { renames, splits, unmatchedRemoved, unmatchedAdded, ambiguous };
 }
 
 /** Text, textarea, and markdown all store a string, so switching among them keeps content valid. */
@@ -311,7 +329,7 @@ export function analyzeBreakingChanges(
 
     // Detect renames from removed+added pairs (non-required only — required
     // additions signal developer intent for a new field, not a rename)
-    const { renames, splits, unmatchedRemoved, unmatchedAdded } = detectRenames(
+    const { renames, splits, unmatchedRemoved, unmatchedAdded, ambiguous } = detectRenames(
       classification.removed,
       classification.added,
     );
@@ -327,6 +345,15 @@ export function analyzeBreakingChanges(
     // skips, shows up as a removal plus an addition of the same type.
     const unpairedAdded = [...unmatchedAdded, ...classification.requiredAdded];
     for (const removed of unmatchedRemoved) {
+      const group = ambiguous.find((candidate) => candidate.removed.includes(removed.field));
+      if (group) {
+        changes.push({
+          kind: "removed",
+          field: removed.field,
+          renameHint: { newFields: group.added, ambiguous: true },
+        });
+        continue;
+      }
       const newFields = unpairedAdded
         .filter((added) => added.type === removed.type)
         .map((added) => added.field);

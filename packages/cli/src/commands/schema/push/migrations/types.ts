@@ -1,7 +1,12 @@
 /** A single breaking change detected in a component schema. */
 export type BreakingChange =
   | { kind: "rename"; field: string; oldField: string }
-  | { kind: "removed"; field: string; renameHint?: { newFields: string[] } }
+  | {
+      kind: "removed";
+      field: string;
+      /** New fields the removed one may have become; `ambiguous` when names can't tell which. */
+      renameHint?: { newFields: string[]; ambiguous?: true };
+    }
   /** A removed field whose content most likely moved into several new fields. */
   | { kind: "split"; field: string; into: string[] }
   | { kind: "type_changed"; field: string; oldType: string; newType: string }

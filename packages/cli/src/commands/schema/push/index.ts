@@ -68,6 +68,27 @@ function collect(value: string, previous: string[]): string[] {
 
 const describeRename = ({ from, to }: BlockRename): string => `${from} → ${to}`;
 
+/** Joins `items` as prose: `a`, `a and b`, `a, b, and c`. */
+function listing(items: readonly string[], conjunction: string): string {
+  if (items.length <= 2) return items.join(` ${conjunction} `);
+  return `${items.slice(0, -1).join(", ")}, ${conjunction} ${items.at(-1)}`;
+}
+
+/** Removed fields of `comp` that names can't pair with its new fields, grouped by those new fields. */
+function ambiguousRemovals(
+  comp: ComponentBreakingChanges,
+): { removed: string[]; added: string[] }[] {
+  const groups = new Map<string, { removed: string[]; added: string[] }>();
+  for (const change of comp.changes) {
+    if (change.kind !== "removed" || !change.renameHint?.ambiguous) continue;
+    const key = change.renameHint.newFields.join(",");
+    const group = groups.get(key) ?? { removed: [], added: change.renameHint.newFields };
+    group.removed.push(change.field);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 /** The ids of the content migrations among `files`, which are named after their id. */
 function contentMigrationIds(files: readonly string[]): string[] {
   return files
@@ -584,6 +605,16 @@ schemaCommand
           ui.warn(
             `${totalChanges} breaking change(s) detected in ${breakingChanges.length} component(s).`,
           );
+          for (const comp of breakingChanges) {
+            for (const { removed, added } of ambiguousRemovals(comp)) {
+              ui.info(
+                `The names don't tell which of ${listing(added, "and")} ${listing(
+                  removed.map((field) => `${comp.componentName}.${field}`),
+                  "and",
+                )} became, so the migration removes ${removed.length === 1 ? "it" : "them"}. To keep their content, declare each rename with --rename ${comp.componentName}.<field>:<new-field>.`,
+              );
+            }
+          }
           if (!typed && !options.migrationSnapshot) {
             ui.warn("--no-migration-snapshot has no effect without --migration-format typed.");
           }

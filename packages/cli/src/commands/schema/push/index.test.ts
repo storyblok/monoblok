@@ -15,6 +15,7 @@ import { DEFAULT_SPACE, getID } from "../../__tests__/helpers";
 import { loadSchema } from "../load-schema";
 import { delay } from "../../../utils/fetch";
 import { RENAME_STALL_MS, RENAME_TIMEOUT_MS } from "./block-renames";
+import { getProgram } from "../../../program";
 
 // loadSchema uses jiti to dynamically import TypeScript entry files at runtime.
 // jiti cannot resolve @storyblok/schema imports in the test environment, so we
@@ -333,6 +334,7 @@ describe("schema push command", () => {
     vi.clearAllMocks();
     vol.reset();
     server.resetHandlers();
+    getProgram().setOptionValueWithSource("path", undefined, "default");
     const pushCmd = schemaCommand.commands.find((command) => command.name() === "push");
     pushCmd?.setOptionValueWithSource("legacy", undefined, "default");
     pushCmd?.setOptionValueWithSource("before", true, "default");
@@ -1883,7 +1885,7 @@ describe("schema push command", () => {
       ]);
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining(
-          "The space is still renaming banner to hero in the stories that use it. Wait until it finishes, then run schema push again",
+          `The space is still renaming banner to hero in the stories that use it. Wait until it finishes, then run schema push again to push the rest of the schema before you run content migrations. If stories still use banner once it stops, rename the block there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE}), and run it.`,
         ),
       );
     });
@@ -1911,10 +1913,39 @@ describe("schema push command", () => {
       ]);
       expect(console.warn).toHaveBeenCalledWith(
         expect.stringContaining(
-          "300 stories still use banner: the space stopped renaming the block to hero in them. Rename it there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (migrations generate hero --format typed --schema <entry-file> --no-snapshot), then run it.",
+          `300 stories still use banner: the space stopped renaming the block to hero in them. Rename it there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE}), then run it.`,
         ),
       );
       expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Schema pushed to space"));
+    });
+
+    it("should point to a renameBlock migration for the selected path when the space stops renaming the stories and a later step of the push fails", async () => {
+      const remoteBanner = banner();
+      const remoteTeaser = makeMockComponent({ name: "teaser", schema: { a: { type: "text" } } });
+      preconditions.hasLocalSchema({ components: [hero()] as any, datasources: [] });
+      preconditions.hasRemoteComponents([remoteBanner, remoteTeaser]);
+      componentWrites(
+        [remoteBanner, remoteTeaser],
+        { banner: 300 },
+        {
+          pollsUntilRenamed: Number.POSITIVE_INFINITY,
+          renamedPerPoll: 0,
+          failing: [remoteTeaser.id],
+        },
+      );
+      vi.mocked(confirm).mockResolvedValue(true);
+      getProgram().setOptionValueWithSource("path", "my project", "cli");
+
+      await push("--no-migrations", "--delete", "--force");
+
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `300 stories still use banner: the space stopped renaming the block to hero in them. Rename it there with a content migration that holds renameBlock({ block: 'banner', to: 'hero' }), written without a .before.ts snapshot (storyblok migrations generate hero --format typed --schema schema.ts --no-snapshot --space ${DEFAULT_SPACE} --path 'my project'), then run it.`,
+        ),
+      );
+      expect(console.error).not.toHaveBeenCalledWith(
+        expect.stringContaining("Schema pushed to space"),
+      );
     });
 
     it("should retry a block update while the space renames a block in the background", async () => {

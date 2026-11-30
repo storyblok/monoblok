@@ -158,7 +158,10 @@ schemaCommand
     const summary = { total: 0, succeeded: 0, failed: 0 };
     let generatedMigrations: { files: string[]; changes: ComponentBreakingChanges[] } | undefined;
     const runCommand = "migrations run";
-    const runMigrations = `storyblok ${runCommand} --space ${space}${basePath ? ` --path ${shellQuote(basePath)}` : ""}`;
+    const spaceAndPath = `--space ${space}${basePath ? ` --path ${shellQuote(basePath)}` : ""}`;
+    const runMigrations = `storyblok ${runCommand} ${spaceAndPath}`;
+    const renameRepairMigration = ({ from, to }: BlockRename): string =>
+      `a content migration that holds renameBlock({ block: '${from}', to: '${to}' }), written without a .before.ts snapshot (storyblok migrations generate ${to} --format typed --schema ${shellQuote(entryFile)} --no-snapshot ${spaceAndPath})`;
 
     try {
       // 1. Load local schema
@@ -665,6 +668,11 @@ schemaCommand
               ui.info(
                 `Waiting for the space to rename ${from} → ${to} in ${plural(stories, "story", "stories")}...`,
               ),
+            onRenameStalled: (rename, stories) =>
+              ui.warn(
+                `${plural(stories, "story", "stories")} still ${stories === 1 ? "uses" : "use"} ${rename.from}: the space stopped renaming the block to ${rename.to} in them. Rename it there with ${renameRepairMigration(rename)}, then run it.`,
+              ),
+            renameRepairMigration,
           });
         } catch (error) {
           pushSpinner.failed("Failed to push schema");
@@ -708,11 +716,6 @@ schemaCommand
         if (blockRenames.length > 0) {
           ui.info(
             `Renamed ${blockRenames.map(describeRename).join(", ")} in the space, along with the stories and folders that use ${blockRenames.length === 1 ? "it" : "them"}.`,
-          );
-        }
-        for (const { rename, stories } of pushResult.unfinishedRenames) {
-          ui.warn(
-            `${plural(stories, "story", "stories")} still ${stories === 1 ? "uses" : "use"} ${rename.from}: the space stopped renaming the block to ${rename.to} in them. Rename it there with a content migration that holds renameBlock({ block: '${rename.from}', to: '${rename.to}' }), written without a .before.ts snapshot (migrations generate ${rename.to} --format typed --schema <entry-file> --no-snapshot), then run it.`,
           );
         }
 

@@ -122,6 +122,9 @@ function nameSimilarity(a: string, b: string): number {
   return longestCommonSubstring(a, b) / longer;
 }
 
+/** The name similarity below which a field is no rename candidate, unless it is the only one. */
+const MIN_RENAME_SCORE = 0.3;
+
 /** How close the second-best candidate's name has to come to the best one's for a split. */
 const SPLIT_SCORE_RATIO = 0.8;
 
@@ -174,17 +177,29 @@ export function detectRenames(
     const bestCandidate = { field: best.field };
     const bestScore = best.score;
 
-    if (!isSinglePair && bestScore < 0.3) {
+    if (!isSinglePair && bestScore < MIN_RENAME_SCORE) {
       continue;
     }
 
     // Several new fields named about as closely as the best one, such as
     // `full_name` → `given_name` and `family_name`, are more likely a split
-    // than a rename of one of them.
+    // than a rename of one of them. Unless another removed field of the same
+    // type is a candidate for them too: `first_name` and `last_name` →
+    // `given_name` and `family_name` are two renames.
     const comparable = ranked.filter(
-      (candidate) => candidate.score >= 0.3 && candidate.score >= bestScore * SPLIT_SCORE_RATIO,
+      (candidate) =>
+        candidate.score >= MIN_RENAME_SCORE && candidate.score >= bestScore * SPLIT_SCORE_RATIO,
     );
-    if (comparable.length > 1) {
+    const hasCompetingRemoved = removed.some(
+      (other) =>
+        other !== removedField &&
+        other.type === removedField.type &&
+        !usedRemoved.has(other.field) &&
+        comparable.some(
+          (candidate) => nameSimilarity(other.field, candidate.field) >= MIN_RENAME_SCORE,
+        ),
+    );
+    if (comparable.length > 1 && !hasCompetingRemoved) {
       splits.push({ field: removedField.field, into: comparable.map((c) => c.field) });
       usedRemoved.add(removedField.field);
       for (const candidate of comparable) usedAdded.add(candidate.field);

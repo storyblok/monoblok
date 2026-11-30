@@ -2495,6 +2495,29 @@ describe("schema push command", () => {
       expect(migration).not.toContain("renameField({");
     });
 
+    it("should propose two renames instead of a split when two fields are replaced by two similarly named ones", async () => {
+      preconditions.hasLocalSchema({
+        components: [
+          quote({ given_name: { type: "text", pos: 0 }, family_name: { type: "text", pos: 1 } }),
+        ] as any,
+        datasources: [],
+      });
+      preconditions.hasRemoteComponents([
+        quote({ first_name: { type: "text", pos: 0 }, last_name: { type: "text", pos: 1 } }),
+      ]);
+
+      await push("--migration-format", "typed", "--migrations");
+
+      const migration = writtenFile("20261016090503-update-quote.ts");
+      expect(migration).toContain(
+        "renameField({ block: 'quote', field: 'first_name', to: 'given_name' })",
+      );
+      expect(migration).toContain(
+        "renameField({ block: 'quote', field: 'last_name', to: 'family_name' })",
+      );
+      expect(migration).not.toContain("splitField({");
+    });
+
     it("should use a rename declared with --rename instead of the detected split", async () => {
       preconditions.hasLocalSchema({ components: [quote(split)] as any, datasources: [] });
       preconditions.hasRemoteComponents([quote(fullName)]);

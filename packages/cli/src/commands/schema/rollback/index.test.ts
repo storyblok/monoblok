@@ -131,7 +131,10 @@ const preconditions = {
     );
   },
   /** Records component updates; the space keeps `stories` stories on a block it renames in them. */
-  renamesBlocksInStories(usage: Record<string, number>, { stalls = false } = {}) {
+  renamesBlocksInStories(
+    usage: Record<string, number>,
+    { stalls = false, renamedPerPoll }: { stalls?: boolean; renamedPerPoll?: number } = {},
+  ) {
     const writes: { name: string; updateContent: boolean }[] = [];
     let pending: { from: string; to: string } | undefined;
     server.use(
@@ -149,8 +152,9 @@ const preconditions = {
         const last = writes.at(-1);
         if (last?.updateContent && !pending) pending = { from: block, to: last.name };
         if (pending && !stalls) {
-          usage[pending.to] = (usage[pending.to] ?? 0) + (usage[pending.from] ?? 0);
-          usage[pending.from] = 0;
+          const moved = Math.min(renamedPerPoll ?? Infinity, usage[pending.from] ?? 0);
+          usage[pending.to] = (usage[pending.to] ?? 0) + moved;
+          usage[pending.from] = (usage[pending.from] ?? 0) - moved;
         }
         return HttpResponse.json(
           { stories: [] },
@@ -418,7 +422,48 @@ describe("schema rollback command", () => {
     expect(waited).toBeGreaterThanOrEqual(RENAME_STALL_MS);
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining(
-        "3 stories still use landing: the space stopped renaming the block back to page in them. Rename it there with a content migration that holds renameBlock({ block: 'landing', to: 'page' }), written without a .before.ts snapshot (storyblok migrations generate page --format typed --schema <entry-file> --no-snapshot --space 12345), then run it with storyblok migrations run --space 12345.",
+        "3 stories still use landing: the space stopped renaming the block back to page in them. Rename it there with a content migration that holds renameBlock({ block: 'landing', to: 'page' }), written without a .before.ts snapshot (storyblok migrations generate page --format typed --schema <entry-file> --no-snapshot --space 12345), then run it with storyblok migrations run --space 12345. The entry file is a schema that names the block page, as before the push.",
+      ),
+    );
+  });
+
+  it("should fail and say the block is back under its old name when the space doesn't rename it in its stories in time", async () => {
+    vi.mocked(delay).mockImplementation(async (ms) => {
+      vi.setSystemTime(Date.now() + ms);
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const landing = makeMockComponent({ name: "landing" });
+    preconditions.hasChangeset(
+      makeChangeset([
+        {
+          type: "component",
+          name: "landing",
+          action: "update",
+          before: { ...landing, name: "page" },
+          after: { ...landing },
+        },
+      ]),
+    );
+    preconditions.hasRemoteComponents([landing]);
+    preconditions.hasRemoteFolders();
+    preconditions.hasRemoteDatasources();
+    preconditions.hasRemoteTags();
+    preconditions.renamesBlocksInStories({ landing: 100_000 }, { renamedPerPoll: 1 });
+
+    await schemaCommand.parseAsync([
+      "node",
+      "test",
+      "rollback",
+      CHANGESET_PATH,
+      "--space",
+      DEFAULT_SPACE,
+      "--yes",
+    ]);
+
+    vi.useRealTimers();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "The space is still renaming landing to page in the stories that use it. The rollback renamed the block back to page and applied every other change, and the space goes on renaming it in the background.",
       ),
     );
   });

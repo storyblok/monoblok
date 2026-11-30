@@ -165,7 +165,7 @@ schemaCommand
           onRenameStalled: (rename, stories) => {
             const repair = renameRepair(rename, { space, path: basePath });
             ui.warn(
-              `${stories === 1 ? "1 story still uses" : `${stories} stories still use`} ${rename.from}: the space stopped renaming the block back to ${rename.to} in them. Rename it there with ${repair.migration}, then run it with ${repair.run}.`,
+              `${stories === 1 ? "1 story still uses" : `${stories} stories still use`} ${rename.from}: the space stopped renaming the block back to ${rename.to} in them. Rename it there with ${repair.migration}, then run it with ${repair.run}.${repair.note ? ` ${repair.note}` : ""}`,
             );
           },
           renameRepair: (rename) => renameRepair(rename, { space, path: basePath }),

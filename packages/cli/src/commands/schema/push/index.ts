@@ -653,6 +653,7 @@ schemaCommand
       let pushResult: Awaited<ReturnType<typeof executePush>> | null = null;
       if (!nothingToPush) {
         const pushSpinner = ui.createSpinner("Pushing schema...");
+        const stalledRenames = new Set<string>();
         const pushedComponents = new Set<string>();
         try {
           pushResult = await executePush(space, local, remote, diffResult, {
@@ -664,6 +665,7 @@ schemaCommand
                 `Waiting for the space to rename ${from} → ${to} in ${plural(stories, "story", "stories")}...`,
               ),
             onRenameStalled: (rename, stories) => {
+              stalledRenames.add(rename.from);
               const repair = repairRename(rename);
               ui.warn(
                 `${plural(stories, "story", "stories")} still ${stories === 1 ? "uses" : "use"} ${rename.from}: the space stopped renaming the block to ${rename.to} in them. Rename it there with ${repair.migration}, then run it with ${repair.run}.`,
@@ -710,9 +712,16 @@ schemaCommand
           `Pushed ${pushResult.created} creations, ${pushResult.updated} updates${pushResult.deleted > 0 ? `, ${pushResult.deleted} deletions` : ""}.`,
         );
 
-        if (blockRenames.length > 0) {
+        const renamedEverywhere = blockRenames.filter(({ from }) => !stalledRenames.has(from));
+        const renamedPartly = blockRenames.filter(({ from }) => stalledRenames.has(from));
+        if (renamedEverywhere.length > 0) {
           ui.info(
-            `Renamed ${blockRenames.map(describeRename).join(", ")} in the space, along with the stories and folders that use ${blockRenames.length === 1 ? "it" : "them"}.`,
+            `Renamed ${renamedEverywhere.map(describeRename).join(", ")} in the space, along with the stories and folders that use ${renamedEverywhere.length === 1 ? "it" : "them"}.`,
+          );
+        }
+        if (renamedPartly.length > 0) {
+          ui.info(
+            `Renamed ${renamedPartly.map(describeRename).join(", ")} in the space, but not yet in every story that uses ${renamedPartly.length === 1 ? "it" : "them"}.`,
           );
         }
 

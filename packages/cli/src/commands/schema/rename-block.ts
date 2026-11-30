@@ -16,6 +16,8 @@ export type RenameRepair = {
   migration: string;
   /** The command that runs it. */
   run: string;
+  /** What else the author needs to know, as a sentence. */
+  note?: string;
 };
 
 /**
@@ -26,10 +28,14 @@ export function renameRepair(
   { from, to }: BlockRename,
   { space, path, schema }: { space: string; path?: string; schema?: string },
 ): RenameRepair {
+  const note = schema
+    ? undefined
+    : `The entry file is a schema that names the block ${to}, as before the push.`;
   const spaceAndPath = `--space ${space}${path ? ` --path ${shellQuote(path)}` : ""}`;
   return {
     migration: `a content migration that holds renameBlock({ block: '${from}', to: '${to}' }), written without a .before.ts snapshot (storyblok migrations generate ${to} --format typed --schema ${schema ? shellQuote(schema) : "<entry-file>"} --no-snapshot ${spaceAndPath})`,
     run: `storyblok migrations run ${spaceAndPath}`,
+    ...(note && { note }),
   };
 }
 
@@ -181,7 +187,7 @@ export async function waitUntilStoriesRenamed(
     if (Date.now() - changedAt >= RENAME_STALL_MS) return stories;
     if (Date.now() >= deadline) {
       throw new CommandError(
-        `The space is still renaming ${from} to ${to} in the stories that use it. ${retry}${repair ? ` If stories still use ${from} once it stops, rename the block there with ${repair.migration}, and run it with ${repair.run}. Its dry run (--dry-run) shows how many stories still use ${from}.` : ""}`,
+        `The space is still renaming ${from} to ${to} in the stories that use it. ${retry}${repair ? ` If stories still use ${from} once it stops, rename the block there with ${repair.migration}, and run it with ${repair.run}.${repair.note ? ` ${repair.note}` : ""} Its dry run (--dry-run) shows how many stories still use ${from}.` : ""}`,
       );
     }
     await delay(RENAME_POLL_INTERVAL_MS);

@@ -59,7 +59,7 @@
     "@storyblok/lint-config": "workspace:*",
     "@storyblok/visual-editor-qa": "workspace:*",
     "@types/node": "catalog:",
-    "nuxt": "^4.5.2",
+    "nuxt": "^4.6.4",
     "oxlint": "catalog:",
     "vitest": "catalog:"
   },

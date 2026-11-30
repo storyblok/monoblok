@@ -2519,6 +2519,26 @@ describe("schema push command", () => {
       expect(migration).not.toContain("splitField({");
     });
 
+    it("should say before the push which removed fields names can't pair with the new ones", async () => {
+      preconditions.hasLocalSchema({
+        components: [
+          quote({ given_name: { type: "text", pos: 0 }, family_name: { type: "text", pos: 1 } }),
+        ] as any,
+        datasources: [],
+      });
+      preconditions.hasRemoteComponents([
+        quote({ first_name: { type: "text", pos: 0 }, last_name: { type: "text", pos: 1 } }),
+      ]);
+
+      await push("--migration-format", "typed", "--dry-run");
+
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "The names don't tell which of given_name and family_name quote.first_name and quote.last_name became, so the migration removes them. To keep their content, declare each rename with --rename quote.<field>:<new-field>.",
+        ),
+      );
+    });
+
     it("should use a rename declared with --rename instead of the detected split", async () => {
       preconditions.hasLocalSchema({ components: [quote(split)] as any, datasources: [] });
       preconditions.hasRemoteComponents([quote(fullName)]);

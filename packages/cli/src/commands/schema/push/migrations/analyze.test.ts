@@ -269,6 +269,28 @@ describe("detectRenames", () => {
     expect(result.unmatchedRemoved).toEqual(removed);
   });
 
+  it("should keep a rename names tell apart next to fields they don't", () => {
+    const removed = [
+      { field: "hero_title", type: "text" },
+      { field: "first_name", type: "text" },
+      { field: "last_name", type: "text" },
+    ];
+    const added = [
+      { field: "title", type: "text", required: false },
+      { field: "given_name", type: "text", required: false },
+      { field: "family_name", type: "text", required: false },
+    ];
+
+    const result = detectRenames(removed, added);
+
+    expect(result.renames).toEqual([
+      { oldField: "hero_title", newField: "title", fieldType: "text" },
+    ]);
+    expect(result.ambiguous).toEqual([
+      { removed: ["first_name", "last_name"], added: ["given_name", "family_name"] },
+    ]);
+  });
+
   it("should pair renames by the best match across fields, regardless of field order", () => {
     const removed = [
       { field: "image_alt", type: "text" },

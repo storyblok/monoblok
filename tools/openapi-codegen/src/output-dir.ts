@@ -1,11 +1,16 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { resolve } from "pathe";
+import { SPEC_SOURCES } from "./aliases.ts";
+
+/** The subdirectory `generate()` copies the wrapper templates into. */
+export const WRAPPER_TYPES_DIR = "types";
 
 /**
  * The subdirectories `generate()` writes under a consumer's `outDir`: one per
  * spec (types, SDK, Zod schemas) plus `types/` for the wrapper templates.
+ * Derived from `SPEC_SOURCES` so a new spec is cleared without another edit.
  */
-export const GENERATED_SUBDIRS = ["capi", "mapi", "overlay", "types"] as const;
+export const GENERATED_SUBDIRS = [...SPEC_SOURCES, WRAPPER_TYPES_DIR] as const;
 
 /**
  * Clears the previous run's output so removed types don't linger. Only the

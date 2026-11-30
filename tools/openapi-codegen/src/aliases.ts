@@ -13,7 +13,9 @@
  * migration; add entries here when a new public name needs to be exposed.
  */
 
-export type SpecSource = "capi" | "mapi" | "overlay";
+export const SPEC_SOURCES = ["capi", "mapi", "overlay"] as const;
+
+export type SpecSource = (typeof SPEC_SOURCES)[number];
 
 export interface AliasSpec {
   source: string;

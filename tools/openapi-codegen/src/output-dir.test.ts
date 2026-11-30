@@ -35,6 +35,7 @@ describe("clearGeneratedOutput", () => {
     clearGeneratedOutput(outDir);
 
     expect(existsSync(resolve(outDir, "render-map.generated.ts"))).toBe(true);
+    expect(existsSync(resolve(outDir, "overlay"))).toBe(false);
   });
 
   it("should create a missing outDir", () => {

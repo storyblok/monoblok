@@ -1907,6 +1907,14 @@ describe("schema push command", () => {
 
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(RENAME_STALL_MS);
       expect(Date.now() - startedAt).toBeLessThan(RENAME_TIMEOUT_MS);
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "Renamed banner → hero in the space, but not yet in every story that uses it.",
+        ),
+      );
+      expect(console.error).not.toHaveBeenCalledWith(
+        expect.stringContaining("along with the stories and folders"),
+      );
       expect(writes).toEqual([
         { method: "PUT", id: String(remoteBanner.id), name: "hero", updateContent: true },
         { method: "DELETE", id: String(remoteTeaser.id), name: undefined },

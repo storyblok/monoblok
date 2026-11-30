@@ -535,16 +535,26 @@ export async function executeRollback(
   }
 
   // 7. Block renames
-  for (const op of componentOps.filter(renamesBack)) {
+  const renameOps = componentOps.filter(renamesBack);
+  for (const [index, op] of renameOps.entries()) {
     const existing = remote.components.get(op.name);
     if (!existing?.id) {
       continue;
     }
     const rename = { from: op.name, to: String(op.payload.name) };
-    const retry = `The rollback applied every other change, but not the block renames from ${rename.from} → ${rename.to} on.`;
+    const later = renameOps
+      .slice(index + 1)
+      .map((laterOp) => `${laterOp.name} → ${String(laterOp.payload.name)}`);
+    const notRenamedBack = later.length > 0 ? ` It didn't rename ${later.join(", ")} back.` : "";
     const payload = toComponentUpdate(remapGroupUuids(stripApiFields(op.payload), groupUuidMap));
     try {
-      await renameBlockInSpace(spaceId, existing.id, payload, rename, retry);
+      await renameBlockInSpace(
+        spaceId,
+        existing.id,
+        payload,
+        rename,
+        `The rollback applied every other change, but not the block renames from ${rename.from} → ${rename.to} on.`,
+      );
     } catch (error) {
       if (error instanceof CommandError) {
         throw error;
@@ -560,7 +570,7 @@ export async function executeRollback(
       const stories = await waitUntilStoriesRenamed(spaceId, rename, {
         onWaiting: (waitingFor) => options.onRenameWaiting?.(rename, waitingFor),
         repair: options.renameRepair?.(rename),
-        retry,
+        retry: `The rollback renamed the block back to ${rename.to} and applied every other change, and the space goes on renaming it in the background.${notRenamedBack}`,
       });
       if (stories > 0) {
         options.onRenameStalled?.(rename, stories);

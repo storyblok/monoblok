@@ -228,7 +228,14 @@ export async function renameBlockInSpace(
 export async function waitUntilStoriesRenamed(
   space: string,
   { from, to }: BlockRename,
-  onWaiting?: (stories: number) => void,
+  {
+    onWaiting,
+    repairMigration,
+  }: {
+    onWaiting?: (stories: number) => void;
+    /** Describes the content migration that renames the block in stories the space leaves on its old name. */
+    repairMigration?: string;
+  } = {},
 ): Promise<number> {
   const deadline = Date.now() + RENAME_TIMEOUT_MS;
   let stories = await countStoriesUsing(space, from);
@@ -238,7 +245,7 @@ export async function waitUntilStoriesRenamed(
     if (Date.now() - changedAt >= RENAME_STALL_MS) return stories;
     if (Date.now() >= deadline) {
       throw new CommandError(
-        `The space is still renaming ${from} to ${to} in the stories that use it. Wait until it finishes, then run schema push again to push the rest of the schema before you run content migrations.`,
+        `The space is still renaming ${from} to ${to} in the stories that use it. Wait until it finishes, then run schema push again to push the rest of the schema before you run content migrations.${repairMigration ? ` If stories still use ${from} once it stops, rename the block there with ${repairMigration}, and run it.` : ""}`,
       );
     }
     await delay(RENAME_POLL_INTERVAL_MS);

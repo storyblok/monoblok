@@ -142,14 +142,16 @@ export async function executePush(
     onComponentPushed?: (name: string) => void;
     /** Called when the push waits for the space to rename a block in `stories` stories. */
     onRenameWaiting?: (rename: BlockRename, stories: number) => void;
+    /** Called as soon as the space stops renaming a block with `stories` stories still on its old name. */
+    onRenameStalled?: (rename: BlockRename, stories: number) => void;
+    /** Describes the content migration that renames a block in stories the space leaves on its old name. */
+    renameRepairMigration?: (rename: BlockRename) => string;
   },
 ): Promise<{
   created: number;
   updated: number;
   deleted: number;
   createdTags: number;
-  /** Renamed blocks whose old name stories still use after the space stopped renaming them. */
-  unfinishedRenames: { rename: BlockRename; stories: number }[];
 }> {
   const client = getMapiClient();
   const spaceIdNum = Number(spaceId);
@@ -329,7 +331,6 @@ export async function executePush(
     handleAPIError(eventId, reason, `Failed to ${diff.action} component ${diff.name}`);
   }
 
-  const unfinishedRenames: { rename: BlockRename; stories: number }[] = [];
   // 2b. Rename blocks one at a time, after the other updates: while the space
   //     renames a block in its stories in the background, it refuses every
   //     block update.
@@ -354,11 +355,14 @@ export async function executePush(
     updated++;
     componentPushed(rename.to);
     try {
-      const stories = await waitUntilStoriesRenamed(spaceId, rename, (waitingFor) =>
-        options.onRenameWaiting?.(rename, waitingFor),
-      );
+      const stories = await waitUntilStoriesRenamed(spaceId, rename, {
+        onWaiting: (waitingFor) => options.onRenameWaiting?.(rename, waitingFor),
+        repairMigration: options.renameRepairMigration?.(rename),
+      });
+      // Reported right away: a later step can still fail the push, and a rerun
+      // no longer sees the rename that already landed.
       if (stories > 0) {
-        unfinishedRenames.push({ rename, stories });
+        options.onRenameStalled?.(rename, stories);
       }
     } catch (error) {
       if (error instanceof CommandError) {
@@ -535,7 +539,7 @@ export async function executePush(
     }
   }
 
-  return { created, updated, deleted, createdTags, unfinishedRenames };
+  return { created, updated, deleted, createdTags };
 }
 
 /** Builds changeset entries from diff results for storage. */

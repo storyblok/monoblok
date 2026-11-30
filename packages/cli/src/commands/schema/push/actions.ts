@@ -17,8 +17,8 @@ import {
 } from "../transform";
 import { buildGroupPathByUuid, mapSchemaGroupLists } from "../folders";
 import { collectTagNames, mapSchemaTagLists } from "../tags";
-import { renameBlockInSpace, waitUntilStoriesRenamed, whileRenameRuns } from "./block-renames";
-import type { BlockRename } from "./block-renames";
+import { renameBlockInSpace, waitUntilStoriesRenamed, whileRenameRuns } from "../rename-block";
+import type { BlockRename, RenameRepair } from "../rename-block";
 
 /** A resolved component group reference: its numeric id and server uuid. */
 interface GroupRef {
@@ -144,8 +144,8 @@ export async function executePush(
     onRenameWaiting?: (rename: BlockRename, stories: number) => void;
     /** Called as soon as the space stops renaming a block with `stories` stories still on its old name. */
     onRenameStalled?: (rename: BlockRename, stories: number) => void;
-    /** Describes the content migration that renames a block in stories the space leaves on its old name. */
-    renameRepairMigration?: (rename: BlockRename) => string;
+    /** The content migration that renames a block in stories the space leaves on its old name. */
+    renameRepair?: (rename: BlockRename) => RenameRepair;
   },
 ): Promise<{
   created: number;
@@ -357,7 +357,7 @@ export async function executePush(
     try {
       const stories = await waitUntilStoriesRenamed(spaceId, rename, {
         onWaiting: (waitingFor) => options.onRenameWaiting?.(rename, waitingFor),
-        repairMigration: options.renameRepairMigration?.(rename),
+        repair: options.renameRepair?.(rename),
       });
       // Reported right away: a later step can still fail the push, and a rerun
       // no longer sees the rename that already landed.

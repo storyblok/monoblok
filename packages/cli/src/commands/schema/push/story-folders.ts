@@ -3,20 +3,6 @@ import { fetchAllPages, isRecord } from "../../../utils";
 import { fetchStory } from "../../stories/actions";
 import type { Story } from "../../stories/constants";
 
-/** The number of stories that contain `block`. */
-export async function countStoriesUsing(space: string, block: string): Promise<number> {
-  const { response } = await getMapiClient().stories.list({
-    path: { space_id: Number(space) },
-    query: { contain_component: block, per_page: 1, story_only: true },
-    throwOnError: true,
-  });
-  const total = Number(response.headers.get("total") ?? Number.NaN);
-  if (!Number.isFinite(total)) {
-    throw new TypeError(`The Management API returned no story count for ${block}.`);
-  }
-  return total;
-}
-
 /** A folder's default content type and the content types it allows, by block name. */
 export type FolderRestriction = {
   story: Story;

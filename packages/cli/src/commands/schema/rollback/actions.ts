@@ -17,6 +17,8 @@ import {
 } from "../transform";
 import { buildGroupPathByUuid, mapSchemaGroupLists } from "../folders";
 import { describeDimensionConflicts } from "../dimensions";
+import { renameBlockInSpace, waitUntilStoriesRenamed } from "../rename-block";
+import type { BlockRename, RenameRepair } from "../rename-block";
 
 /** API-assigned fields stripped before sending a rollback create payload to MAPI. */
 const API_ASSIGNED_FIELDS = [
@@ -310,6 +312,8 @@ export function assertRollbackApplicable(ops: RollbackOp[], remote: RemoteSchema
  * 4. Datasource deletes
  * 5. Component deletes
  * 6. Folder deletes (children-first) — after no component references them.
+ * 7. Block renames, one at a time: while the space renames a block in its
+ *    stories in the background, it refuses every block update.
  *
  * @param spaceId - The Storyblok space ID.
  * @param ops - Rollback ops to apply.
@@ -320,6 +324,14 @@ export async function executeRollback(
   spaceId: string,
   ops: RollbackOp[],
   remote: RemoteSchemaData,
+  options: {
+    /** Called when the rollback waits for the space to rename a block in `stories` stories. */
+    onRenameWaiting?: (rename: BlockRename, stories: number) => void;
+    /** Called when the space stops renaming a block with `stories` stories still on its old name. */
+    onRenameStalled?: (rename: BlockRename, stories: number) => void;
+    /** The content migration that renames a block in stories the space leaves on its old name. */
+    renameRepair?: (rename: BlockRename) => RenameRepair;
+  } = {},
 ): Promise<{ created: number; updated: number; deleted: number }> {
   const client = getMapiClient();
   const spaceIdNum = Number(spaceId);
@@ -381,8 +393,13 @@ export async function executeRollback(
     }
   }
 
+  // A restored name that differs from the block's current one undoes a block
+  // rename, which the space has to apply to the stories as well.
+  const renamesBack = (op: RollbackOp) =>
+    op.action === "update" && typeof op.payload.name === "string" && op.payload.name !== op.name;
+
   // 2. Component creates/updates
-  for (const op of componentOps.filter((o) => o.action !== "delete")) {
+  for (const op of componentOps.filter((o) => o.action !== "delete" && !renamesBack(o))) {
     if (op.action === "create") {
       const payload = toComponentCreate(remapGroupUuids(stripApiFields(op.payload), groupUuidMap));
       try {
@@ -513,6 +530,49 @@ export async function executeRollback(
         "delete_component_folder",
         error as Error,
         `Failed to delete folder ${op.name}`,
+      );
+    }
+  }
+
+  // 7. Block renames
+  for (const op of componentOps.filter(renamesBack)) {
+    const existing = remote.components.get(op.name);
+    if (!existing?.id) {
+      continue;
+    }
+    const rename = { from: op.name, to: String(op.payload.name) };
+    const retry = `The rollback applied every other change, but not the block renames from ${rename.from} → ${rename.to} on.`;
+    const payload = toComponentUpdate(remapGroupUuids(stripApiFields(op.payload), groupUuidMap));
+    try {
+      await renameBlockInSpace(spaceId, existing.id, payload, rename, retry);
+    } catch (error) {
+      if (error instanceof CommandError) {
+        throw error;
+      }
+      handleAPIError(
+        "update_component",
+        error as Error,
+        `Failed to rename component ${rename.from} back to ${rename.to}`,
+      );
+    }
+    updated++;
+    try {
+      const stories = await waitUntilStoriesRenamed(spaceId, rename, {
+        onWaiting: (waitingFor) => options.onRenameWaiting?.(rename, waitingFor),
+        repair: options.renameRepair?.(rename),
+        retry,
+      });
+      if (stories > 0) {
+        options.onRenameStalled?.(rename, stories);
+      }
+    } catch (error) {
+      if (error instanceof CommandError) {
+        throw error;
+      }
+      handleAPIError(
+        "pull_stories",
+        error as Error,
+        `Failed to check whether the space renamed ${rename.from} back to ${rename.to} in its stories`,
       );
     }
   }

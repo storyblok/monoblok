@@ -7,6 +7,7 @@ import "../../index";
 import { loginCommand } from "./index";
 import { getOAuthEntry } from "../../lib/oauth/store";
 import { getUI } from "../../lib/ui";
+import { select } from "@inquirer/prompts";
 import { session } from "../../session";
 import { loggedOutSessionState } from "../../../test/setup";
 
@@ -14,6 +15,7 @@ vi.mock("node:fs");
 vi.mock("node:fs/promises");
 // Avoid opening a real browser and a real socket in tests.
 vi.mock("open", () => ({ default: vi.fn(async () => undefined) }));
+vi.mock("@inquirer/prompts", () => ({ select: vi.fn() }));
 vi.mock("../../lib/oauth/server", () => ({
   startCallbackServer: vi.fn(async () => ({
     callback: Promise.resolve({ code: "auth-code", state: "ignored" }),
@@ -141,5 +143,60 @@ describe("login --oauth", () => {
     // Neither method may have run.
     expect(await getOAuthEntry("eu")).toEqual({});
     errors.mockRestore();
+  });
+
+  describe("without --region", () => {
+    const setInteractive = (interactive: boolean): void => {
+      Object.defineProperty(process.stdin, "isTTY", { value: interactive, configurable: true });
+      Object.defineProperty(process.stderr, "isTTY", { value: interactive, configurable: true });
+    };
+    const loginSucceedsIn = (host: string) => [
+      http.post(`https://${host}/oauth/token`, () =>
+        HttpResponse.json({
+          access_token: "sb_oat_x",
+          refresh_token: "sb_ort_x",
+          token_type: "bearer",
+          expires_in: 900,
+        }),
+      ),
+      http.get(`https://${host}/v1/oauth/grant`, () =>
+        HttpResponse.json({
+          grant: {
+            scopes: ["stories:read", "offline_access"],
+            app: { client_id: "cid", name: "Storyblok CLI" },
+            spaces: [],
+          },
+        }),
+      ),
+    ];
+
+    afterEach(() => {
+      setInteractive(false);
+      vi.mocked(select).mockReset();
+      vi.restoreAllMocks();
+    });
+
+    it("should ask for the region in an interactive terminal", async () => {
+      setInteractive(true);
+      vi.mocked(select).mockResolvedValueOnce("us");
+      server.use(...loginSucceedsIn("api-us.storyblok.com"));
+
+      await loginCommand.parseAsync(["node", "test", "--oauth"]);
+
+      expect(select).toHaveBeenCalledTimes(1);
+      expect((await getOAuthEntry("us")).tokens?.access_token).toBe("sb_oat_x");
+    });
+
+    it("should log in to Europe without asking and say so outside an interactive terminal", async () => {
+      setInteractive(false);
+      server.use(...loginSucceedsIn("mapi.storyblok.com"));
+      const info = vi.spyOn(getUI(), "info");
+
+      await loginCommand.parseAsync(["node", "test", "--oauth"]);
+
+      expect(select).not.toHaveBeenCalled();
+      expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("sb_oat_x");
+      expect(info.mock.calls.flat().join("\n")).toMatch(/Europe \(eu\).*--region/s);
+    });
   });
 });

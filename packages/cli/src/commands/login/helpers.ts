@@ -207,6 +207,36 @@ export async function performInteractiveLogin(options?: {
   }
 }
 
+const selectRegion = (): Promise<RegionCode> =>
+  select(
+    {
+      message: "Please select the region you would like to work in:",
+      choices: Object.values(regions).map((region: RegionCode) => ({
+        name: regionNames[region],
+        value: region,
+      })),
+      default: regions.EU,
+    },
+    stderrPromptContext,
+  );
+
+/**
+ * Picks the region for `login --oauth`: the given one, else the one the user selects. Outside
+ * an interactive terminal it falls back to Europe and says so.
+ */
+export async function resolveOAuthLoginRegion(region?: RegionCode): Promise<RegionCode> {
+  if (region) {
+    return region;
+  }
+  if (process.stdin.isTTY && process.stderr.isTTY) {
+    return selectRegion();
+  }
+  getUI().info(
+    `No region given, so logging in to ${regionNames[regions.EU]} (${regions.EU}). Pass \`--region\` to log in to another region.`,
+  );
+  return regions.EU;
+}
+
 /**
  * Runs the OAuth Authorization Code login flow and reports the granted scopes and spaces.
  * @returns the login result, or null when the flow was cancelled or failed.

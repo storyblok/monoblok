@@ -114,8 +114,8 @@ export type TokenProvider = string | ((context: TokenProviderContext) => string 
 
 type TokenConfig =
   | {
-      /** Personal access token for authentication, or a function resolving one. */
-      personalAccessToken: TokenProvider;
+      /** Personal access token for authentication. */
+      personalAccessToken: string;
       oauthToken?: never;
     }
   | {

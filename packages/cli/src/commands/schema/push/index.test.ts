@@ -2431,6 +2431,32 @@ describe("schema push command", () => {
       expect(writes).toHaveLength(2);
     });
 
+    it("should rename a declared block and field without asking under --yes --no-renames", async () => {
+      const remoteBanner = banner();
+      preconditions.hasLocalSchema({ components: [hero()] as any, datasources: [] });
+      preconditions.hasRemoteComponents([remoteBanner]);
+      const writes = componentWrites([remoteBanner], { banner: 3 });
+
+      await push(
+        "--migration-format",
+        "typed",
+        "--yes",
+        "--no-renames",
+        "--rename-block",
+        "banner:hero",
+        "--rename",
+        "hero.headline:title",
+      );
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(writes).toEqual([
+        { method: "PUT", id: String(remoteBanner.id), name: "hero", updateContent: true },
+      ]);
+      expect(writtenFile("20261016090503-update-hero.ts")).toContain(
+        "renameField({ block: 'hero', field: 'headline', to: 'title' })",
+      );
+    });
+
     it("should default the block rename prompt to creating a new block", async () => {
       const remoteBanner = banner();
       preconditions.hasLocalSchema({ components: [hero()] as any, datasources: [] });
@@ -2951,6 +2977,33 @@ describe("schema push command", () => {
           "renameField({ block: 'person', field: 'headline', to: 'subtitle' })",
         );
         expect(migration).toContain("removeField({ block: 'person', field: 'sub' })");
+      });
+
+      it("should keep a declared rename and remove the field of a detected one under --yes --no-renames", async () => {
+        preconditions.hasLocalSchema({
+          components: [
+            quote({ name: { type: "text", pos: 0 }, subtitle: { type: "text", pos: 1 } }),
+          ] as any,
+          datasources: [],
+        });
+        preconditions.hasRemoteComponents([
+          quote({ author: { type: "text", pos: 0 }, sub: { type: "text", pos: 1 } }),
+        ]);
+
+        await push(
+          "--migration-format",
+          "typed",
+          "--yes",
+          "--no-renames",
+          "--rename",
+          "quote.author:name",
+        );
+
+        expect(confirm).not.toHaveBeenCalled();
+        const migration = writtenFile("20261016090503-update-quote.ts");
+        expect(migration).toContain("renameField({ block: 'quote', field: 'author', to: 'name' })");
+        expect(migration).toContain("removeField({ block: 'quote', field: 'sub' })");
+        expect(migration).not.toContain("field: 'sub', to:");
       });
 
       describe("onto a new required field", () => {

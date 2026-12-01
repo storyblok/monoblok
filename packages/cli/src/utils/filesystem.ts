@@ -158,16 +158,16 @@ export const writeFileAtomic = async (
 
   const handle = await open(tempPath, "wx", mode);
   try {
-    await handle.writeFile(data, "utf8");
-    // Flush before the rename so a crash cannot publish a truncated file.
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-
-  try {
+    try {
+      await handle.writeFile(data, "utf8");
+      // Flush before the rename so a crash cannot publish a truncated file.
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await renameWithRetry(tempPath, filePath);
   } catch (error) {
+    // The temp file may hold a secret, so it must not outlive a failed write.
     await unlink(tempPath).catch(() => {});
     throw error;
   }

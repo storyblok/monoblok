@@ -99,6 +99,19 @@ describe("credentials file", () => {
     await expect(updateCredentialsFile(() => ({ pat: "token" }))).rejects.toThrow("EACCES");
   });
 
+  it("should leave no temp file behind when writing it fails", async () => {
+    const openFile = fs.promises.open.bind(fs.promises);
+    vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {
+      const handle = await openFile(...args);
+      handle.writeFile = () => Promise.reject(new Error("ENOSPC: no space left on device"));
+      return handle;
+    });
+
+    await expect(updateCredentialsFile(() => ({ pat: "token" }))).rejects.toThrow("ENOSPC");
+
+    expect(Object.keys(vol.toJSON()).filter((path) => path.endsWith(".tmp"))).toEqual([]);
+  });
+
   it("should read a corrupt file as empty rather than throwing", async () => {
     vol.fromJSON({ [credentialsPath]: "{ truncated" });
 

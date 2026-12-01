@@ -163,6 +163,14 @@ export async function rollbackContentMigrationRun({
   /** Restored drafts whose publish failed, so the live version still holds the run's content. */
   const stillLive = new Map<number, { slug: string; draft: unknown }>();
   const failedWrites = new Set<string>();
+  const currentInverse = (): StoryInverse[] =>
+    plan.inverse.map(({ pendingRepublish, ...entry }): StoryInverse => {
+      const live = stillLive.get(entry.story);
+      if (live) return { ...entry, pendingRepublish: { draft: live.draft } };
+      return pendingRepublish && unsettled.has(entry.story)
+        ? { ...entry, pendingRepublish }
+        : entry;
+    });
   for (const write of outcome.writes) {
     if (!isRecord(write.content)) {
       continue;
@@ -179,6 +187,12 @@ export async function rollbackContentMigrationRun({
       if (maybeError instanceof DraftNotPublishedError) {
         if (!write.publishOnly) restored.add(write.story.slug);
         stillLive.set(write.story.id, { slug: write.story.slug, draft: write.content });
+        // Recorded right away: a rollback that stops before the end would
+        // otherwise find the draft restored and never publish it.
+        await journal.record(
+          { ...plan.run, partlyUndoneAt: new Date().toISOString() },
+          currentInverse(),
+        );
         ui.warn(
           `${chalk.bold(write.story.slug)}: ${write.publishOnly ? "publishing the restored draft failed" : "the draft was restored, but publishing it failed"}: ${maybeError.message}`,
         );
@@ -236,11 +250,7 @@ export async function rollbackContentMigrationRun({
   // Blocks left in place keep the run open, so `rollback --force` without a run
   // still reaches them. So does a failed republish, so a later rollback
   // publishes the restored draft once the space accepts it.
-  const inverse = plan.inverse.map(({ pendingRepublish, ...entry }): StoryInverse => {
-    const live = stillLive.get(entry.story);
-    if (live) return { ...entry, pendingRepublish: { draft: live.draft } };
-    return pendingRepublish && unsettled.has(entry.story) ? { ...entry, pendingRepublish } : entry;
-  });
+  const inverse = currentInverse();
   const complete = failed === 0 && kept.length === 0 && stillLive.size === 0;
   const now = new Date().toISOString();
   if (complete) {

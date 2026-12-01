@@ -592,6 +592,41 @@ describe("migrations rollback command for content migration runs", () => {
       expect(info).toHaveBeenLastCalledWith(expect.stringMatching(/ {2}\(rolled back [^)]+\)$/));
     });
 
+    it("should publish a restored draft whose publish failed on a retry after the rollback stopped partway", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
+      space.hasStories(
+        publishedStory(),
+        storyWithCard({ id: 2, slug: "about", full_slug: "about", published: true }),
+      );
+      await run("run", "--publish", "published");
+      space.failsToPublishStories("The field card.headline can't be blank");
+      let stopped!: () => void;
+      const stoppedAtSecondWrite = new Promise<void>((resolve) => {
+        stopped = resolve;
+      });
+      server.use(
+        http.put(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/stories/2`, () => {
+          stopped();
+          // Never answers, as when the process dies while the write is in flight.
+          return new Promise<never>(() => {});
+        }),
+      );
+      void run("rollback");
+      await stoppedAtSecondWrite;
+      space.canUpdateStories();
+      space.writes.length = 0;
+      process.exitCode = undefined;
+
+      await run("rollback");
+
+      expect(space.writes.map(({ id, publish }) => ({ id, publish }))).toEqual([
+        { id: 1, publish: true },
+        { id: 2, publish: true },
+      ]);
+      expect(space.story(1)).toMatchObject({ published: true, unpublished_changes: false });
+    });
+
     it("should not publish a restored draft an editor changed after a republish failed", async () => {
       const warn = vi.spyOn(getUI(), "warn");
       vi.spyOn(console, "error").mockImplementation(() => {});

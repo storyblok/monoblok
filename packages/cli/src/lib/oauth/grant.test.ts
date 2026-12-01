@@ -30,6 +30,29 @@ describe("introspectGrant", () => {
     expect(grant.app.client_id).toBe("cid");
   });
 
+  it.each([
+    ["no grant", {}],
+    ["a grant without spaces", { grant: { scopes: ["stories:read"] } }],
+  ])("should reject a response with %s rather than read it as unrestricted", async (_, body) => {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/oauth/grant", () => HttpResponse.json(body)),
+    );
+
+    await expect(introspectGrant("eu", "sb_oat_token")).rejects.toThrow(
+      "no list of authorized spaces",
+    );
+  });
+
+  it("should accept an empty spaces list as an unrestricted grant", async () => {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
+        HttpResponse.json({ grant: { scopes: [], spaces: [] } }),
+      ),
+    );
+
+    expect((await introspectGrant("eu", "sb_oat_token")).spaces).toEqual([]);
+  });
+
   it("should throw a CommandError on a non-2xx response", async () => {
     server.use(
       http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>

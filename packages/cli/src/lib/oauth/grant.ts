@@ -35,11 +35,15 @@ export const introspectGrant = async (
     throw error;
   }
 
-  const data = body.grant ?? ({} as Partial<GrantIntrospection>);
+  const data = body.grant;
+  // An empty `spaces` list means unrestricted, so a missing one must not be read as empty.
+  if (!data || !Array.isArray(data.spaces)) {
+    throw new CommandError("Grant introspection returned no list of authorized spaces.");
+  }
   return {
     scopes: data.scopes ?? [],
     expires_at: data.expires_at,
     app: data.app ?? { client_id: "", name: "" },
-    spaces: data.spaces ?? [],
+    spaces: data.spaces,
   };
 };

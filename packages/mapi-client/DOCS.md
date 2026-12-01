@@ -1,18 +1,11 @@
-# Docs draft: token providers
-
-Changes for `docs/libraries/js/management-api-client/index.mdx` on the docs site. Delete this file
-before merge, once a docs platform PR has been created from it.
-
-## `createManagementApiClient()` options
-
-Replace the `personalAccessToken` and `oauthToken` rows:
+<!-- target: src/content/docs/docs/libraries/js/management-api-client/index.mdx#createmanagementapiclient (replace the `personalAccessToken` and `oauthToken` rows of the options table) -->
 
 | Option                | Description                                                                                                                                             |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `personalAccessToken` | **Required** unless `oauthToken` is provided. Personal access token used for authentication, or a function that returns one. See token providers.       |
 | `oauthToken`          | **Required** unless `personalAccessToken` is provided. OAuth bearer token used for authentication, or a function that returns one. See token providers. |
 
-## New section after the options table: token providers
+<!-- target: src/content/docs/docs/libraries/js/management-api-client/index.mdx#token-providers (new section after the `createManagementApiClient()` options, before "Per-request space override") -->
 
 ### Token providers
 
@@ -29,11 +22,15 @@ const client = createManagementApiClient({
 ```
 
 A token can stop working before it expires, for example when another process renews it. When the API
-answers `401 Unauthorized`, the client calls the function again with `{ rejectedToken }`. If the
-function returns a different token, the client retries the request once with it. If it returns the
-rejected token again, the request fails with the `401`.
+rejects the token, it answers `401` with the message `Unauthorized`, and the client calls the
+function again with `{ rejectedToken }`. If the function returns a different token, the client
+retries the request once with it. If it returns the rejected token again, the request fails with the
+`401`. A `401` with another message, such as for a space that requires two-factor authentication,
+fails the request without calling the function.
 
 ```ts
+let currentToken = await getAccessToken();
+
 const client = createManagementApiClient({
   oauthToken: async ({ rejectedToken }) => {
     if (rejectedToken === currentToken) {

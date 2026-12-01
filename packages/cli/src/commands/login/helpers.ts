@@ -46,12 +46,12 @@ export async function performInteractiveLogin(options?: {
             short: "Email",
           },
           {
-            name: "With Token (Personal Access Token – works also for SSO accounts)",
+            name: "With Token (Personal Access Token)",
             value: "login-with-token",
             short: "Token",
           },
           {
-            name: "With OAuth (opens your browser)",
+            name: "With OAuth (opens your browser, also for SSO accounts)",
             value: "login-with-oauth",
             short: "OAuth",
           },
@@ -85,7 +85,6 @@ export async function performInteractiveLogin(options?: {
       ui.info(
         [
           "🔑 You can use a Personal Access Token to log in.",
-          "This works for all accounts, including SSO accounts.",
           `Generate one in your Storyblok account settings: ${chalk.underline.blue("https://app.storyblok.com/#/me/account?tab=token")}`,
         ].join("\n"),
       );

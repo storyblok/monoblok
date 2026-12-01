@@ -12,8 +12,8 @@ storyblok login
 This will start an interactive login process where you can choose between:
 
 - Email and password login
-- Token login (Personal Access Token, recommended for CI and required for SSO users)
-- OAuth login (opens your browser for consent; no configuration needed)
+- Token login (Personal Access Token, recommended for CI)
+- OAuth login (opens your browser for consent, also for SSO accounts; no configuration needed)
 
 ### Get your personal access token
 
@@ -74,9 +74,8 @@ PKCE and a loopback redirect URI, not by keeping that value hidden.
 - For CI environments, it's recommended to use the `--token` option
 - The CLI supports two-factor authentication (2FA) when using email login
 
-> If you sign in with SSO (e.g., Google, GitHub, Azure AD), you must use a Personal Access Token.
-> Generate one in your account settings:
-> [Generate token](https://app.storyblok.com/#/me/account?tab=token).
+> If you sign in with SSO (e.g., Google, GitHub, Azure AD), log in with `storyblok login --oauth`,
+> which signs you in through your browser. A Personal Access Token works as well, e.g. for CI.
 
 ## Available Regions
 

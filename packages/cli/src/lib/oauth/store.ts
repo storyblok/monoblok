@@ -1,6 +1,8 @@
 import { type RegionCode, regionCodes } from "../../constants";
 import type { CredentialsFile } from "../../credentials-file";
 import { oauthPath, readCredentialsFile, updateCredentialsFile } from "../../credentials-file";
+import { CommandError } from "../../utils";
+import { FileSystemError } from "../../utils/error/filesystem-error";
 
 export interface OAuthClientCredentials {
   client_id: string;
@@ -82,6 +84,41 @@ const getStore = (file: CredentialsFile): OAuthStore => {
   };
 };
 
+type WritableFile = CredentialsFile & { regions: Record<string, unknown> };
+
+/**
+ * The file as a write starts from. It keeps what this version does not recognize, such as
+ * another region's hand-edited entry, and refuses a newer version's file, which it would
+ * otherwise overwrite with the older format.
+ */
+const toWritableFile = (file: CredentialsFile): WritableFile => {
+  if (typeof file.version === "number" && file.version > OAUTH_FILE_VERSION) {
+    throw new CommandError(
+      `${oauthPath()} was written by a newer version of the Storyblok CLI. Upgrade the CLI to use it.`,
+    );
+  }
+  if (file.version !== OAUTH_FILE_VERSION || !isRecord(file.regions)) {
+    return { version: OAUTH_FILE_VERSION, regions: {} };
+  }
+  return { ...file, regions: file.regions };
+};
+
+const readOAuthFile = async (): Promise<CredentialsFile> => {
+  try {
+    return await readCredentialsFile(oauthPath());
+  } catch (error) {
+    if (error instanceof FileSystemError && error.error) {
+      throw new FileSystemError(
+        error.errorId as ConstructorParameters<typeof FileSystemError>[0],
+        "read",
+        error.error,
+        `Cannot read ${oauthPath()}. Make it readable for your user, or delete it to remove the OAuth login.`,
+      );
+    }
+    throw error;
+  }
+};
+
 export const readOAuthEntry = (
   credentials: CredentialsFile,
   region: RegionCode,
@@ -97,22 +134,23 @@ export const applyOAuthEntry = (
   patch: OAuthRegionEntry & { activeRegion?: boolean },
 ): CredentialsFile => {
   const { activeRegion, ...entryPatch } = patch;
-  const store = getStore(credentials);
+  const file = toWritableFile(credentials);
+  const store = getStore(file);
   return {
-    ...store,
+    ...file,
     activeRegion: activeRegion ? region : store.activeRegion,
-    regions: { ...store.regions, [region]: { ...store.regions[region], ...entryPatch } },
+    regions: { ...file.regions, [region]: { ...store.regions[region], ...entryPatch } },
   };
 };
 
 export const getOAuthEntry = async (region: RegionCode): Promise<OAuthRegionEntry> =>
-  readOAuthEntry(await readCredentialsFile(oauthPath()), region);
+  readOAuthEntry(await readOAuthFile(), region);
 
 export const getOAuthActiveRegion = async (): Promise<RegionCode | undefined> =>
-  getStore(await readCredentialsFile(oauthPath())).activeRegion;
+  getStore(await readOAuthFile()).activeRegion;
 
 export const getOAuthSessionRegions = async (): Promise<RegionCode[]> => {
-  const { regions } = getStore(await readCredentialsFile(oauthPath()));
+  const { regions } = getStore(await readOAuthFile());
   return regionCodes.filter((region) => Boolean(regions[region]?.tokens?.access_token));
 };
 
@@ -142,10 +180,10 @@ export const updateOAuthEntry = async (
 // Clears the session (tokens and granted spaces) for one region.
 export const clearOAuthTokens = async (region: RegionCode): Promise<void> => {
   await updateCredentialsFile((credentials) => {
-    const store = getStore(credentials);
-    const { [region]: _cleared, ...regions } = store.regions;
+    const file = toWritableFile(credentials);
+    const { [region]: _cleared, ...regions } = file.regions;
+    const { activeRegion } = getStore(file);
     // Without the pointer, the next session falls back to whatever region still has tokens.
-    const activeRegion = store.activeRegion === region ? undefined : store.activeRegion;
-    return { ...store, activeRegion, regions };
+    return { ...file, activeRegion: activeRegion === region ? undefined : activeRegion, regions };
   }, oauthPath());
 };

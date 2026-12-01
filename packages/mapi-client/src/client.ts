@@ -89,7 +89,9 @@ export interface MapiResourceDeps<DefaultThrowOnError extends boolean = false> {
 
 export interface TokenProviderContext {
   /**
-   * Set when the API answered `401 Unauthorized` to a request carrying this token.
+   * Set when the API rejected this token: it answered a request carrying it with
+   * `401` and the bare message `Unauthorized`. A 401 that names another cause, such as
+   * a space requiring 2FA, is returned to the caller without asking the provider.
    * Return a different token to retry that request once with it, e.g. after renewing
    * an expired or rotated token, or return the same one to fail the request.
    */
@@ -101,7 +103,7 @@ export interface TokenProviderContext {
  *
  * Pass a function for credentials that expire: it is called before every request,
  * so a token refreshed mid-run is picked up without recreating the client. It is
- * called again with the rejected token when the API answers `401 Unauthorized`.
+ * called again with the rejected token when the API rejects it.
  */
 export type TokenProvider = string | ((context: TokenProviderContext) => string | Promise<string>);
 
@@ -172,6 +174,25 @@ export type ManagementApiClientConfig<ThrowOnError extends boolean = false> = To
 // ---------------------------------------------------------------------------
 // Client factory
 // ---------------------------------------------------------------------------
+
+// The API answers every token it cannot accept (unknown, expired, revoked) with this exact
+// message. Other 401s name a cause the token does not fix, e.g. a space that requires 2FA
+// or a pending password reset, and renewing for them would rotate the token for nothing.
+const REJECTED_CREDENTIAL_MESSAGE = "Unauthorized";
+
+const rejectsCredential = async (response: Response): Promise<boolean> => {
+  try {
+    const body: unknown = await response.json();
+    return (
+      typeof body === "object" &&
+      body !== null &&
+      "error" in body &&
+      body.error === REJECTED_CREDENTIAL_MESSAGE
+    );
+  } catch {
+    return false;
+  }
+};
 
 /** ky's own default when `retry` sets no `limit`. */
 const DEFAULT_KY_RETRY_LIMIT = 2;
@@ -297,7 +318,12 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
   const retryWithRenewedToken: AfterResponseHook = async (_request, options, response) => {
     const state = getCallState(options);
     const rejectedToken = state.sentToken;
-    if (response.status !== 401 || !rejectedToken || state.renewed) {
+    if (
+      response.status !== 401 ||
+      !rejectedToken ||
+      state.renewed ||
+      !(await rejectsCredential(response))
+    ) {
       return;
     }
     state.renewed = true;

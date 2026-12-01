@@ -58,17 +58,17 @@ set -a && source ./.env.qa-engineer-manual && set +a
 ```
 
 Consent runs in the browser, the callback lands on port 4900, and tokens go to
-`~/.storyblok/credentials.json` under `oauth.<region>`. Back that file up: login and logout rewrite
-it, and `logout` revokes the grant server-side.
+`~/.storyblok/oauth.json` under `<region>.tokens`, next to an `activeRegion` pointer. Back that file
+up: login and logout rewrite it, and `logout` revokes the grant server-side.
 
-- **Consent as the app's org.** The "QA Manual" app is a private client, so `authorizable_by?`
-  accepts only users of the owning org (see the app's `creator` in `GET /v1/oauth_clients/<id>`).
-  Signing in to app.storyblok.com as any other account fails consent with
+- **Consent as the app's org.** The "QA Manual" app is a private client, so consent accepts only
+  users of the owning org (see the app's `creator` in `GET /v1/oauth_clients/<id>`). Signing in to
+  app.storyblok.com as any other account fails consent with
   `unauthorized_client: this application is not available to your organization`. Use an incognito
   window to keep your main session.
-- **Log out first.** A PAT entry in `credentials.json` shadows the OAuth session
-  (`initializeSession` prefers PAT), so `login --oauth` reports "already logged in" and OAuth
-  commands never run. Run `storyblok logout` before testing.
+- **Log out first.** A PAT entry in `credentials.json` shadows the OAuth session (the session
+  prefers a PAT), so `login --oauth` reports "already logged in" and OAuth commands never run. Run
+  `storyblok logout` before testing.
 - **Stub the browser** to test the flow without a real tab: the `open` package spawns the bare
   command `open` (macOS) / `xdg-open` (Linux) through `PATH`, so a shim of that name earlier on
   `PATH` swallows the launch. The authorize URL is also printed to stderr, so you can paste it into

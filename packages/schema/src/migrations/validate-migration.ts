@@ -148,6 +148,18 @@ export function validateMigration(
         );
       }
     }
+    const targets =
+      op.kind === "splitField"
+        ? op.into
+        : op.kind === "fieldsToBlock"
+          ? Object.values(op.fields)
+          : [];
+    const repeated = targets.find((name, at) => targets.indexOf(name) !== at);
+    if (repeated !== undefined) {
+      issue(
+        `"${op.kind}" names the target field "${repeated}" twice; one value would overwrite the other.`,
+      );
+    }
     if (op.kind === "renameBlock" && exists(op.to)) {
       issue(
         `Block "${op.to}" already exists; renaming "${op.block}" onto it would merge two blocks' content under one name, which cannot be undone.`,

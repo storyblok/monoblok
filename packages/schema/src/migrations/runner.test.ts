@@ -1774,6 +1774,40 @@ describe("splitField", () => {
   });
 });
 
+describe("splitField into a target named twice", () => {
+  const splitIntoOne = defineMigration<TestSchema>({
+    ops: [
+      splitField({ block: "author", field: "name", into: ["first_name", "first_name"] }, (name) =>
+        String(name).split(" "),
+      ),
+    ],
+  });
+  const original = {
+    _uid: "root",
+    component: "page",
+    body: [{ _uid: "a", component: "author", name: "Ada Lovelace" }],
+  };
+
+  it("should be rejected by validateMigration", () => {
+    const schema = {
+      blocks: [{ name: "author", fields: [{ name: "name", type: "text" as const }] }],
+    };
+
+    expect(validateMigration(splitIntoOne, schema)).toMatchObject([
+      { op: 0, severity: "error", message: expect.stringContaining('"first_name" twice') },
+    ]);
+  });
+
+  it("should refuse the block instead of dropping a part", () => {
+    const result = runMigrationOnStory(splitIntoOne, original);
+
+    expect(result.refusedOps).toEqual([
+      { uid: "a", op: 0, reason: expect.stringContaining('"first_name" twice') },
+    ]);
+    expect(result.content).toEqual(original);
+  });
+});
+
 describe("splitField onto occupied targets", () => {
   const splitFullName = (overwrite?: boolean) =>
     defineMigration<TestSchema>({
@@ -2779,6 +2813,36 @@ describe("fieldsToBlock", () => {
       { uid: "f", op: 0, reason: expect.stringContaining('field "turnstile" already holds') },
     ]);
     expect(result.content).toEqual(story({ turnstileTheme: "dark", turnstile: existing }));
+  });
+
+  describe("with a target field named twice", () => {
+    const moveOntoOne = defineMigration<TestSchema>([
+      fieldsToBlock({
+        block: "card",
+        fields: { title: "author", old_slug: "author" },
+        into: { block: "byline", field: "byline" },
+      }),
+    ]);
+
+    it("should be rejected by validateMigration", () => {
+      expect(validateMigration(moveOntoOne, schemaLike)).toMatchObject([
+        { op: 0, severity: "error", message: expect.stringContaining('"author" twice') },
+      ]);
+    });
+
+    it("should refuse the block instead of dropping a value", () => {
+      const original = {
+        _uid: "root",
+        component: "page",
+        body: [{ _uid: "c", component: "card", title: "Ada", old_slug: "ada" }],
+      };
+      const result = runMigrationOnStory(moveOntoOne, original);
+
+      expect(result.refusedOps).toEqual([
+        { uid: "c", op: 0, reason: expect.stringContaining('"author" twice') },
+      ]);
+      expect(result.content).toEqual(original);
+    });
   });
 
   it("should drop the empty fields when the target field already holds a block", () => {

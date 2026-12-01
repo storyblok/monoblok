@@ -158,6 +158,10 @@ function occupiedTargetRefusal(
     : `fields ${quoted(occupied)} already hold values, and ${reshaping} into them would overwrite them. Pass \`overwrite: true\` to overwrite them on purpose.`;
 }
 
+function repeatedName(names: readonly string[]): string | undefined {
+  return names.find((name, at) => names.indexOf(name) !== at);
+}
+
 function preview(value: unknown): string {
   return value === undefined ? "nothing" : String(JSON.stringify(value)).slice(0, 80);
 }
@@ -303,6 +307,10 @@ function applyOp(
         (key) => block[key] !== undefined && block[key] !== null,
       );
       if (sources.length === 0) break;
+      const repeated = repeatedName(op.into);
+      if (repeated !== undefined) {
+        return `\`into\` names the field "${repeated}" twice, so one part would overwrite the other.`;
+      }
       const occupied = occupiedTargetRefusal(block, op, [op.field], op.into);
       if (occupied) return occupied;
       const parts = sources.map((key) => ({
@@ -394,6 +402,10 @@ function applyOp(
           .map((key) => ({ key, target: `${to}${key.slice(from.length)}` })),
       );
       if (moves.length === 0) break;
+      const repeated = repeatedName(Object.values(op.fields));
+      if (repeated !== undefined) {
+        return `\`fields\` names the target field "${repeated}" twice, so one value would overwrite the other.`;
+      }
       if (moves.some(({ key }) => !isEmptyValue(block[key]))) {
         if (!isEmptyValue(block[op.into.field])) {
           return `field "${op.into.field}" already holds a block, and moving ${moves.map(({ key }) => `"${key}"`).join(", ")} into a new one would drop either it or their values.`;

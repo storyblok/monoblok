@@ -120,6 +120,33 @@ describe("program preAction OAuth refresh", () => {
     await expect(resolveProvidedToken(getMapiClient)).resolves.toBe("sb_oat_old");
   });
 
+  it("should refresh in the background before the token comes close to expiring", async () => {
+    seedExpiringOAuthSession(new Date(Date.now() + 150_000).toISOString());
+    server.use(
+      http.post("https://mapi.storyblok.com/oauth/token", () =>
+        HttpResponse.json({
+          access_token: "sb_oat_new",
+          refresh_token: "sb_ort_new",
+          token_type: "bearer",
+          expires_in: 900,
+        }),
+      ),
+    );
+
+    const { getMapiClient } = await import("./api");
+    const { getProgram } = await import("./program");
+    const program = getProgram();
+    program.command("oauth-test-background-refresh").action(() => {});
+
+    await program.parseAsync(["node", "test", "oauth-test-background-refresh"]);
+
+    await expect(resolveProvidedToken(getMapiClient)).resolves.toBe("sb_oat_old");
+    const { getOAuthEntry } = await import("./lib/oauth/store");
+    await vi.waitFor(async () =>
+      expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("sb_oat_new"),
+    );
+  });
+
   it("should not refresh for a command that never resolves the credential", async () => {
     seedExpiringOAuthSession();
     let tokenEndpointCalls = 0;

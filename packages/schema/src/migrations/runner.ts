@@ -306,9 +306,17 @@ function applyOp(
       const occupied = occupiedTargetRefusal(block, op, [op.field], op.into);
       if (occupied) return occupied;
       const parts = sources.map((key) => ({
+        key,
         suffix: key.slice(op.field.length),
         values: op.split(block[key] as never),
       }));
+      for (const { key, values } of parts) {
+        if (Array.isArray(values) && values.length === op.into.length) continue;
+        const returned = Array.isArray(values)
+          ? `${values.length} ${values.length === 1 ? "part" : "parts"}`
+          : preview(values);
+        return `\`split\` has to return one part per target field (${op.into.length}), but returned ${returned} for "${key}".`;
+      }
       const defaultParts = parts.find(({ suffix }) => suffix === "")?.values ?? [];
       const writes: [key: string, value: unknown][] = [];
       for (const { suffix, values } of parts) {

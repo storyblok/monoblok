@@ -1706,6 +1706,72 @@ describe("splitField", () => {
       body: [{ _uid: "a", component: "author", first_name: "Ada", last_name: "Lovelace" }],
     });
   });
+
+  describe("a split that does not return one part per target", () => {
+    const splitOnSpaces = defineMigration<TestSchema>({
+      ops: [
+        splitField({ block: "author", field: "name", into: ["first_name", "last_name"] }, (name) =>
+          String(name).split(" "),
+        ),
+      ],
+    });
+
+    function story(author: Record<string, unknown>): Record<string, unknown> {
+      return {
+        _uid: "root",
+        component: "page",
+        body: [{ _uid: "a", component: "author", ...author }],
+      };
+    }
+
+    it("should refuse a block that splits into more parts than targets", () => {
+      const original = story({ name: "Ada King Lovelace" });
+      const result = runMigrationOnStory(splitOnSpaces, original);
+
+      expect(result.refusedOps).toEqual([
+        { uid: "a", op: 0, reason: expect.stringContaining("returned 3 parts") },
+      ]);
+      expect(result.content).toEqual(original);
+    });
+
+    it("should refuse a block that splits into fewer parts than targets", () => {
+      const original = story({ name: "Ada" });
+      const result = runMigrationOnStory(splitOnSpaces, original);
+
+      expect(result.refusedOps).toEqual([
+        { uid: "a", op: 0, reason: expect.stringContaining("returned 1 part") },
+      ]);
+      expect(result.content).toEqual(original);
+    });
+
+    it("should refuse a block whose translation splits into the wrong number of parts", () => {
+      const original = story({ name: "Ada Lovelace", name__i18n__de: "Ada von Lovelace" });
+      const result = runMigrationOnStory(splitOnSpaces, original);
+
+      expect(result.refusedOps).toEqual([
+        { uid: "a", op: 0, reason: expect.stringContaining('"name__i18n__de"') },
+      ]);
+      expect(result.content).toEqual(original);
+    });
+
+    it("should refuse a block whose split returns something other than a list", () => {
+      const splitIntoString = defineMigration<TestSchema>({
+        ops: [
+          splitField(
+            { block: "author", field: "name", into: ["first_name", "last_name"] },
+            (name) => String(name) as never,
+          ),
+        ],
+      });
+      const original = story({ name: "Ada Lovelace" });
+      const result = runMigrationOnStory(splitIntoString, original);
+
+      expect(result.refusedOps).toEqual([
+        { uid: "a", op: 0, reason: expect.stringContaining("one part per target") },
+      ]);
+      expect(result.content).toEqual(original);
+    });
+  });
 });
 
 describe("splitField onto occupied targets", () => {

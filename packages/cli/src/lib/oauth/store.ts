@@ -1,7 +1,6 @@
-import type { RegionCode } from "../../constants";
+import { type RegionCode, regionCodes } from "../../constants";
 import type { CredentialsFile } from "../../credentials-file";
 import { oauthPath, readCredentialsFile, updateCredentialsFile } from "../../credentials-file";
-import { isRegion } from "../../utils";
 
 export interface OAuthClientCredentials {
   client_id: string;
@@ -25,19 +24,50 @@ export interface OAuthRegionEntry {
   spaces?: OAuthGrantSpace[];
 }
 
-// `oauth.json` nests everything under an `oauth` key holding one entry per region, plus an
-// `activeRegion` pointer marking the region the user most recently logged into.
-// The pointer disambiguates which session to load when several regions are
-// authenticated at once. Its key never collides with a region code.
-type OAuthStore = Partial<Record<RegionCode, OAuthRegionEntry>> & { activeRegion?: RegionCode };
+const OAUTH_FILE_VERSION = 1;
 
-const getStore = (credentials: CredentialsFile): OAuthStore =>
-  (credentials.oauth ?? {}) as OAuthStore;
+type OAuthRegions = Partial<Record<RegionCode, OAuthRegionEntry>>;
+
+// `activeRegion` is the region the user most recently logged into. It decides which session
+// loads when several regions are authenticated.
+interface OAuthStore {
+  version: typeof OAUTH_FILE_VERSION;
+  activeRegion?: RegionCode;
+  regions: OAuthRegions;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isRegionCode = (value: unknown): value is RegionCode =>
+  regionCodes.some((code) => code === value);
+
+const readRegions = (value: Record<string, unknown>): OAuthRegions => {
+  const result: OAuthRegions = {};
+  for (const [region, entry] of Object.entries(value)) {
+    if (isRegionCode(region) && isRecord(entry)) {
+      result[region] = entry;
+    }
+  }
+  return result;
+};
+
+// A file in any other shape or version holds no session the CLI can use.
+const getStore = (file: CredentialsFile): OAuthStore => {
+  if (file.version !== OAUTH_FILE_VERSION || !isRecord(file.regions)) {
+    return { version: OAUTH_FILE_VERSION, regions: {} };
+  }
+  return {
+    version: OAUTH_FILE_VERSION,
+    activeRegion: isRegionCode(file.activeRegion) ? file.activeRegion : undefined,
+    regions: readRegions(file.regions),
+  };
+};
 
 export const readOAuthEntry = (
   credentials: CredentialsFile,
   region: RegionCode,
-): OAuthRegionEntry => getStore(credentials)[region] ?? {};
+): OAuthRegionEntry => getStore(credentials).regions[region] ?? {};
 
 /**
  * Applies a patch to one region's OAuth entry. Pure, so callers already holding the
@@ -49,32 +79,23 @@ export const applyOAuthEntry = (
   patch: OAuthRegionEntry & { activeRegion?: boolean },
 ): CredentialsFile => {
   const { activeRegion, ...entryPatch } = patch;
-  const oauth = { ...getStore(credentials) };
-  oauth[region] = { ...oauth[region], ...entryPatch };
-  if (activeRegion) {
-    oauth.activeRegion = region;
-  }
-  return { ...credentials, oauth };
+  const store = getStore(credentials);
+  return {
+    ...store,
+    activeRegion: activeRegion ? region : store.activeRegion,
+    regions: { ...store.regions, [region]: { ...store.regions[region], ...entryPatch } },
+  };
 };
 
 export const getOAuthEntry = async (region: RegionCode): Promise<OAuthRegionEntry> =>
   readOAuthEntry(await readCredentialsFile(oauthPath()), region);
 
-// The region the user most recently logged into, or undefined when unset or
-// pointing at a value that is not a valid region.
-export const getOAuthActiveRegion = async (): Promise<RegionCode | undefined> => {
-  const active = getStore(await readCredentialsFile(oauthPath())).activeRegion;
-  return active && isRegion(active) ? active : undefined;
-};
+export const getOAuthActiveRegion = async (): Promise<RegionCode | undefined> =>
+  getStore(await readCredentialsFile(oauthPath())).activeRegion;
 
-// True when any region holds an OAuth session, regardless of which region it is.
 export const hasAnyOAuthSession = async (): Promise<boolean> => {
-  const oauth = getStore(await readCredentialsFile(oauthPath()));
-  return Object.entries(oauth).some(
-    ([key, entry]) =>
-      key !== "activeRegion" &&
-      Boolean((entry as OAuthRegionEntry | undefined)?.tokens?.access_token),
-  );
+  const { regions } = getStore(await readCredentialsFile(oauthPath()));
+  return Object.values(regions).some((entry) => Boolean(entry?.tokens?.access_token));
 };
 
 export const getOAuthClientFromEnv = (): OAuthClientCredentials | null => {
@@ -105,13 +126,10 @@ export const updateOAuthEntry = async (
 // Clears the session (tokens and granted spaces) for one region.
 export const clearOAuthTokens = async (region: RegionCode): Promise<void> => {
   await updateCredentialsFile((credentials) => {
-    const oauth = { ...getStore(credentials) };
-    delete oauth[region];
-    // Drop the pointer when the region it references is logged out, so the next
-    // session falls back to whatever other region still has tokens.
-    if (oauth.activeRegion === region) {
-      delete oauth.activeRegion;
-    }
-    return { ...credentials, oauth };
+    const store = getStore(credentials);
+    const { [region]: _cleared, ...regions } = store.regions;
+    // Without the pointer, the next session falls back to whatever region still has tokens.
+    const activeRegion = store.activeRegion === region ? undefined : store.activeRegion;
+    return { ...store, activeRegion, regions };
   }, oauthPath());
 };

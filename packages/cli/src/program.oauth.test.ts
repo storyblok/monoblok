@@ -26,7 +26,8 @@ afterAll(() => server.close());
 const seedExpiringOAuthSession = (expiresAt = "2020-01-01T00:00:00.000Z") => {
   vol.fromJSON({
     [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-      oauth: {
+      version: 1,
+      regions: {
         eu: {
           tokens: {
             auth_type: "oauth",

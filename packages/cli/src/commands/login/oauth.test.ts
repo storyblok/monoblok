@@ -6,6 +6,7 @@ import { setupServer } from "msw/node";
 import "../../index";
 import { loginCommand } from "./index";
 import { getOAuthEntry } from "../../lib/oauth/store";
+import { getUI } from "../../lib/ui";
 import { session } from "../../session";
 import { loggedOutSessionState } from "../../../test/setup";
 
@@ -75,6 +76,49 @@ describe("login --oauth", () => {
     const entry = await getOAuthEntry("eu");
     expect(entry.tokens?.access_token).toBe("sb_oat_x");
     expect(entry.spaces).toEqual([{ id: 99, region: "eu" }]);
+  });
+
+  const grantScopes = (scopes: string[]) => [
+    http.post("https://mapi.storyblok.com/oauth/token", () =>
+      HttpResponse.json({
+        access_token: "sb_oat_x",
+        ...(scopes.includes("offline_access") ? { refresh_token: "sb_ort_x" } : {}),
+        token_type: "bearer",
+        expires_in: 900,
+        scope: scopes.join(" "),
+      }),
+    ),
+    http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
+      HttpResponse.json({
+        grant: {
+          scopes,
+          app: { client_id: "cid", name: "Storyblok CLI" },
+          spaces: [],
+        },
+      }),
+    ),
+  ];
+
+  it("should warn that the session ends soon when the consent left out offline access", async () => {
+    server.use(...grantScopes(["stories:read"]));
+    const warn = vi.spyOn(getUI(), "warn").mockImplementation(() => {});
+
+    await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
+
+    const warnings = warn.mock.calls.flat().join("\n");
+    expect(warnings).toContain("15 minutes");
+    expect(warnings).toContain("storyblok logout");
+    warn.mockRestore();
+  });
+
+  it("should not warn about the session length when the consent kept offline access", async () => {
+    server.use(...grantScopes(["stories:read", "offline_access"]));
+    const warn = vi.spyOn(getUI(), "warn").mockImplementation(() => {});
+
+    await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("should reject --oauth combined with --token instead of silently ignoring one", async () => {

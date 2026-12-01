@@ -42,6 +42,15 @@ const seedExpiringOAuthSession = (expiresAt = "2020-01-01T00:00:00.000Z") => {
   });
 };
 
+const resolveProvidedToken = async (): Promise<string> => {
+  const { getMapiClient } = await import("./api");
+  const oauthToken = vi.mocked(getMapiClient).mock.lastCall?.[0]?.oauthToken;
+  if (typeof oauthToken !== "function") {
+    throw new TypeError("The mapi client was not given an OAuth token provider.");
+  }
+  return oauthToken();
+};
+
 describe("program preAction OAuth refresh", () => {
   beforeEach(() => {
     vol.reset();
@@ -63,12 +72,6 @@ describe("program preAction OAuth refresh", () => {
     delete process.env.STORYBLOK_OAUTH_CLIENT_ID;
     delete process.env.STORYBLOK_OAUTH_CLIENT_SECRET;
   });
-
-  const resolveProvidedToken = async (getMapiClient: unknown): Promise<string> => {
-    const mock = getMapiClient as { mock: { calls: [{ oauthToken: () => Promise<string> }][] } };
-    const [{ oauthToken }] = mock.mock.calls.at(-1)!;
-    return oauthToken();
-  };
 
   it("should refresh an expiring OAuth token when the credential is resolved", async () => {
     seedExpiringOAuthSession();
@@ -94,7 +97,7 @@ describe("program preAction OAuth refresh", () => {
     expect(getMapiClient).toHaveBeenCalledWith(
       expect.objectContaining({ oauthToken: expect.any(Function), region: "eu" }),
     );
-    await expect(resolveProvidedToken(getMapiClient)).resolves.toBe("sb_oat_new");
+    await expect(resolveProvidedToken()).resolves.toBe("sb_oat_new");
 
     // The rotated tokens are persisted before use.
     const { getOAuthEntry } = await import("./lib/oauth/store");
@@ -194,9 +197,6 @@ describe("program preAction OAuth refresh", () => {
     ).resolves.not.toThrow();
     expect(actionRan).toBe(true);
 
-    const { getMapiClient } = await import("./api");
-    await expect(resolveProvidedToken(getMapiClient)).rejects.toThrow(
-      /Please run `storyblok login` again/,
-    );
+    await expect(resolveProvidedToken()).rejects.toThrow(/Please run `storyblok login` again/);
   });
 });

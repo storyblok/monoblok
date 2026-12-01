@@ -49,23 +49,38 @@ const FOREIGN_STATE_PAGE = page(
   "This page does not belong to the login the CLI is waiting for. Return to the terminal.",
 );
 
+export interface CallbackListener {
+  /** Settles when the browser returns with this login's `state`, or the wait times out. */
+  callback: Promise<{ code: string; state: string }>;
+  /** Stops listening. Safe to call after `callback` has already settled. */
+  close: () => void;
+}
+
 /**
- * Resolves with the authorization code of the first callback that carries `expectedState`.
- * Callbacks for any other state are turned away without ending the wait, so another page
- * cannot abort the login.
+ * Binds the loopback callback server and resolves once it is listening, so a port conflict
+ * fails before the user is sent to the consent screen. `callback` settles with the code of the
+ * first callback carrying `expectedState`; callbacks for any other state are turned away
+ * without ending the wait, so another page cannot abort the login.
  */
-export const waitForCallback = async (
+export const startCallbackServer = async (
   port: number,
   path: string,
   expectedState: string,
   timeoutMs = OAUTH_CALLBACK_TIMEOUT_MS,
-): Promise<{ code: string; state: string }> => {
+): Promise<CallbackListener> => {
   if (await isPortTaken(port)) {
     throw new CommandError(await describePortConflict(port));
   }
 
-  return new Promise((resolve, reject) => {
+  return new Promise((ready, failToStart) => {
+    let listening = false;
     let timer: NodeJS.Timeout;
+    let settleCallback: (result: { code: string; state: string }) => void;
+    let failCallback: (error: Error) => void;
+    const callback = new Promise<{ code: string; state: string }>((resolve, reject) => {
+      settleCallback = resolve;
+      failCallback = reject;
+    });
 
     const server = createServer((req, res) => {
       const url = new URL(req.url ?? "/", `http://localhost:${port}`);
@@ -88,7 +103,7 @@ export const waitForCallback = async (
       const fail = (error: CommandError): void => {
         res.writeHead(400, { "Content-Type": "text/html" });
         res.end(ERROR_PAGE);
-        reject(error);
+        failCallback(error);
       };
 
       const error = url.searchParams.get("error");
@@ -109,21 +124,12 @@ export const waitForCallback = async (
 
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end(CALLBACK_PAGE);
-      resolve({ code, state });
+      settleCallback({ code, state });
     });
-
-    timer = setTimeout(() => {
-      server.close();
-      reject(
-        new CommandError(
-          "The browser did not return an authorization in time. Run `storyblok login --oauth` again.",
-        ),
-      );
-    }, timeoutMs);
-    timer.unref?.();
 
     server.on("error", (err) => {
       clearTimeout(timer);
+      const reject = listening ? failCallback : failToStart;
       if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
         describePortConflict(port).then(
           (message) => reject(new CommandError(message)),
@@ -133,6 +139,27 @@ export const waitForCallback = async (
       }
       reject(err);
     });
+
+    server.on("listening", () => {
+      listening = true;
+      timer = setTimeout(() => {
+        server.close();
+        failCallback(
+          new CommandError(
+            "The browser did not return an authorization in time. Run `storyblok login --oauth` again.",
+          ),
+        );
+      }, timeoutMs);
+      timer.unref?.();
+      ready({
+        callback,
+        close: () => {
+          clearTimeout(timer);
+          server.close();
+        },
+      });
+    });
+
     // Bind to loopback only so the authorization code is never accepted from other hosts.
     server.listen(port, "127.0.0.1");
   });

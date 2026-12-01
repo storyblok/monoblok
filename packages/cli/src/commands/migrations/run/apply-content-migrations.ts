@@ -412,7 +412,7 @@ export async function applyContentMigrations({
   const writes = storyWrites();
   /** Migrations that changed at least one story, in the order they ran. */
   const applied: { id: string; outcome: ApplyMigrationOutcome }[] = [];
-  const refusedEverything: string[] = [];
+  const refusals: string[] = [];
   let failed = 0;
   let appliedAt: Date | undefined;
   const isTranslatable = await spaceTranslatability(space, selected);
@@ -440,15 +440,15 @@ export async function applyContentMigrations({
     for (const refusal of outcome.refusals) {
       ui.warn(`${chalk.bold(refusal.slug)}:${formatReasons(refusal.reason.split("\n"))}`);
     }
-    // Stories already migrated by an earlier run neither change nor refuse, so
-    // only a migration that refused every story containing its blocks and
-    // changed none failed.
-    if (
-      outcome.refusals.length > 0 &&
-      outcome.writes.length === 0 &&
-      outcome.refusals.length >= candidates.length
-    ) {
-      refusedEverything.push(entry.id);
+    // Stories already migrated by an earlier run neither change nor refuse.
+    const refusedEverything =
+      outcome.writes.length === 0 && outcome.refusals.length >= candidates.length;
+    if (outcome.refusals.length > 0) {
+      refusals.push(
+        refusedEverything
+          ? `${entry.id} refused every story it matched`
+          : `${entry.id} refused ${plural(outcome.refusals.length, "story", "stories")}`,
+      );
     }
 
     warnPublishedDraftOnly(entry.id, outcome, { dryRun: Boolean(dryRun), publish });
@@ -533,7 +533,7 @@ export async function applyContentMigrations({
   }
 
   const problems = [
-    ...refusedEverything.map((id) => `${id} refused every story it matched`),
+    ...refusals,
     ...(notPublished.length > 0
       ? [
           `${plural(notPublished.length, "story was", "stories were")} migrated as ${notPublished.length === 1 ? "a draft" : "drafts"} but could not be published: ${notPublished.join(", ")}`,

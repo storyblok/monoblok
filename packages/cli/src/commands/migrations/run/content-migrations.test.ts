@@ -524,7 +524,8 @@ describe("migrations run command for content migrations", () => {
     });
   });
 
-  it("should succeed and record the stories it wrote when it refused others", async () => {
+  it("should record the stories it wrote and fail when it refused others", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
     space.hasStories(storyWithCard(), storyWithRepeatedIds(2));
     space.canUpdateStories();
@@ -533,10 +534,11 @@ describe("migrations run command for content migrations", () => {
 
     expect(space.writes.map((write) => write.id)).toEqual([1]);
     expect(journalEntries()).toMatchObject([{ stories: 1 }]);
-    expect(process.exitCode).toBeUndefined();
+    expect(process.exitCode).toBe(2);
+    expect(error.mock.calls.flat().join("\n")).toContain("0001-rename-card-title refused 1 story");
   });
 
-  it("should not fail when a migration refuses a story and the others are already migrated", async () => {
+  it("should fail when a migration refuses a story and the others are already migrated", async () => {
     space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
     space.hasStories(
       storyWithRepeatedIds(1),
@@ -552,12 +554,11 @@ describe("migrations run command for content migrations", () => {
       }),
     );
     space.canUpdateStories();
-    process.exitCode = undefined;
 
     await apply();
 
     expect(space.writes).toEqual([]);
-    expect(process.exitCode).toBeUndefined();
+    expect(process.exitCode).toBe(2);
   });
 
   it("should count a write that got no response but landed, published, as written", async () => {
@@ -626,7 +627,7 @@ describe("migrations run command for content migrations", () => {
     expect(process.exitCode).toBe(2);
   });
 
-  it("should succeed when a migration refuses the story it matched but changes one an earlier migration produced its blocks in", async () => {
+  it("should fail when a migration refuses the story it matched but changes one an earlier migration produced its blocks in", async () => {
     space.hasMigrations(
       ["0001-rename-card-to-teaser", renameCardToTeaser],
       ["0002-rename-teaser-title", renameTeaserTitle],
@@ -648,7 +649,6 @@ describe("migrations run command for content migrations", () => {
       }),
     );
     space.canUpdateStories();
-    process.exitCode = undefined;
 
     await apply();
 
@@ -656,7 +656,7 @@ describe("migrations run command for content migrations", () => {
       { _uid: "card-1", component: "teaser", headline: "Hi" },
     ]);
     expect(space.writes.map((write) => write.id)).toEqual([1]);
-    expect(process.exitCode).toBeUndefined();
+    expect(process.exitCode).toBe(2);
   });
 
   it("should record nothing and fail when every write failed", async () => {

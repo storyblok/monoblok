@@ -1,6 +1,7 @@
 import open from "open";
 import type { RegionCode } from "../../constants";
 import { managementApiRegions } from "../../constants";
+import { CommandError } from "../../utils";
 import { getUI } from "../ui";
 import { resolveOAuthClient } from "./client";
 import {
@@ -14,7 +15,7 @@ import { introspectGrant } from "./grant";
 import { generatePkce, generateState } from "./pkce";
 import { computeExpiresAt } from "./refresh";
 import { startCallbackServer } from "./server";
-import { updateOAuthEntry } from "./store";
+import { getOAuthClientFromEnv, updateOAuthEntry } from "./store";
 import type { OAuthGrantSpace, OAuthTokens } from "./store";
 import { exchangeToken } from "./token-endpoint";
 
@@ -50,6 +51,13 @@ export const performOAuthLogin = async (options: {
   const { region } = options;
   const openBrowser = options.openBrowser ?? ((url) => open(url));
   const ui = getUI();
+
+  // China runs its own authorization server, where the CLI's app is not registered.
+  if (region === "cn" && !getOAuthClientFromEnv()) {
+    throw new CommandError(
+      "OAuth login is not available in the China region yet. Log in with a personal access token instead: `storyblok login --token <token> --region cn`.",
+    );
+  }
 
   const client = resolveOAuthClient();
   const scopes = OAUTH_LOGIN_SCOPES;

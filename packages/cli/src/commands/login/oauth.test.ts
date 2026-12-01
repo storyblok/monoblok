@@ -8,6 +8,7 @@ import { loginCommand } from "./index";
 import { getOAuthEntry } from "../../lib/oauth/store";
 import { getUI } from "../../lib/ui";
 import { select } from "@inquirer/prompts";
+import { startCallbackServer } from "../../lib/oauth/server";
 import { session } from "../../session";
 import { loggedOutSessionState } from "../../../test/setup";
 
@@ -197,6 +198,38 @@ describe("login --oauth", () => {
       expect(select).not.toHaveBeenCalled();
       expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("sb_oat_x");
       expect(info.mock.calls.flat().join("\n")).toMatch(/Europe \(eu\).*--region/s);
+    });
+  });
+
+  describe("in China", () => {
+    it("should stop before opening the browser and point to a personal access token", async () => {
+      delete process.env.STORYBLOK_OAUTH_CLIENT_ID;
+      delete process.env.STORYBLOK_OAUTH_CLIENT_SECRET;
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.mocked(startCallbackServer).mockClear();
+
+      await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "cn"]);
+
+      expect(startCallbackServer).not.toHaveBeenCalled();
+      expect(errors.mock.calls.flat().join("\n")).toContain(
+        "storyblok login --token <token> --region cn",
+      );
+      errors.mockRestore();
+    });
+
+    it("should run the login with an OAuth app configured through the environment", async () => {
+      vi.mocked(startCallbackServer).mockClear();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      server.use(
+        http.post("https://app.storyblokchina.cn/oauth/token", () =>
+          HttpResponse.json({ error: "invalid_grant" }, { status: 400 }),
+        ),
+      );
+
+      await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "cn"]);
+
+      expect(startCallbackServer).toHaveBeenCalled();
+      vi.restoreAllMocks();
     });
   });
 });

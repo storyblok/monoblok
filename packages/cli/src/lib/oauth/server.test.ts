@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { waitForCallback } from "./server";
 
 const PATH = "/oauth/callback";
+const STATE = "state-abc";
 const callback = (port: number, query: string) => fetch(`http://127.0.0.1:${port}${PATH}${query}`);
 
 describe("waitForCallback", () => {
   it("should resolve with code and state and serve a 200 success page", async () => {
-    const pending = waitForCallback(4917, PATH);
+    const pending = waitForCallback(4917, PATH, STATE);
     const response = await callback(4917, "?code=auth-code&state=state-abc");
 
     expect(response.status).toBe(200);
@@ -17,8 +18,11 @@ describe("waitForCallback", () => {
   it("should serve a non-200 page and reject when the callback carries an error", async () => {
     // Attach the rejection assertion before triggering the callback so the
     // rejection is handled the moment it settles.
-    const rejected = expect(waitForCallback(4918, PATH)).rejects.toThrow(/access_denied/);
-    const response = await callback(4918, "?error=access_denied&error_description=denied");
+    const rejected = expect(waitForCallback(4918, PATH, STATE)).rejects.toThrow(/access_denied/);
+    const response = await callback(
+      4918,
+      "?error=access_denied&error_description=denied&state=state-abc",
+    );
 
     expect(response.status).toBe(400);
     await rejected;
@@ -31,7 +35,7 @@ describe("waitForCallback", () => {
     try {
       // The holder lookup shells out to lsof/netstat, which may be unavailable in CI, so the
       // assertion covers the always-present parts: the port, the cause, and the way out.
-      await expect(waitForCallback(4920, PATH)).rejects.toThrow(
+      await expect(waitForCallback(4920, PATH, STATE)).rejects.toThrow(
         /Port 4920 is already in use .*run `storyblok login --oauth` again/s,
       );
     } finally {
@@ -40,12 +44,38 @@ describe("waitForCallback", () => {
   });
 
   it("should serve a non-200 page and reject when code or state is missing", async () => {
-    const rejected = expect(waitForCallback(4919, PATH)).rejects.toThrow(
+    const rejected = expect(waitForCallback(4919, PATH, STATE)).rejects.toThrow(
       /without an authorization code/,
     );
-    const response = await callback(4919, "?code=only-code");
+    const response = await callback(4919, "?state=state-abc");
 
     expect(response.status).toBe(400);
     await rejected;
+  });
+
+  it.each([
+    ["an error for another state", 4921, "?error=access_denied&state=forged"],
+    ["a code for another state", 4923, "?code=forged-code&state=forged"],
+    ["no state", 4924, "?error=access_denied"],
+  ])("should ignore a callback with %s and keep waiting for its own", async (_, port, query) => {
+    const pending = waitForCallback(port, PATH, STATE);
+
+    expect((await callback(port, query)).status).toBe(400);
+    await callback(port, "?code=auth-code&state=state-abc");
+
+    await expect(pending).resolves.toEqual({ code: "auth-code", state: "state-abc" });
+  });
+
+  it("should strip terminal control sequences from the reported error", async () => {
+    const pending = waitForCallback(4922, PATH, STATE).then(
+      () => undefined,
+      (error: Error) => error,
+    );
+    const description = encodeURIComponent("\u001b[2J\u001b]0;pwned\u0007denied");
+    await callback(4922, `?error=access_denied&error_description=${description}&state=state-abc`);
+
+    const error = await pending;
+    expect(error?.message).toContain("denied");
+    expect(error?.message).not.toMatch(/\u001b|\u0007/);
   });
 });

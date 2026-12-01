@@ -11,6 +11,7 @@ import { type InteractiveLoginResult, performInteractiveLogin } from "../login/h
 import { getProgram } from "../../program";
 import type { CreateOptions } from "./constants";
 import { session } from "../../session";
+import { configureMapiClientForSession } from "../../session-client";
 import { confirm, input, select } from "@inquirer/prompts";
 import {
   fetchBlueprintRepositories,
@@ -129,6 +130,7 @@ export const createCommand = program
         }
         // Re-initialize session after login
         await initializeSession();
+        configureMapiClientForSession(session().state);
       }
 
       // After authentication check, region is guaranteed to be defined.
@@ -284,6 +286,7 @@ export const createCommand = program
           // Re-initialize session and retry fetching user
           await initializeSession();
           const retryState = session().state;
+          configureMapiClientForSession(retryState);
           const retryCredential = sessionCredential(retryState);
           try {
             const user = await getUser(retryCredential!, retryState.region!);

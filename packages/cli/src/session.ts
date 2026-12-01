@@ -1,3 +1,4 @@
+import type { TokenProviderContext } from "@storyblok/management-api-client";
 import { type RegionCode, regionsDomain } from "./constants";
 import { addCredentials, getCredentials } from "./creds";
 import {
@@ -20,7 +21,7 @@ export interface SessionState {
   oauthSpaces?: { id: number; region: string }[];
   // Resolves the current OAuth access token, refreshing it when it is about to expire.
   // Set once the program has wired up the session; absent for PAT sessions.
-  oauthTokenProvider?: () => Promise<string>;
+  oauthTokenProvider?: (context?: TokenProviderContext) => Promise<string>;
 }
 
 let sessionInstance: ReturnType<typeof createSession> | null = null;

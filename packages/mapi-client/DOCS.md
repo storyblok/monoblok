@@ -27,6 +27,9 @@ retries the request once with it. If it returns the rejected token again, the re
 `401`, and its `ClientError` has `credentialRejected` set. A `401` with another message, such as for
 a space that requires two-factor authentication, fails the request without calling the function.
 
+For a response from a request made outside the client, `rejectsCredential(status, body)` gives the
+same answer as `credentialRejected`.
+
 ```ts
 let currentToken = await getAccessToken();
 

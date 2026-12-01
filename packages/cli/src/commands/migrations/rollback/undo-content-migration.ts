@@ -62,12 +62,14 @@ export async function rollbackContentMigrationRun({
   let id = requestedRun;
   if (!id) {
     const runs = await journal.list(space);
-    const latest = runs.findLast((run) => !run.undoneAt);
+    const latest = runs.findLast((run) => !run.undoneAt && run.stories > 0);
     if (!latest) {
       throw new CommandError(
         runs.length === 0
           ? await noRecordedRunMessage(space, path)
-          : `Every content migration run recorded for space ${space} is already rolled back.`,
+          : runs.every((run) => run.undoneAt)
+            ? `Every content migration run recorded for space ${space} is already rolled back.`
+            : `No content migration run recorded for space ${space} has changes left to roll back. The runs not rolled back changed no stories.`,
       );
     }
     id = latest.id;
@@ -77,10 +79,19 @@ export async function rollbackContentMigrationRun({
     );
   }
 
-  if (requestedRun && !(await journal.read(requestedRun))) {
-    throw new CommandError(
-      `No recorded run or rollback file "${requestedRun}" for space ${space}. List them with "storyblok migrations list --space ${space}".`,
-    );
+  if (requestedRun) {
+    const run = await journal.read(requestedRun);
+    if (!run) {
+      throw new CommandError(
+        `No recorded run or rollback file "${requestedRun}" for space ${space}. List them with "storyblok migrations list --space ${space}".`,
+      );
+    }
+    if (run.stories === 0) {
+      ui.info(
+        `Run ${chalk.bold(requestedRun)} changed no stories, so there is nothing to roll back.`,
+      );
+      return;
+    }
   }
 
   const plan = await planUndo({ journal, space, id });
@@ -277,6 +288,17 @@ export async function rollbackContentMigrationRun({
     await journal.record({ ...plan.run, undoneAt: plan.run.undoneAt ?? now }, inverse);
   } else if (handled.size > 0 || !isDeepStrictEqual(inverse, plan.inverse)) {
     await journal.record({ ...plan.run, partlyUndoneAt: now }, inverse);
+  }
+  // A run that changed nothing found the stories already migrated, which no
+  // longer holds once they are restored, so it no longer takes the migration
+  // off the pending list.
+  if (complete || handled.size > 0) {
+    const emptyRuns = (await journal.list(space)).filter(
+      (run) => run.migration === plan.run.migration && run.stories === 0 && !run.undoneAt,
+    );
+    for (const run of emptyRuns) {
+      await journal.record({ ...run, undoneAt: now }, []);
+    }
   }
   // The space validates content against its current schema, which may no
   // longer accept the content as it was before the run.

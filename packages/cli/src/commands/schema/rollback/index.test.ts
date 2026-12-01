@@ -8,6 +8,13 @@ import "../index";
 import { schemaCommand } from "../command";
 import { DEFAULT_SPACE, getID } from "../../__tests__/helpers";
 import type { ChangesetData } from "../types";
+import { delay } from "../../../utils/fetch";
+import { RENAME_STALL_MS } from "../rename-block";
+
+vi.mock("../../../utils/fetch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/fetch")>()),
+  delay: vi.fn(),
+}));
 
 vi.mock("@inquirer/prompts", () => ({
   confirm: vi.fn(),
@@ -122,6 +129,40 @@ const preconditions = {
         },
       ),
     );
+  },
+  /** Records component updates; the space keeps `stories` stories on a block it renames in them. */
+  renamesBlocksInStories(
+    usage: Record<string, number>,
+    { stalls = false, renamedPerPoll }: { stalls?: boolean; renamedPerPoll?: number } = {},
+  ) {
+    const writes: { name: string; updateContent: boolean }[] = [];
+    let pending: { from: string; to: string } | undefined;
+    server.use(
+      http.put(
+        `https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/components/:id`,
+        async ({ request }) => {
+          const { component } = (await request.json()) as { component: MockComponent };
+          const updateContent = new URL(request.url).searchParams.get("update_content") === "true";
+          writes.push({ name: component.name, updateContent });
+          return HttpResponse.json({ component });
+        },
+      ),
+      http.get(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/stories`, ({ request }) => {
+        const block = new URL(request.url).searchParams.get("contain_component") ?? "";
+        const last = writes.at(-1);
+        if (last?.updateContent && !pending) pending = { from: block, to: last.name };
+        if (pending && !stalls) {
+          const moved = Math.min(renamedPerPoll ?? Infinity, usage[pending.from] ?? 0);
+          usage[pending.to] = (usage[pending.to] ?? 0) + moved;
+          usage[pending.from] = (usage[pending.from] ?? 0) - moved;
+        }
+        return HttpResponse.json(
+          { stories: [] },
+          { headers: { Total: String(usage[block] ?? 0) } },
+        );
+      }),
+    );
+    return writes;
   },
   confirmsPrompt() {
     vi.mocked(confirm).mockResolvedValue(true);
@@ -315,6 +356,127 @@ describe("schema rollback command", () => {
 
     const files = Object.keys(vol.toJSON());
     expect(files.some((f) => f.includes("schema/changesets/") && f !== CHANGESET_PATH)).toBe(true);
+  });
+
+  it("should rename the block back in the stories that use it when rolling back a block rename", async () => {
+    const landing = makeMockComponent({ name: "landing" });
+    const before = { ...landing, name: "page" };
+    preconditions.hasChangeset(
+      makeChangeset([
+        { type: "component", name: "landing", action: "update", before, after: { ...landing } },
+      ]),
+    );
+    preconditions.hasRemoteComponents([landing]);
+    preconditions.hasRemoteFolders();
+    preconditions.hasRemoteDatasources();
+    preconditions.hasRemoteTags();
+    const usage: Record<string, number> = { landing: 138 };
+    const writes = preconditions.renamesBlocksInStories(usage);
+
+    await schemaCommand.parseAsync([
+      "node",
+      "test",
+      "rollback",
+      CHANGESET_PATH,
+      "--space",
+      DEFAULT_SPACE,
+      "--yes",
+    ]);
+
+    expect(writes).toEqual([{ name: "page", updateContent: true }]);
+    expect(usage).toEqual({ landing: 0, page: 138 });
+    expect(console.warn).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "Renamed landing back to page in the space, along with the stories and folders that use it.",
+      ),
+    );
+  });
+
+  it("should warn with a renameBlock migration when the space stops renaming a block back in its stories", async () => {
+    vi.mocked(delay).mockImplementation(async (ms) => {
+      vi.setSystemTime(Date.now() + ms);
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const landing = makeMockComponent({ name: "landing" });
+    const before = { ...landing, name: "page" };
+    preconditions.hasChangeset(
+      makeChangeset([
+        { type: "component", name: "landing", action: "update", before, after: { ...landing } },
+      ]),
+    );
+    preconditions.hasRemoteComponents([landing]);
+    preconditions.hasRemoteFolders();
+    preconditions.hasRemoteDatasources();
+    preconditions.hasRemoteTags();
+    preconditions.renamesBlocksInStories({ landing: 3 }, { stalls: true });
+    const startedAt = Date.now();
+
+    await schemaCommand.parseAsync([
+      "node",
+      "test",
+      "rollback",
+      CHANGESET_PATH,
+      "--space",
+      DEFAULT_SPACE,
+      "--yes",
+    ]);
+
+    const waited = Date.now() - startedAt;
+    vi.useRealTimers();
+    expect(waited).toBeGreaterThanOrEqual(RENAME_STALL_MS);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "3 stories still use landing: the space stopped renaming the block back to page in them. Rename it there with a content migration that holds renameBlock({ block: 'landing', to: 'page' }), written without a .before.ts snapshot (storyblok migrations generate page --format typed --schema <entry-file> --no-snapshot --space 12345), then run it with storyblok migrations run --space 12345. The entry file is a schema that names the block page, as before the push.",
+      ),
+    );
+    expect(console.error).not.toHaveBeenCalledWith(
+      expect.stringContaining("along with the stories and folders"),
+    );
+  });
+
+  it("should fail and say the block is back under its old name when the space doesn't rename it in its stories in time", async () => {
+    vi.mocked(delay).mockImplementation(async (ms) => {
+      vi.setSystemTime(Date.now() + ms);
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const landing = makeMockComponent({ name: "landing" });
+    preconditions.hasChangeset(
+      makeChangeset([
+        {
+          type: "component",
+          name: "landing",
+          action: "update",
+          before: { ...landing, name: "page" },
+          after: { ...landing },
+        },
+      ]),
+    );
+    preconditions.hasRemoteComponents([landing]);
+    preconditions.hasRemoteFolders();
+    preconditions.hasRemoteDatasources();
+    preconditions.hasRemoteTags();
+    preconditions.renamesBlocksInStories({ landing: 100_000 }, { renamedPerPoll: 1 });
+
+    await schemaCommand.parseAsync([
+      "node",
+      "test",
+      "rollback",
+      CHANGESET_PATH,
+      "--space",
+      DEFAULT_SPACE,
+      "--yes",
+    ]);
+
+    vi.useRealTimers();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "The space is still renaming landing to page in the stories that use it. The rollback renamed the block back to page and applied every other change, and the space goes on renaming it in the background.",
+      ),
+    );
+    expect(console.error).not.toHaveBeenCalledWith(
+      expect.stringContaining("along with the stories and folders"),
+    );
   });
 
   it("should roll back a delete by recreating the component", async () => {

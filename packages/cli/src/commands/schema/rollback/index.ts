@@ -12,6 +12,7 @@ import { schemaCommand } from "../command";
 import { fetchRemoteSchema } from "../actions";
 import { saveChangeset } from "../changeset";
 import { displayPath } from "../utils";
+import { renameRepair } from "../rename-block";
 import type { SchemaRollbackOptions } from "./constants";
 import {
   assertRollbackApplicable,
@@ -156,7 +157,19 @@ schemaCommand
       const rollbackSpinner = ui.createSpinner("Applying rollback...");
       let result: Awaited<ReturnType<typeof executeRollback>>;
       try {
-        result = await executeRollback(space, ops, remote);
+        result = await executeRollback(space, ops, remote, {
+          onRenameWaiting: ({ from, to }, stories) =>
+            ui.info(
+              `Waiting for the space to rename ${from} → ${to} in ${stories === 1 ? "1 story" : `${stories} stories`}...`,
+            ),
+          onRenameStalled: (rename, stories) => {
+            const repair = renameRepair(rename, { space, path: basePath });
+            ui.warn(
+              `${stories === 1 ? "1 story still uses" : `${stories} stories still use`} ${rename.from}: the space stopped renaming the block back to ${rename.to} in them. Rename it there with ${repair.migration}, then run it with ${repair.run}.${repair.note ? ` ${repair.note}` : ""}`,
+            );
+          },
+          renameRepair: (rename) => renameRepair(rename, { space, path: basePath }),
+        });
       } catch (error) {
         rollbackSpinner.failed("Failed to apply rollback");
         throw error;
@@ -168,6 +181,11 @@ schemaCommand
       rollbackSpinner.succeed(
         `Rolled back: ${result.created} created, ${result.updated} updated, ${result.deleted} deleted.`,
       );
+      for (const { from, to } of result.renamedBack) {
+        ui.info(
+          `Renamed ${from} back to ${to} in the space, along with the stories and folders that use it.`,
+        );
+      }
 
       // 9. Save rollback changeset
       const timestamp = new Date().toISOString();

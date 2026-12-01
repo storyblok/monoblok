@@ -109,8 +109,6 @@ export const createCommand = program
 
     const { state, initializeSession } = session();
 
-    // Requests read their credential from the session (`sessionCredential()`), so only the
-    // region is tracked here.
     let region: RegionCode | undefined;
 
     // Get region from session for fallback (even when using --token)

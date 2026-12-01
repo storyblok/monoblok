@@ -8,10 +8,10 @@ export const REGIONS_SHARING_GRANTS: ReadonlySet<RegionCode> = new Set(["eu", "u
 const SPACE_PATH = /^\/v1\/spaces\/(\d+)(?:\/|$)/;
 
 /**
- * Builds a request interceptor that sends each space-scoped request of an OAuth session to
- * the API of the region the space ID encodes. Requests that target no space stay on the
- * login region, which also keeps listing the spaces of that region only.
- * @param loginRegion - The region the OAuth session was created in.
+ * Builds a request interceptor that sends each request for a space to the API of the region
+ * its space ID encodes. Requests that target no space, such as listing spaces, stay on the
+ * login region.
+ * @param loginRegion - The region of the OAuth login.
  */
 export const routeToSpaceRegion =
   (loginRegion: RegionCode) =>

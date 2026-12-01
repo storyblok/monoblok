@@ -8,7 +8,6 @@ export interface TokenResponse {
   refresh_token?: string;
   expires_in: number;
   scope?: string;
-  raw: Record<string, unknown>;
 }
 
 export const exchangeToken = async (
@@ -47,7 +46,6 @@ export const exchangeToken = async (
     refresh_token: typeof raw.refresh_token === "string" ? raw.refresh_token : undefined,
     expires_in: raw.expires_in,
     scope: typeof raw.scope === "string" ? raw.scope : undefined,
-    raw,
   };
 };
 

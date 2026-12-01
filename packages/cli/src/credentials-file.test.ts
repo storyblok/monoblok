@@ -21,15 +21,18 @@ describe("credentials file", () => {
 
   it("should keep both entries when two writers update it at the same time", async () => {
     await Promise.all([
-      updateCredentialsFile((credentials) => ({ ...credentials, pat: "token" })),
-      updateCredentialsFile((credentials) => ({ ...credentials, oauth: { eu: {} } })),
+      updateCredentialsFile((credentials) => ({ ...credentials, pat: "token" }), credentialsPath),
+      updateCredentialsFile(
+        (credentials) => ({ ...credentials, oauth: { eu: {} } }),
+        credentialsPath,
+      ),
     ]);
 
-    expect(await readCredentialsFile()).toEqual({ pat: "token", oauth: { eu: {} } });
+    expect(await readCredentialsFile(credentialsPath)).toEqual({ pat: "token", oauth: { eu: {} } });
   });
 
   it("should write the file readable only by its owner and leave no temp file behind", async () => {
-    await updateCredentialsFile(() => ({ pat: "token" }));
+    await updateCredentialsFile(() => ({ pat: "token" }), credentialsPath);
 
     expect(vol.statSync(credentialsPath).mode & 0o777).toBe(0o600);
     // Compare by name: memfs keys drop the Windows drive letter.
@@ -41,7 +44,10 @@ describe("credentials file", () => {
     vol.fromJSON({ [credentialsPath]: JSON.stringify({ pat: "token" }) });
     vol.chmodSync(credentialsPath, 0o644);
 
-    await updateCredentialsFile((credentials) => ({ ...credentials, extra: true }));
+    await updateCredentialsFile(
+      (credentials) => ({ ...credentials, extra: true }),
+      credentialsPath,
+    );
 
     expect(vol.statSync(credentialsPath).mode & 0o777).toBe(0o600);
   });
@@ -52,9 +58,9 @@ describe("credentials file", () => {
     const longAgo = new Date(Date.now() - 60_000);
     await utimes(`${credentialsPath}.lock`, longAgo, longAgo);
 
-    await updateCredentialsFile(() => ({ pat: "token" }));
+    await updateCredentialsFile(() => ({ pat: "token" }), credentialsPath);
 
-    expect(await readCredentialsFile()).toEqual({ pat: "token" });
+    expect(await readCredentialsFile(credentialsPath)).toEqual({ pat: "token" });
   });
 
   it("should let only one of several waiting processes reclaim a stale lock", async () => {
@@ -80,7 +86,7 @@ describe("credentials file", () => {
         maxHolders = Math.max(maxHolders, holders);
         await new Promise((resolve) => setTimeout(resolve, 30));
         holders -= 1;
-      });
+      }, credentialsPath);
 
     await Promise.all([holdLock(), holdLock(), holdLock()]);
 
@@ -96,7 +102,9 @@ describe("credentials file", () => {
       Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }),
     );
 
-    await expect(updateCredentialsFile(() => ({ pat: "token" }))).rejects.toThrow("EACCES");
+    await expect(updateCredentialsFile(() => ({ pat: "token" }), credentialsPath)).rejects.toThrow(
+      "EACCES",
+    );
   });
 
   it("should leave no temp file behind when writing it fails", async () => {
@@ -107,7 +115,9 @@ describe("credentials file", () => {
       return handle;
     });
 
-    await expect(updateCredentialsFile(() => ({ pat: "token" }))).rejects.toThrow("ENOSPC");
+    await expect(updateCredentialsFile(() => ({ pat: "token" }), credentialsPath)).rejects.toThrow(
+      "ENOSPC",
+    );
 
     expect(Object.keys(vol.toJSON()).filter((path) => path.endsWith(".tmp"))).toEqual([]);
   });
@@ -115,6 +125,6 @@ describe("credentials file", () => {
   it("should read a corrupt file as empty rather than throwing", async () => {
     vol.fromJSON({ [credentialsPath]: "{ truncated" });
 
-    expect(await readCredentialsFile()).toEqual({});
+    expect(await readCredentialsFile(credentialsPath)).toEqual({});
   });
 });

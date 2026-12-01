@@ -1,6 +1,7 @@
 import { coercionBetween } from "@storyblok/schema/internal/codegen";
 
 import type { DiffResult, RemoteSchemaData, SchemaData } from "../../types";
+import type { DeclaredRename } from "./declared-renames";
 import type { BreakingChange, ComponentBreakingChanges, RenameMatch } from "./types";
 
 /** Fields treated as internal Storyblok sentinels — never part of user-defined schema. */
@@ -310,12 +311,14 @@ function removedOptionValues(
  * @param diffResult - The result of comparing local and remote schemas.
  * @param local - The local schema data.
  * @param remote - The remote schema data fetched from the Storyblok space.
+ * @param declared - Field renames `--rename` declared, which detection leaves to `applyDeclaredRenames`.
  * @returns An array of per-component breaking changes (only components with at least one breaking change are included).
  */
 export function analyzeBreakingChanges(
   diffResult: DiffResult,
   local: SchemaData,
   remote: RemoteSchemaData,
+  declared: ReadonlyMap<string, DeclaredRename> = new Map(),
 ): ComponentBreakingChanges[] {
   const results: ComponentBreakingChanges[] = [];
 
@@ -335,11 +338,20 @@ export function analyzeBreakingChanges(
 
     const changes: BreakingChange[] = [];
 
+    // Detection pairs only the fields the declared renames leave, so a field
+    // one of them claims can't hide another rename.
+    const declaredHere = [...declared.values()].filter(({ block }) => block === diff.name);
+    const isDeclaredFrom = (field: string) => declaredHere.some((rename) => rename.field === field);
+    const isDeclaredTo = (field: string) => declaredHere.some((rename) => rename.to === field);
+    for (const removed of classification.removed.filter(({ field }) => isDeclaredFrom(field))) {
+      changes.push({ kind: "removed", field: removed.field });
+    }
+
     // Detect renames from removed+added pairs (non-required only — required
     // additions signal developer intent for a new field, not a rename)
     const { renames, splits, unmatchedRemoved, unmatchedAdded, ambiguous } = detectRenames(
-      classification.removed,
-      classification.added,
+      classification.removed.filter(({ field }) => !isDeclaredFrom(field)),
+      classification.added.filter(({ field }) => !isDeclaredTo(field)),
     );
 
     for (const rename of renames) {
@@ -351,7 +363,10 @@ export function analyzeBreakingChanges(
 
     // A rename the detection could not pair, or one onto a required field it
     // skips, shows up as a removal plus an addition of the same type.
-    const unpairedAdded = [...unmatchedAdded, ...classification.requiredAdded];
+    const unpairedAdded = [
+      ...unmatchedAdded,
+      ...classification.requiredAdded.filter(({ field }) => !isDeclaredTo(field)),
+    ];
     for (const removed of unmatchedRemoved) {
       const group = ambiguous.find((candidate) => candidate.removed.includes(removed.field));
       if (group) {

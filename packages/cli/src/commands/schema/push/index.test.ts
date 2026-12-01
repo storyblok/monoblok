@@ -2975,7 +2975,7 @@ describe("schema push command", () => {
         );
       });
 
-      it("should generate the migration without asking and remove a field whose detected rename it replaces", async () => {
+      it("should generate the migration without asking and pair the fields it leaves anew", async () => {
         preconditions.hasLocalSchema({
           components: [
             person({ title: { type: "text", pos: 0 }, subtitle: { type: "text", pos: 1 } }),
@@ -2992,7 +2992,7 @@ describe("schema push command", () => {
         expect(migration).toContain(
           "renameField({ block: 'person', field: 'headline', to: 'subtitle' })",
         );
-        expect(migration).toContain("removeField({ block: 'person', field: 'sub' })");
+        expect(migration).toContain("renameField({ block: 'person', field: 'sub', to: 'title' })");
       });
 
       it("should keep a declared rename and remove the field of a detected one under --yes --no-renames", async () => {
@@ -3020,6 +3020,55 @@ describe("schema push command", () => {
         expect(migration).toContain("renameField({ block: 'quote', field: 'author', to: 'name' })");
         expect(migration).toContain("removeField({ block: 'quote', field: 'sub' })");
         expect(migration).not.toContain("field: 'sub', to:");
+      });
+
+      describe("of a field detection reads as a split", () => {
+        const card = (schema: Record<string, Record<string, unknown>>) =>
+          makeMockComponent({ name: "card", schema });
+
+        beforeEach(() => {
+          preconditions.hasLocalSchema({
+            components: [
+              card({ heading: { type: "text", pos: 0 }, subheading: { type: "text", pos: 1 } }),
+            ] as any,
+            datasources: [],
+          });
+          preconditions.hasRemoteComponents([
+            card({ headline: { type: "text", pos: 0 }, subtitle: { type: "text", pos: 1 } }),
+          ]);
+        });
+
+        it("should hint that another removed field may have become a new field the split claimed", async () => {
+          await push(
+            "--migration-format",
+            "typed",
+            "--yes",
+            "--no-renames",
+            "--rename",
+            "card.headline:heading",
+          );
+
+          const migration = writtenFile("20261016090503-update-card.ts");
+          expect(migration).toContain(
+            "renameField({ block: 'card', field: 'headline', to: 'heading' })",
+          );
+          expect(migration).toContain(
+            "TODO: if 'subtitle' was renamed to 'subheading', replace this removeField with renameField",
+          );
+          expect(migration).toContain("removeField({ block: 'card', field: 'subtitle' })");
+        });
+
+        it("should detect a rename among the fields the declared rename leaves", async () => {
+          await push("--migration-format", "typed", "--yes", "--rename", "card.headline:heading");
+
+          const migration = writtenFile("20261016090503-update-card.ts");
+          expect(migration).toContain(
+            "renameField({ block: 'card', field: 'headline', to: 'heading' })",
+          );
+          expect(migration).toContain(
+            "renameField({ block: 'card', field: 'subtitle', to: 'subheading' })",
+          );
+        });
       });
 
       describe("onto a new required field", () => {

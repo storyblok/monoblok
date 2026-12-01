@@ -603,7 +603,7 @@ schemaCommand
 
       // 6. Analyze breaking changes and offer migration generation
       if (options.migrations !== false) {
-        const breakingChanges = analyzeBreakingChanges(diffResult, local, remote);
+        const breakingChanges = analyzeBreakingChanges(diffResult, local, remote, declaredRenames);
         applyDeclaredRenames(breakingChanges, declaredRenames);
 
         if (breakingChanges.length > 0) {

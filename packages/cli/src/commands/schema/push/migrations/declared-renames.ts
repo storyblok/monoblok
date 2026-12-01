@@ -1,7 +1,7 @@
 import { CommandError } from "../../../../utils";
 import type { RemoteSchemaData, SchemaData } from "../../types";
 import type { BlockRename } from "../../rename-block";
-import type { BreakingChange, ComponentBreakingChanges } from "./types";
+import type { ComponentBreakingChanges } from "./types";
 
 export type DeclaredRename = { block: string; field: string; to: string };
 
@@ -84,10 +84,9 @@ export function checkDeclaredRenames(
 }
 
 /**
- * Replaces whatever detection made of a renamed field, a removal, a split or
- * a rename onto another field, with the rename `--rename` declared. A new
- * required field keeps its backfill after the rename, for blocks that lack
- * the renamed field.
+ * Turns the removal of each renamed field, which detection leaves alone, into
+ * the rename `--rename` declared. A new required field keeps its backfill
+ * after the rename, for blocks that lack the renamed field.
  */
 export function applyDeclaredRenames(
   changes: ComponentBreakingChanges[],
@@ -95,23 +94,14 @@ export function applyDeclaredRenames(
 ): void {
   for (const { block, field, to } of declared.values()) {
     const comp = changes.find((candidate) => candidate.componentName === block);
-    const consumes = (change: BreakingChange): boolean =>
-      (change.kind === "rename" && (change.oldField === field || change.field === to)) ||
-      ((change.kind === "removed" || change.kind === "split") && change.field === field);
-    if (!comp?.changes.some(consumes)) {
+    const index =
+      comp?.changes.findIndex((change) => change.kind === "removed" && change.field === field) ??
+      -1;
+    if (!comp || index === -1) {
       throw new CommandError(
         `--rename ${describe({ block, field, to })} doesn't match a field this push removes from ${block}.`,
       );
     }
-    const firstIndex = comp.changes.findIndex(consumes);
-    // A detected rename of another field onto `to` leaves that field removed.
-    const orphaned: BreakingChange[] = comp.changes.flatMap((change): BreakingChange[] =>
-      change.kind === "rename" && change.field === to && change.oldField !== field
-        ? [{ kind: "removed", field: change.oldField }]
-        : [],
-    );
-    const rest = comp.changes.filter((change) => !consumes(change));
-    rest.splice(firstIndex, 0, { kind: "rename", field: to, oldField: field }, ...orphaned);
-    comp.changes = rest;
+    comp.changes[index] = { kind: "rename", field: to, oldField: field };
   }
 }

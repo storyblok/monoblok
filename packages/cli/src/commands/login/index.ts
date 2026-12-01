@@ -6,7 +6,11 @@ import { getProgram } from "../../program";
 import { CommandError, handleError, isRegion } from "../../utils";
 import { loginWithToken } from "./actions";
 import { session } from "../../session";
-import { performInteractiveLogin, performOAuthLoginStrategy } from "./helpers";
+import {
+  performInteractiveLogin,
+  performOAuthLoginStrategy,
+  resolveOAuthLoginRegion,
+} from "./helpers";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
 
 const program = getProgram(); // Get the shared singleton instance
@@ -61,7 +65,7 @@ export const loginCommand = program
     }
 
     if (options.oauth) {
-      const userRegion = region || regions.EU;
+      const userRegion = await resolveOAuthLoginRegion(region);
       await performOAuthLoginStrategy({ region: userRegion, verbose });
       ui.br();
       return;

@@ -15,7 +15,7 @@ import { createApiClient, type HttpRequestOptions } from "./client";
 import { ClientError } from "./error";
 import type { CacheEntry, CacheEntryInput, CacheProvider } from "./utils/cache";
 import { createMemoryCacheProvider } from "./utils/cache";
-import { CV_REFRESH_WINDOW_MS, cvCheckedKey } from "./utils/cv-refresh";
+import { DEFAULT_CV_CHECK_INTERVAL_MS, cvCheckedKey } from "./utils/cv-refresh";
 import type { RateLimitContext, RateLimiter } from "./utils/limiter";
 import { createTokenId } from "./utils/token-id";
 import { versionsKey } from "./utils/versions";
@@ -436,7 +436,7 @@ describe("createApiClient cv refresh window", () => {
     cdn.publish();
     elapse(4_000);
     const withinWindow = await client.links.list();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const afterWindow = await client.links.list();
 
     // Until the window elapses, the edge serves the snapshot of the cv the client sends.
@@ -454,7 +454,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const story = await client.stories.get("home");
     const stories = await client.stories.list();
 
@@ -472,7 +472,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
     const bareRequestsBefore = cdn.bareRequests;
 
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await Promise.all([
       client.stories.get("home"),
       client.stories.get("home"),
@@ -480,7 +480,7 @@ describe("createApiClient cv refresh window", () => {
       client.stories.list(),
     ]);
     const requestsAfterProbe = cdn.requests.length;
-    elapse(CV_REFRESH_WINDOW_MS - 1);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS - 1);
     await Promise.all([client.stories.get("home"), client.stories.list()]);
 
     expect(cdn.bareRequests - bareRequestsBefore).toBe(1);
@@ -498,7 +498,7 @@ describe("createApiClient cv refresh window", () => {
     const bareRequestsBefore = cdn.bareRequests;
 
     cdn.isOriginDown = true;
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const story = await client.stories.get("home");
 
     expect(cdn.bareRequests - bareRequestsBefore).toBe(1);
@@ -516,7 +516,7 @@ describe("createApiClient cv refresh window", () => {
     const bareRequestsBefore = cdn.bareRequests;
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const cached = await client.stories.get("home");
     const cacheMiss = await client.stories.list();
     expect(cdn.bareRequests - bareRequestsBefore).toBe(0);
@@ -528,6 +528,83 @@ describe("createApiClient cv refresh window", () => {
     expect(afterFlush.data?.story.name).toBe(AFTER_PUBLISH);
   });
 
+  it("should check once per configured interval", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({
+      accessToken: "custom-interval",
+      cache: { cvCheckIntervalMs: 5 * DEFAULT_CV_CHECK_INTERVAL_MS, ttlMs: LONG_TTL_MS },
+    });
+    await client.stories.get("home");
+
+    cdn.publish();
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    const withinInterval = await client.stories.get("home");
+    elapse(4 * DEFAULT_CV_CHECK_INTERVAL_MS);
+    const afterInterval = await client.stories.get("home");
+
+    expect(withinInterval.data?.story.name).toBe(BEFORE_PUBLISH);
+    expect(afterInterval.data?.story.name).toBe(AFTER_PUBLISH);
+  });
+
+  it("should send no request without a cv when cvCheckIntervalMs is false", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({
+      accessToken: "check-off",
+      cache: { cvCheckIntervalMs: false, ttlMs: LONG_TTL_MS },
+    });
+    await client.stories.get("home");
+    const bareRequestsBefore = cdn.bareRequests;
+
+    cdn.publish();
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    const story = await client.stories.get("home");
+
+    expect(cdn.bareRequests - bareRequestsBefore).toBe(0);
+    expect(story.data?.story.name).toBe(BEFORE_PUBLISH);
+  });
+
+  describe("in a browser", () => {
+    beforeEach(() => {
+      vi.stubGlobal("window", {});
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("should send no request without a cv by default", async () => {
+      const cdn = createCdn();
+      const client = createApiClient({
+        accessToken: "browser-default",
+        cache: { ttlMs: LONG_TTL_MS },
+      });
+      await client.stories.get("home");
+      const bareRequestsBefore = cdn.bareRequests;
+
+      cdn.publish();
+      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+      const story = await client.stories.get("home");
+
+      expect(cdn.bareRequests - bareRequestsBefore).toBe(0);
+      expect(story.data?.story.name).toBe(BEFORE_PUBLISH);
+    });
+
+    it("should check when cvCheckIntervalMs is set", async () => {
+      const cdn = createCdn();
+      const client = createApiClient({
+        accessToken: "browser-opt-in",
+        cache: { cvCheckIntervalMs: DEFAULT_CV_CHECK_INTERVAL_MS, ttlMs: LONG_TTL_MS },
+      });
+      await client.stories.get("home");
+
+      cdn.publish();
+      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+      const story = await client.stories.get("home");
+
+      expect(story.data?.story.name).toBe(AFTER_PUBLISH);
+    });
+  });
+
   it("should keep sending no cv and serving the cache when cv is manual", async () => {
     const cdn = createCdn();
     const client = createApiClient({
@@ -537,7 +614,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.get("home");
     const requestsBefore = cdn.requests.length;
 
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.stories.get("home");
 
     expect(cdn.requests).toHaveLength(requestsBefore);
@@ -549,7 +626,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const pinned = await client.stories.get("home", { query: { cv: 1000 } });
 
     expect(pinned.data?.story.name).toBe(BEFORE_PUBLISH);
@@ -562,7 +639,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
     const bareRequestsBefore = cdn.bareRequests;
 
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.stories.get("home", { query: { version: "draft" } });
     await client.stories.list();
 
@@ -578,7 +655,7 @@ describe("createApiClient cv refresh window", () => {
     const bareRequestsBefore = cdn.bareRequests;
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const redirects = held();
     cdn.redirectsHeld = redirects.promise;
     const checking = newClient().stories.get("home");
@@ -605,7 +682,7 @@ describe("createApiClient cv refresh window", () => {
     const bareRequestsBefore = cdn.bareRequests;
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await newClient().stories.get("home");
     const stories = await newClient().stories.list();
 
@@ -633,7 +710,7 @@ describe("createApiClient cv refresh window", () => {
     const bareRequestsBefore = cdn.bareRequests;
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const redirects = held();
     cdn.redirectsHeld = redirects.promise;
     isCheckInFlight = true;
@@ -666,7 +743,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.get("home");
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const story = await client.stories.get("home");
 
     expect(story.data?.story.name).toBe(AFTER_PUBLISH);
@@ -710,7 +787,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.get("home");
 
     cdn.staleEdgeCv = 1000;
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const checked = await client.stories.get("home");
 
     expect(checked.data?.story.name).toBe(AFTER_PUBLISH);
@@ -730,7 +807,7 @@ describe("createApiClient cv refresh window", () => {
     await client.links.list();
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.links.list();
     const [links, stories] = await Promise.all([client.links.list(), client.stories.list()]);
 
@@ -792,12 +869,12 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
     // Written by an instance whose clock runs ahead.
     await provider.set(cvCheckedKey(createTokenId(accessToken)), {
-      value: now() + 10 * CV_REFRESH_WINDOW_MS,
-      ttlMs: CV_REFRESH_WINDOW_MS,
+      value: now() + 10 * DEFAULT_CV_CHECK_INTERVAL_MS,
+      ttlMs: DEFAULT_CV_CHECK_INTERVAL_MS,
     });
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const stories = await createApiClient({
       accessToken,
       cache: { provider, ttlMs: LONG_TTL_MS },
@@ -812,7 +889,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.tags.list();
     const stories = await client.stories.list();
 
@@ -831,7 +908,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.datasources.list();
     const stories = await client.stories.list();
 
@@ -856,7 +933,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.get("home");
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.stories.get("home");
     await client.datasources.list();
 
@@ -877,7 +954,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
     const bareRequestsBefore = cdn.bareRequests;
 
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     for (let i = 0; i < 5; i++) {
       await client.links.list({ query: { page: i + 1 } });
     }
@@ -898,7 +975,7 @@ describe("createApiClient cv refresh window", () => {
       await client.stories.get("home");
 
       cdn.publish();
-      elapse(CV_REFRESH_WINDOW_MS);
+      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
       await client.stories.get("missing").catch(() => undefined);
       const story = await client.stories.get("home");
 
@@ -931,7 +1008,7 @@ describe("createApiClient cv refresh window", () => {
     const bareRequestsBefore = cdn.bareRequests;
     await providerOverStore().set(cvCheckedKey(createTokenId(accessToken)), {
       value: now() + 5,
-      ttlMs: CV_REFRESH_WINDOW_MS,
+      ttlMs: DEFAULT_CV_CHECK_INTERVAL_MS,
     });
 
     await newClient().stories.list();
@@ -950,7 +1027,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     // Content is published again between the story and the request for its relations.
     cdn.onStoryServed = () => {
       cdn.onStoryServed = undefined;
@@ -976,7 +1053,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.get("home");
     const requestsBefore = cdn.requests.length;
 
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.stories.get("home");
 
     expect(cdn.requests).toHaveLength(requestsBefore);
@@ -992,7 +1069,7 @@ describe("createApiClient cv refresh window", () => {
     const bareRequestsBefore = cdn.bareRequests;
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS - 1);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS - 1);
     const revalidation = held();
     cdn.snapshotsHeld = revalidation.promise;
     // Starts a revalidation with the known cv, held by the CDN.
@@ -1023,7 +1100,7 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.get("home");
 
     cdn.publish();
-    elapse(CV_REFRESH_WINDOW_MS);
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const servedWhileChecking = await client.stories.get("home");
     await vi.waitFor(() => expect(cdn.bareRequests).toBe(2));
     const afterCheck = await client.stories.get("home");

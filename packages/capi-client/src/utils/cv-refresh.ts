@@ -5,7 +5,14 @@ import type { CacheProvider } from "./cache";
  * redirects it to the current one. Without this check a publish stays invisible until a poll,
  * a draft read, or `flushCache()`. See ADR-0035.
  */
-export const CV_REFRESH_WINDOW_MS = 60_000;
+export const DEFAULT_CV_CHECK_INTERVAL_MS = 60_000;
+
+/**
+ * A browser tab learns the current `cv` when it loads, and every check is a request to the
+ * origin, so checks across many tabs cost more than they show.
+ */
+export const defaultCvCheckIntervalMs = (): number | false =>
+  typeof window === "undefined" ? DEFAULT_CV_CHECK_INTERVAL_MS : false;
 
 /**
  * When the known `cv` was last learned or checked, kept apart from the version watermarks so
@@ -23,10 +30,8 @@ export const readCvClock = () => performance.timeOrigin + performance.now();
  * A time more than a window ahead comes from a clock running ahead, which must not suppress
  * checks. A slightly earlier clock than the one that wrote it still sees the window as running.
  */
-export const isCvCheckDue = (checkedAt: number | undefined, now: number) =>
-  checkedAt === undefined ||
-  checkedAt - now > CV_REFRESH_WINDOW_MS ||
-  now - checkedAt >= CV_REFRESH_WINDOW_MS;
+export const isCvCheckDue = (checkedAt: number | undefined, now: number, intervalMs: number) =>
+  checkedAt === undefined || checkedAt - now > intervalMs || now - checkedAt >= intervalMs;
 
 /**
  * The last check time this process knows, per provider and key. It answers most reads without
@@ -45,9 +50,14 @@ const localCheckTimesOf = (provider: CacheProvider) => {
 };
 
 /** Records a check or a learned `cv` locally and in the provider, never failing the read. */
-export const recordCvChecked = async (provider: CacheProvider, key: string, checkedAt: number) => {
+export const recordCvChecked = async (
+  provider: CacheProvider,
+  key: string,
+  checkedAt: number,
+  intervalMs: number,
+) => {
   localCheckTimesOf(provider).set(key, checkedAt);
-  await provider.set(key, { value: checkedAt, ttlMs: CV_REFRESH_WINDOW_MS }).catch(() => undefined);
+  await provider.set(key, { value: checkedAt, ttlMs: intervalMs }).catch(() => undefined);
 };
 
 /**
@@ -59,9 +69,10 @@ export const claimCvCheck = async (
   provider: CacheProvider,
   key: string,
   now: number,
+  intervalMs: number,
 ): Promise<{ claimedAt: number; release: () => void } | undefined> => {
   const times = localCheckTimesOf(provider);
-  if (!isCvCheckDue(times.get(key), now)) {
+  if (!isCvCheckDue(times.get(key), now, intervalMs)) {
     return undefined;
   }
   times.set(key, now);
@@ -72,7 +83,7 @@ export const claimCvCheck = async (
   };
 
   const shared = await provider.get<number>(key).catch(() => undefined);
-  if (!isCvCheckDue(shared?.value, now)) {
+  if (!isCvCheckDue(shared?.value, now, intervalMs)) {
     release();
     if (shared?.value !== undefined && !times.has(key)) {
       times.set(key, shared.value);

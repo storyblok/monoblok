@@ -1186,4 +1186,29 @@ describe("formatDiffOutput", () => {
     expect(output).toContain("+ 2");
     expect(output).toContain("- Old");
   });
+
+  it("should print a string holding quotes apart from the unquoted string", () => {
+    const diffResult = makeDiffResult([
+      {
+        type: "component",
+        name: "article",
+        action: "update",
+        changes: [
+          {
+            field: "schema.title.default_value",
+            change: "modified",
+            before: "true",
+            after: '"true"',
+          },
+        ],
+        before: null,
+        after: null,
+      },
+    ]);
+
+    const output = formatDiffOutput(diffResult);
+
+    expect(output).toContain('- "true"');
+    expect(output).toContain('+ "\\"true\\""');
+  });
 });

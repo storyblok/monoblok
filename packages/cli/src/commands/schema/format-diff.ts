@@ -11,14 +11,16 @@ const MAX_INLINE_LENGTH = 200;
 
 /**
  * Whether a string would print like a different value unquoted: `""` like a
- * missing one, `"true"` or `"2"` like a boolean or number.
+ * missing one, `true` or `2` like a boolean or number, `"a"` like the string
+ * `a` quoted.
  */
 function needsQuotes(value: string): boolean {
   if (value === "") {
     return true;
   }
   try {
-    return typeof JSON.parse(value) !== "string";
+    JSON.parse(value);
+    return true;
   } catch {
     return false;
   }

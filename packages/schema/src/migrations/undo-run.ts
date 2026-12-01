@@ -124,6 +124,11 @@ export type UndoOutcome = {
    * touch is kept without a conflict.
    */
   conflicts: { slug: string; blocks: ConflictingBlock[] }[];
+  /**
+   * Under `force`, blocks left as they are anyway: restoring them would put back
+   * a block whose uid the story now holds elsewhere, repeating it.
+   */
+  unrestorable: { slug: string; blocks: ConflictingBlock[] }[];
   /** Blocks the run recorded that the story no longer holds, so nothing to undo. */
   missing: { slug: string; count: number }[];
   /** Stories {@link UndoStoriesInput.stories} did not include. */
@@ -163,6 +168,7 @@ export function undoStories(input: UndoStoriesInput): UndoOutcome {
   const outcome: UndoOutcome = {
     writes: [],
     conflicts: [],
+    unrestorable: [],
     missing: [],
     unread: [],
     notRepublished: [],
@@ -191,6 +197,12 @@ export function undoStories(input: UndoStoriesInput): UndoOutcome {
 
     const content = structuredClone(story.content);
     const result = applyPatches(content, entry.patches, { force: input.force });
+    if (input.force && result.conflicts.length > 0) {
+      outcome.unrestorable.push({
+        slug: story.slug,
+        blocks: conflictingBlocks(result.conflicts, entry.patches),
+      });
+    }
     if (result.applied === 0) {
       if (entry.pendingRepublish) {
         retryRepublish(outcome, story, entry.pendingRepublish.draft);

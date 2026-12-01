@@ -220,6 +220,7 @@ describe("undoStories", () => {
     expect(outcome.conflicts).toEqual([
       { slug: "home", blocks: [{ uid: "a", component: "card", fields: ["title"] }] },
     ]);
+    expect(outcome.unrestorable).toEqual([]);
     expect(outcome.writes[0]?.content).toMatchObject({
       body: [{ _uid: "a", component: "card", title: "Hi" }],
     });
@@ -630,6 +631,9 @@ describe("undoStories after a recorded run", () => {
       const outcome = undo(run.inverse, run.content, true);
 
       expect(outcome.conflicts).toEqual([
+        { slug: "home", blocks: [{ uid: "r", component: "page", fields: ["body"] }] },
+      ]);
+      expect(outcome.unrestorable).toEqual([
         { slug: "home", blocks: [{ uid: "r", component: "page", fields: ["body"] }] },
       ]);
       expect(outcome.writes).toEqual([]);

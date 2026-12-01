@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { defineMigration, renameBlock, renameField } from "@storyblok/schema";
+import { defineMigration, renameBlock, renameField, wrapChildren } from "@storyblok/schema";
 import "../index";
 import { migrationsCommand } from "../command";
 import { DEFAULT_SPACE } from "../../__tests__/helpers";
@@ -27,6 +27,9 @@ const renameCardTitle = defineMigration([
   renameField({ block: "card", field: "title", to: "headline" }),
 ]);
 const renameCardToTeaser = defineMigration([renameBlock({ block: "card", to: "teaser" })]);
+const wrapPageBody = defineMigration([
+  wrapChildren({ block: "page", field: "body", into: { block: "grid", field: "items" } }),
+]);
 const renameHeroSubtitle = defineMigration([
   renameField({ block: "hero", field: "subtitle", to: "tagline" }),
 ]);
@@ -203,6 +206,35 @@ describe("migrations rollback command for content migration runs", () => {
         "1 block was changed since the run and will be overwritten: card card-1 (headline)",
       ),
     );
+  });
+
+  it("should keep the run open with --force when a block it would restore now sits elsewhere in the story", async () => {
+    const warn = vi.spyOn(getUI(), "warn");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    space.hasBlocks({ page: ["body"], grid: { items: "bloks" }, card: ["title"] });
+    space.hasMigrations(["0001-wrap-page-body", wrapPageBody]);
+    space.hasStories(storyWithCard());
+    await run("run");
+    space.editsStory(1, (content) => {
+      const [grid] = content.body as { items: unknown[] }[];
+      content.body = [grid, ...grid.items.splice(0)];
+    });
+    space.writes.length = 0;
+
+    await run("rollback", "--force");
+
+    expect(space.writes).toEqual([]);
+    expect(process.exitCode).toBe(2);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("will be overwritten"));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "1 block could not be restored, because a block it held now sits elsewhere in the story: page root (body)",
+      ),
+    );
+    expect(error.mock.calls.flat().join("\n")).toContain("The run is only partly rolled back");
+    expect(journalEntries()).toEqual([
+      expect.not.objectContaining({ undoneAt: expect.anything() }),
+    ]);
   });
 
   it("should tell restored stories apart from stories left as changed or with nothing left to undo", async () => {

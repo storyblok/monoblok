@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import chalk from "chalk";
 import { planUndo, undoStories } from "@storyblok/schema";
-import type { StoryForMigration, StoryInverse } from "@storyblok/schema";
+import type { ConflictingBlock, StoryForMigration, StoryInverse } from "@storyblok/schema";
 import { CommandError, isRecord, toError } from "../../../utils";
 import { createPipelineBackpressureLock } from "../../../utils/backpressure-lock";
 import { APIError } from "../../../utils/error/api-error";
@@ -119,16 +119,28 @@ export async function rollbackContentMigrationRun({
 
   const outcome = undoStories({ inverse: plan.inverse, stories, force });
 
+  const unrestorableUids = new Map(
+    outcome.unrestorable.map((story) => [story.slug, new Set(story.blocks.map(({ uid }) => uid))]),
+  );
   for (const conflict of outcome.conflicts) {
-    const count = conflict.blocks.length;
+    const unrestorable = unrestorableUids.get(conflict.slug);
+    const conflicting = unrestorable
+      ? conflict.blocks.filter((block) => !unrestorable.has(block.uid))
+      : conflict.blocks;
+    const count = conflicting.length;
+    if (count === 0) continue;
     const changed = `${chalk.bold(conflict.slug)}: ${plural(count, "block was", "blocks were")} changed since the run`;
-    const blocks = conflict.blocks
-      .map((block) => `${block.component} ${block.uid} (${block.fields.join(", ")})`)
-      .join("; ");
+    const blocks = describeBlocks(conflicting);
     ui.warn(
       force
         ? `${changed} and will be overwritten: ${blocks}`
         : `${changed} and ${count === 1 ? "is" : "are"} left as ${count === 1 ? "it is" : "they are"}: ${blocks}. Pass --force to overwrite.`,
+    );
+  }
+  for (const unrestorable of outcome.unrestorable) {
+    const count = unrestorable.blocks.length;
+    ui.warn(
+      `${chalk.bold(unrestorable.slug)}: ${plural(count, "block", "blocks")} could not be restored, because ${count === 1 ? "a block it held now sits" : "blocks they held now sit"} elsewhere in the story: ${describeBlocks(unrestorable.blocks)}`,
     );
   }
   for (const gone of outcome.missing) {
@@ -201,7 +213,8 @@ export async function rollbackContentMigrationRun({
     );
   }
 
-  const keptChanges = new Set(force ? [] : outcome.conflicts.map((conflict) => conflict.slug));
+  const kept = force ? outcome.unrestorable : outcome.conflicts;
+  const keptChanges = new Set(kept.map((story) => story.slug));
   const written = new Set(outcome.writes.map((write) => write.story.slug));
   const partly = [...restored].filter((slug) => keptChanges.has(slug)).length;
   const leftAsIs = [...keptChanges].filter((slug) => !written.has(slug)).length;
@@ -228,8 +241,7 @@ export async function rollbackContentMigrationRun({
     if (live) return { ...entry, pendingRepublish: { draft: live.draft } };
     return pendingRepublish && unsettled.has(entry.story) ? { ...entry, pendingRepublish } : entry;
   });
-  const complete =
-    failed === 0 && (outcome.conflicts.length === 0 || force) && stillLive.size === 0;
+  const complete = failed === 0 && kept.length === 0 && stillLive.size === 0;
   const now = new Date().toISOString();
   if (complete) {
     await journal.record({ ...plan.run, undoneAt: plan.run.undoneAt ?? now }, inverse);
@@ -238,12 +250,12 @@ export async function rollbackContentMigrationRun({
   }
   // The space validates content against its current schema, which may no
   // longer accept the content as it was before the run.
-  const keptBlocks = force
-    ? 0
-    : outcome.conflicts.reduce((total, conflict) => total + conflict.blocks.length, 0);
+  const keptBlocks = kept.reduce((total, story) => total + story.blocks.length, 0);
   const problems = [
     keptBlocks > 0 &&
-      `The run is only partly rolled back: ${plural(keptBlocks, "block was", "blocks were")} changed since the run and left as ${keptBlocks === 1 ? "it is" : "they are"}. Run "storyblok migrations rollback ${id} --force" to overwrite ${keptBlocks === 1 ? "it" : "them"}.`,
+      (force
+        ? `The run is only partly rolled back: ${plural(keptBlocks, "block", "blocks")} could not be restored, because restoring ${keptBlocks === 1 ? "it" : "them"} would repeat the uid of a block that now sits elsewhere in the story. See the warnings above.`
+        : `The run is only partly rolled back: ${plural(keptBlocks, "block was", "blocks were")} changed since the run and left as ${keptBlocks === 1 ? "it is" : "they are"}. Run "storyblok migrations rollback ${id} --force" to overwrite ${keptBlocks === 1 ? "it" : "them"}.`),
     failed > 0 &&
       `${plural(failed, "story", "stories")} could not be rolled back. See the warnings above. If the schema changed since the run, push the schema as it was before the run first, then run "storyblok migrations rollback ${id}" again.`,
     stillLive.size > 0 &&
@@ -252,4 +264,10 @@ export async function rollbackContentMigrationRun({
   if (problems.length > 0) {
     throw new CommandError(problems.join("\n"));
   }
+}
+
+function describeBlocks(blocks: ConflictingBlock[]): string {
+  return blocks
+    .map((block) => `${block.component} ${block.uid} (${block.fields.join(", ")})`)
+    .join("; ");
 }

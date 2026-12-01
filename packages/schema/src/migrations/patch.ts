@@ -415,11 +415,14 @@ function movePartners(pending: readonly PendingPatch[]): Map<BlockPatch, MovePar
   return partners;
 }
 
-/** Removals first and inserts in target order, so each insert finds the sibling it follows. */
+/**
+ * Removals first, then the survivors' order, then inserts in target order, so
+ * each insert finds the sibling it follows where the patch left it.
+ */
 const OP_ORDER: Record<BlockPatchOp["kind"], number> = {
   listRemove: 0,
-  listInsert: 1,
-  listOrder: 2,
+  listOrder: 1,
+  listInsert: 2,
   set: 3,
   unset: 3,
 };

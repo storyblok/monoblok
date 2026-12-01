@@ -550,6 +550,34 @@ describe("reorder", () => {
     const items = block(live, "section-a").items as { _uid: string }[];
     expect(items.map((item) => item._uid)).toEqual(["card-a1", "card-a2", "card-new"]);
   });
+
+  it("should put a removed child back between the siblings it sat between when the rest were reordered", () => {
+    const removeAndReverse = defineMigration<TestSchema>([
+      alterBlock({ block: "section" }, (section: Record<string, unknown>) => ({
+        ...section,
+        items: (section.items as { _uid: string }[]).filter((item) => item._uid !== "x").reverse(),
+      })),
+    ]);
+    const original = {
+      _uid: "s",
+      component: "section",
+      items: [
+        { _uid: "a", component: "card" },
+        { _uid: "x", component: "card" },
+        { _uid: "b", component: "card" },
+      ],
+    };
+    const run = runMigrationOnStory(removeAndReverse, original);
+    expect((run.content as typeof original).items.map((item) => item._uid)).toEqual(["b", "a"]);
+
+    const rolledBack = structuredClone(run.content);
+    expect(applyPatches(rolledBack, run.inverse).conflicts).toEqual([]);
+    expect(rolledBack).toEqual(original);
+
+    const replayed = structuredClone(original);
+    applyPatches(replayed, run.patches);
+    expect(replayed).toEqual(run.content);
+  });
 });
 
 describe("reorderField context", () => {

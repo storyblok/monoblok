@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OAuthTokens } from "./store";
 
 const refreshOAuthTokens = vi.fn();
-vi.mock("./refresh", () => ({
+vi.mock("./refresh", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./refresh")>()),
   refreshOAuthTokens: (...args: unknown[]) => refreshOAuthTokens(...args),
 }));
 
 const { createOAuthTokenProvider } = await import("./token-provider");
+const { OAuthSessionExpiredError } = await import("./refresh");
 
 const inSeconds = (seconds: number): string => new Date(Date.now() + seconds * 1000).toISOString();
 
@@ -64,9 +66,28 @@ describe("OAuth token provider", () => {
     await expect(createOAuthTokenProvider("eu", state)()).resolves.toBe("sb_oat_old");
   });
 
+  it("should keep serving the current token when a refresh fails before it expires", async () => {
+    refreshOAuthTokens.mockRejectedValue(new Error("Token endpoint error (502)"));
+    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(30) };
+    const provideToken = createOAuthTokenProvider("eu", state);
+
+    const tokens = await Promise.all(Array.from({ length: 10 }, () => provideToken()));
+
+    expect(tokens).toEqual(Array.from({ length: 10 }, () => "sb_oat_old"));
+  });
+
+  it("should fail when a refresh fails after the token expired", async () => {
+    refreshOAuthTokens.mockRejectedValue(new Error("Token endpoint error (502)"));
+    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(-1) };
+
+    await expect(createOAuthTokenProvider("eu", state)()).rejects.toThrow("Token endpoint error");
+  });
+
   it("should report a failed refresh to the user, once, as well as throwing", async () => {
     refreshOAuthTokens.mockRejectedValue(
-      new Error("Your OAuth session has expired. Please run `storyblok login` again."),
+      new OAuthSessionExpiredError(
+        "Your OAuth session has expired. Please run `storyblok login` again.",
+      ),
     );
     const { getUI } = await import("../ui");
     const warn = vi.spyOn(getUI(), "warn").mockImplementation(() => {});
@@ -81,9 +102,11 @@ describe("OAuth token provider", () => {
     warn.mockRestore();
   });
 
-  it("should surface a failed refresh once the token can no longer be used", async () => {
+  it("should surface a session that can no longer be refreshed before the token expires", async () => {
     refreshOAuthTokens.mockRejectedValue(
-      new Error("Your OAuth session has expired. Please run `storyblok login` again."),
+      new OAuthSessionExpiredError(
+        "Your OAuth session has expired. Please run `storyblok login` again.",
+      ),
     );
     const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(10) };
 

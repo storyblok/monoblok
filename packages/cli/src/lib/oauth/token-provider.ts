@@ -3,7 +3,7 @@ import { CommandError } from "../../utils";
 import { getLogger } from "../logger/logger";
 import { getUI } from "../ui";
 import { isExpiringSoon } from "./expiry";
-import { refreshOAuthTokens } from "./refresh";
+import { OAuthSessionExpiredError, refreshOAuthTokens } from "./refresh";
 import type { OAuthTokens } from "./store";
 
 // Two windows, so a long-running command never stalls on a refresh it could have done
@@ -56,6 +56,17 @@ export const createOAuthTokenProvider = (
       try {
         apply(await refreshOAuthTokens(region));
       } catch (error) {
+        // A transient failure, e.g. a 5xx from the token endpoint, must not fail requests
+        // the current token can still serve. The next request tries the refresh again.
+        const currentToken = state.oauthAccessToken;
+        const canServeCurrentToken =
+          currentToken &&
+          !(error instanceof OAuthSessionExpiredError) &&
+          !isExpiringSoon(state.oauthExpiresAt, 0);
+        if (canServeCurrentToken) {
+          getLogger().warn("OAuth token refresh failed", { message: (error as Error).message });
+          return currentToken;
+        }
         // Commands differ in how much of a failed request they report, and some only
         // count it as a failed item. Say it once here so a dead session is never silent.
         if (!reportedRefreshFailure) {

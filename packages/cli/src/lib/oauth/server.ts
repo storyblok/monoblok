@@ -53,7 +53,11 @@ export const waitForCallback = (
       const code = url.searchParams.get("code");
       const state = url.searchParams.get("state");
       if (!code || !state) {
-        fail(new CommandError("Callback did not include code and state query params."));
+        fail(
+          new CommandError(
+            "The browser returned to the CLI without an authorization code. Run `storyblok login --oauth` again.",
+          ),
+        );
         return;
       }
 

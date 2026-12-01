@@ -39,7 +39,7 @@ describe("introspectGrant", () => {
     );
 
     await expect(introspectGrant("eu", "sb_oat_token")).rejects.toThrow(
-      "no list of authorized spaces",
+      "did not say which spaces the login covers",
     );
   });
 
@@ -53,12 +53,31 @@ describe("introspectGrant", () => {
     expect((await introspectGrant("eu", "sb_oat_token")).spaces).toEqual([]);
   });
 
-  it("should throw a CommandError on a non-2xx response", async () => {
+  it("should tell the user to log in again when Storyblok refuses the request", async () => {
     server.use(
       http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
         HttpResponse.json({ error: "Unauthorized" }, { status: 401 }),
       ),
     );
-    await expect(introspectGrant("eu", "bad")).rejects.toThrow();
+    await expect(introspectGrant("eu", "bad")).rejects.toThrow(
+      /refused .*Run `storyblok login --oauth` again/,
+    );
+  });
+
+  it("should call a server error temporary rather than a refusal", async () => {
+    server.use(
+      http.get(
+        "https://mapi.storyblok.com/v1/oauth/grant",
+        () => new HttpResponse("Bad Gateway", { status: 502 }),
+      ),
+    );
+    await expect(introspectGrant("eu", "sb_oat_token")).rejects.toThrow(/temporar/);
+  });
+
+  it("should say Storyblok could not be reached when the request fails in transit", async () => {
+    server.use(http.get("https://mapi.storyblok.com/v1/oauth/grant", () => HttpResponse.error()));
+    await expect(introspectGrant("eu", "sb_oat_token")).rejects.toThrow(
+      /could not reach Storyblok/i,
+    );
   });
 });

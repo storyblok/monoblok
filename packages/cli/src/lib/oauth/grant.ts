@@ -2,7 +2,10 @@ import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
 import { customFetch, FetchError } from "../../utils/fetch";
 import { getStoryblokUrl } from "../../utils/api-routes";
+import { LOG_IN_AGAIN, oauthRequestError } from "./request-error";
 import type { OAuthGrantSpace } from "./store";
+
+const GRANT_ACTION = "report which spaces the login covers";
 
 export interface GrantIntrospection {
   scopes: string[];
@@ -28,9 +31,12 @@ export const introspectGrant = async (
     );
   } catch (error) {
     if (error instanceof FetchError) {
-      throw new CommandError(
-        `Grant introspection failed (${error.response.status} ${error.response.statusText}).`,
-      );
+      throw oauthRequestError({
+        action: GRANT_ACTION,
+        status: error.response.status,
+        cause: error.message,
+        remedy: LOG_IN_AGAIN,
+      });
     }
     throw error;
   }
@@ -38,7 +44,9 @@ export const introspectGrant = async (
   const data = body.grant;
   // An empty `spaces` list means unrestricted, so a missing one must not be read as empty.
   if (!data || !Array.isArray(data.spaces)) {
-    throw new CommandError("Grant introspection returned no list of authorized spaces.");
+    throw new CommandError(
+      `Storyblok did not say which spaces the login covers, so the CLI did not save it. ${LOG_IN_AGAIN}`,
+    );
   }
   return {
     scopes: data.scopes ?? [],

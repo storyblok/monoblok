@@ -40,7 +40,9 @@ describe("waitForCallback", () => {
   });
 
   it("should serve a non-200 page and reject when code or state is missing", async () => {
-    const rejected = expect(waitForCallback(4919, PATH)).rejects.toThrow(/code and state/);
+    const rejected = expect(waitForCallback(4919, PATH)).rejects.toThrow(
+      /without an authorization code/,
+    );
     const response = await callback(4919, "?code=only-code");
 
     expect(response.status).toBe(400);

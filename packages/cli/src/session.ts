@@ -92,12 +92,9 @@ function createSession() {
   }
 
   async function loadOAuthSession(): Promise<boolean> {
-    // Resolve the most recently used region first via the stored `activeRegion`
-    // pointer, then fall back to a fixed order for its siblings. The fallback
-    // also covers sessions created before the pointer existed and cases where
-    // the pointer is stale (its region has no tokens). This resolution is not
-    // affected by a command's `--region`; to switch the active OAuth region,
-    // log in again (which repoints `activeRegion`).
+    // The most recently used region (`activeRegion`) goes first, then the others in a fixed
+    // order, which also covers a pointer whose region has no tokens. A command's `--region`
+    // does not change this; logging in again repoints `activeRegion`.
     const fixedOrder: RegionCode[] = ["eu", "us", "cn", "ca", "ap"];
     const activeRegion = await getOAuthActiveRegion();
     const regionsToCheck = activeRegion

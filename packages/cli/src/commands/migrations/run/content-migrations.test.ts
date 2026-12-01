@@ -626,6 +626,39 @@ describe("migrations run command for content migrations", () => {
     expect(process.exitCode).toBe(2);
   });
 
+  it("should succeed when a migration refuses the story it matched but changes one an earlier migration produced its blocks in", async () => {
+    space.hasMigrations(
+      ["0001-rename-card-to-teaser", renameCardToTeaser],
+      ["0002-rename-teaser-title", renameTeaserTitle],
+    );
+    space.hasStories(
+      storyWithCard(),
+      storyWithCard({
+        id: 2,
+        slug: "repeated-teasers",
+        full_slug: "repeated-teasers",
+        content: {
+          _uid: "root-2",
+          component: "page",
+          body: [
+            { _uid: "dup", component: "teaser", title: "one" },
+            { _uid: "dup", component: "teaser", title: "two" },
+          ],
+        },
+      }),
+    );
+    space.canUpdateStories();
+    process.exitCode = undefined;
+
+    await apply();
+
+    expect(space.story(1)?.content.body).toEqual([
+      { _uid: "card-1", component: "teaser", headline: "Hi" },
+    ]);
+    expect(space.writes.map((write) => write.id)).toEqual([1]);
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it("should record nothing and fail when every write failed", async () => {
     space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
     space.hasStories(storyWithCard());

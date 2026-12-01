@@ -15,6 +15,16 @@ describe("waitForCallback", () => {
     await expect(pending).resolves.toEqual({ code: "auth-code", state: "state-abc" });
   });
 
+  it("should send the user back to the terminal without claiming the login is complete", async () => {
+    const pending = waitForCallback(4925, PATH, STATE);
+    const page = await (await callback(4925, "?code=auth-code&state=state-abc")).text();
+    await pending;
+
+    // The CLI still exchanges the code after this page is served, and that can fail.
+    expect(page).toMatch(/return to the terminal/i);
+    expect(page).not.toMatch(/received|success|complete/i);
+  });
+
   it("should serve a non-200 page and reject when the callback carries an error", async () => {
     // Attach the rejection assertion before triggering the callback so the
     // rejection is handled the moment it settles.

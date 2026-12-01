@@ -122,6 +122,8 @@ export function validateMigration(
   const exists = (name: string) => known.has(name) || nameOnly.has(name);
   const knownNames = () => listOf(new Set([...known.keys(), ...nameOnly]));
   const issues: MigrationIssue[] = [];
+  /** Each name a `renameBlock` gives, mapped to the block that took it. */
+  const renamedTo = new Map<string, string>();
 
   migration.ops.forEach((op, index) => {
     const issue = (message: string) => issues.push({ op: index, severity: "error", message });
@@ -183,6 +185,16 @@ export function validateMigration(
       issue(
         `Block "${op.to}" already exists; renaming "${op.block}" onto it would merge two blocks' content under one name, which cannot be undone.`,
       );
+    }
+    if (op.kind === "renameBlock") {
+      const claimedBy = renamedTo.get(op.to);
+      if (claimedBy !== undefined && claimedBy !== op.block) {
+        issue(
+          `Block "${claimedBy}" is already renamed to "${op.to}"; renaming "${op.block}" onto it too would merge two blocks' content under one name, which cannot be undone.`,
+        );
+      } else {
+        renamedTo.set(op.to, op.block);
+      }
     }
     if (op.kind === "wrapChildren") {
       // An unknown container is a block the migration introduces.

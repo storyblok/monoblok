@@ -346,6 +346,20 @@ describe("schema-aware validation", () => {
     expect(issues[0].message).toContain('Block "section" already exists');
   });
 
+  it("should reject a second renameBlock onto a name an earlier one already claimed", () => {
+    const migration = defineMigration<TestSchema>([
+      renameBlock({ block: "card", to: "teaser" }),
+      renameBlock({ block: "banner", to: "teaser" }),
+    ]);
+    expect(validateMigration(migration, schemaLike)).toMatchObject([
+      {
+        op: 1,
+        severity: "error",
+        message: expect.stringContaining('"card" is already renamed to "teaser"'),
+      },
+    ]);
+  });
+
   it("should reject wrapping children into an existing block that lacks the target field", () => {
     const migration = defineMigration<TestSchema>([
       wrapChildren({ block: "page", field: "body", into: { block: "card", field: "items" } }),

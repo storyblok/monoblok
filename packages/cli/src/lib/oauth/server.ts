@@ -1,9 +1,11 @@
 import { createServer } from "node:http";
 import { connect } from "node:net";
+import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
 import { OAUTH_CALLBACK_TIMEOUT_MS } from "./constants";
 import { describePortConflict } from "./port";
 import { toPrintable } from "./printable";
+import { loginCommandFor } from "./space-guard";
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1"];
 const PROBE_TIMEOUT_MS = 1000;
@@ -66,10 +68,12 @@ export const startCallbackServer = async (
   port: number,
   path: string,
   expectedState: string,
+  region: RegionCode,
   timeoutMs = OAUTH_CALLBACK_TIMEOUT_MS,
 ): Promise<CallbackListener> => {
+  const loginCommand = loginCommandFor(region);
   if (await isPortTaken(port)) {
-    throw new CommandError(await describePortConflict(port));
+    throw new CommandError(await describePortConflict(port, loginCommand));
   }
 
   return new Promise((ready, failToStart) => {
@@ -112,7 +116,7 @@ export const startCallbackServer = async (
         const reason = toPrintable(description ? `${error}: ${description}` : error);
         fail(
           new CommandError(
-            `The authorization in the browser failed (${reason}). Run \`storyblok login --oauth\` again.`,
+            `The authorization in the browser failed (${reason}). Run \`${loginCommand}\` again.`,
           ),
         );
         return;
@@ -121,7 +125,7 @@ export const startCallbackServer = async (
       if (!code) {
         fail(
           new CommandError(
-            "The browser returned to the CLI without an authorization code. Run `storyblok login --oauth` again.",
+            `The browser returned to the CLI without an authorization code. Run \`${loginCommand}\` again.`,
           ),
         );
         return;
@@ -136,7 +140,7 @@ export const startCallbackServer = async (
       clearTimeout(timer);
       const reject = listening ? failCallback : failToStart;
       if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
-        describePortConflict(port).then(
+        describePortConflict(port, loginCommand).then(
           (message) => reject(new CommandError(message)),
           () => reject(err),
         );
@@ -151,7 +155,7 @@ export const startCallbackServer = async (
         server.close();
         failCallback(
           new CommandError(
-            "The browser did not return an authorization in time. Run `storyblok login --oauth` again.",
+            `The browser did not return an authorization in time. Run \`${loginCommand}\` again.`,
           ),
         );
       }, timeoutMs);

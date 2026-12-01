@@ -83,7 +83,7 @@ const stopHint = (pid: number): string => {
 
 // The OAuth app registers one exact redirect URI, so the CLI cannot retry on a free port.
 // Name whatever holds the port instead of surfacing a bare EADDRINUSE.
-export const describePortConflict = async (port: number): Promise<string> => {
+export const describePortConflict = async (port: number, loginCommand: string): Promise<string> => {
   const holder = await findPortHolder(port);
   const culprit = holder
     ? holder.name
@@ -92,8 +92,8 @@ export const describePortConflict = async (port: number): Promise<string> => {
     : "by another process";
 
   const resolution = holder
-    ? `Stop that process (\`${stopHint(holder.pid)}\`) and run \`storyblok login --oauth\` again.`
-    : `Find it with \`${lookupHint(port)}\`, stop it, and run \`storyblok login --oauth\` again.`;
+    ? `Stop that process (\`${stopHint(holder.pid)}\`) and run \`${loginCommand}\` again.`
+    : `Find it with \`${lookupHint(port)}\`, stop it, and run \`${loginCommand}\` again.`;
 
   return (
     `Port ${port} is already in use ${culprit}, so the CLI cannot receive the OAuth callback.\n` +

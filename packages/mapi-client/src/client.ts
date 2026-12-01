@@ -228,6 +228,28 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
   const credential = getCredential(config);
   const authHeader =
     typeof credential?.token === "string" ? credential.toHeader(credential.token) : undefined;
+  const resolveToken = typeof credential?.token === "function" ? credential.token : undefined;
+
+  // A function-valued credential is resolved per request, not once at construction: OAuth
+  // access tokens expire mid-run. It runs after admission, since a request can wait in the
+  // rate-limit queue for longer than the token it would otherwise carry stays valid.
+  // The hook runs inside the HTTP layer's retry loop, which would otherwise retry a failed
+  // credential resolution, e.g. a dead OAuth session, as if it were a network error.
+  const credentialFailures = new WeakSet<object>();
+  const applyResolvedToken = async (request: Request): Promise<void> => {
+    let token: string | undefined;
+    try {
+      token = await resolveToken?.();
+    } catch (error) {
+      if (error instanceof Error) {
+        credentialFailures.add(error);
+      }
+      throw error;
+    }
+    if (token && credential) {
+      request.headers.set("Authorization", credential.toHeader(token));
+    }
+  };
 
   const client: Client = createClient(
     createConfig({
@@ -245,27 +267,22 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
         timeout,
         // Admission waits here, before ky starts the timeout clock: a queue
         // longer than `timeout` must delay requests, not fail them.
-        hooks: { beforeRequest: [throttleManager.beforeRequest] },
-        retry,
+        hooks: {
+          beforeRequest: resolveToken
+            ? [throttleManager.beforeRequest, applyResolvedToken]
+            : [throttleManager.beforeRequest],
+        },
+        retry: {
+          ...retry,
+          shouldRetry: (state) =>
+            credentialFailures.has(state.error) ? false : retry.shouldRetry?.(state),
+        },
         // `globalThis.fetch` is read per call so a fetch swapped in after the
         // client was created still applies.
         fetch: throttleManager.wrapFetch((input, init) => globalThis.fetch(input, init)),
       },
     }),
   );
-
-  // A function-valued credential is resolved per request, not once at construction:
-  // OAuth access tokens expire mid-run and the refreshed one has to reach the wire.
-  if (typeof credential?.token === "function") {
-    const { token: resolveToken, toHeader } = credential;
-    client.interceptors.request.use(async (request: Request) => {
-      const token = await resolveToken();
-      if (token) {
-        request.headers.set("Authorization", toHeader(token));
-      }
-      return request;
-    });
-  }
 
   client.interceptors.error.use(
     (

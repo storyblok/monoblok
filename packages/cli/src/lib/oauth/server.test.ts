@@ -119,12 +119,13 @@ describe("waitForCallback", () => {
       () => undefined,
       (error: Error) => error,
     );
-    const description = encodeURIComponent("\u001b[2J\u001b]0;pwned\u0007denied");
+    const description = encodeURIComponent("\u001b[2J\u001b]0;pwned\u0007\rdenied\b");
     await callback(4922, `?error=access_denied&error_description=${description}&state=state-abc`);
 
     const error = await pending;
     expect(error?.message).toContain("denied");
-    expect(error?.message).not.toMatch(/\u001b|\u0007/);
+    const controlCharacters = [...(error?.message ?? "")].filter((char) => char < " ");
+    expect(controlCharacters).toEqual([]);
   });
 
   it("should tell the user how to retry when no callback arrives in time", async () => {

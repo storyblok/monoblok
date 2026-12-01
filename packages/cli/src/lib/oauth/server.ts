@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { stripVTControlCharacters } from "node:util";
 import { CommandError } from "../../utils";
 import { OAUTH_CALLBACK_TIMEOUT_MS } from "./constants";
 import { describePortConflict } from "./port";
+import { toPrintable } from "./printable";
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1"];
 const PROBE_TIMEOUT_MS = 1000;
@@ -94,11 +94,7 @@ export const waitForCallback = async (
       const error = url.searchParams.get("error");
       if (error) {
         const description = url.searchParams.get("error_description") ?? "no description";
-        fail(
-          new CommandError(
-            stripVTControlCharacters(`Authorization failed: ${error} — ${description}`),
-          ),
-        );
+        fail(new CommandError(toPrintable(`Authorization failed: ${error} — ${description}`)));
         return;
       }
       const code = url.searchParams.get("code");

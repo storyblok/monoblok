@@ -38,6 +38,48 @@ const isStale = async (path: string): Promise<boolean> => {
   }
 };
 
+const removeLockDir = async (path: string): Promise<void> => {
+  try {
+    await rmdir(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+  }
+};
+
+/**
+ * Removes a stale lock and returns whether it did. Several waiting processes can observe
+ * the same stale lock, and one of them may already hold a fresh lock by the time another
+ * gets to remove it. So only the process that creates the reclaim marker removes, and it
+ * re-checks staleness first, which a fresh lock fails.
+ */
+const reclaimStaleLock = async (path: string): Promise<boolean> => {
+  const marker = `${path}.reclaim`;
+  try {
+    await mkdir(marker);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      throw error;
+    }
+    // Another process is reclaiming. A marker left by a process that crashed while
+    // reclaiming is collectable the same way a lock is.
+    if (await isStale(marker)) {
+      await removeLockDir(marker);
+    }
+    return false;
+  }
+  try {
+    if (!(await isStale(path))) {
+      return false;
+    }
+    await removeLockDir(path);
+    return true;
+  } finally {
+    await removeLockDir(marker);
+  }
+};
+
 const acquireLock = async (filePath: string): Promise<() => Promise<void>> => {
   const path = lockPath(filePath);
   await mkdir(parse(filePath).dir, { recursive: true });
@@ -55,8 +97,7 @@ const acquireLock = async (filePath: string): Promise<() => Promise<void>> => {
       }
       // A process killed mid-write leaves the lock behind; its mtime stops being
       // refreshed, which is what makes it collectable.
-      if (await isStale(path)) {
-        await rmdir(path).catch(() => {});
+      if ((await isStale(path)) && (await reclaimStaleLock(path))) {
         continue;
       }
       if (Date.now() > deadline) {

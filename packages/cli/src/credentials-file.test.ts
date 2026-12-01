@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { vol } from "memfs";
+import { fs, vol } from "memfs";
 import { mkdir, utimes } from "node:fs/promises";
-import { readCredentialsFile, updateCredentialsFile } from "./credentials-file";
+import {
+  readCredentialsFile,
+  updateCredentialsFile,
+  withCredentialsLock,
+} from "./credentials-file";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
@@ -10,7 +14,10 @@ const credentialsPath = `${process.env.HOME}/.storyblok/credentials.json`;
 
 describe("credentials file", () => {
   beforeEach(() => vol.reset());
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("should keep both entries when two writers update it at the same time", async () => {
     await Promise.all([
@@ -48,6 +55,48 @@ describe("credentials file", () => {
     await updateCredentialsFile(() => ({ pat: "token" }));
 
     expect(await readCredentialsFile()).toEqual({ pat: "token" });
+  });
+
+  it("should let only one of several waiting processes reclaim a stale lock", async () => {
+    await mkdir(`${process.env.HOME}/.storyblok`, { recursive: true });
+    await mkdir(`${credentialsPath}.lock`);
+    const longAgo = new Date(Date.now() - 60_000);
+    await utimes(`${credentialsPath}.lock`, longAgo, longAgo);
+    // Hold back the first removal, so another waiter takes the lock before it lands.
+    const removeDirectory = fs.promises.rmdir.bind(fs.promises);
+    let isFirstRemoval = true;
+    vi.spyOn(fs.promises, "rmdir").mockImplementation(async (path) => {
+      if (isFirstRemoval) {
+        isFirstRemoval = false;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return removeDirectory(path);
+    });
+    let holders = 0;
+    let maxHolders = 0;
+    const holdLock = () =>
+      withCredentialsLock(async () => {
+        holders += 1;
+        maxHolders = Math.max(maxHolders, holders);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        holders -= 1;
+      });
+
+    await Promise.all([holdLock(), holdLock(), holdLock()]);
+
+    expect(maxHolders).toBe(1);
+  });
+
+  it("should fail rather than spin when a stale lock cannot be removed", async () => {
+    await mkdir(`${process.env.HOME}/.storyblok`, { recursive: true });
+    await mkdir(`${credentialsPath}.lock`);
+    const longAgo = new Date(Date.now() - 60_000);
+    await utimes(`${credentialsPath}.lock`, longAgo, longAgo);
+    vi.spyOn(fs.promises, "rmdir").mockRejectedValueOnce(
+      Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }),
+    );
+
+    await expect(updateCredentialsFile(() => ({ pat: "token" }))).rejects.toThrow("EACCES");
   });
 
   it("should read a corrupt file as empty rather than throwing", async () => {

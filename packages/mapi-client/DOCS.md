@@ -1,18 +1,17 @@
-<!-- target: src/content/docs/docs/libraries/js/management-api-client/index.mdx#createmanagementapiclient (replace the `personalAccessToken` and `oauthToken` rows of the options table) -->
+<!-- target: src/content/docs/docs/libraries/js/management-api-client/index.mdx#createmanagementapiclient (replace the `oauthToken` row of the options table) -->
 
-| Option                | Description                                                                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `personalAccessToken` | **Required** unless `oauthToken` is provided. Personal access token used for authentication, or a function that returns one. See token providers.       |
-| `oauthToken`          | **Required** unless `personalAccessToken` is provided. OAuth bearer token used for authentication, or a function that returns one. See token providers. |
+| Option       | Description                                                                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oauthToken` | **Required** unless `personalAccessToken` is provided. OAuth bearer token used for authentication, or a function that returns one. See token providers. |
 
 <!-- target: src/content/docs/docs/libraries/js/management-api-client/index.mdx#token-providers (new section after the `createManagementApiClient()` options, before "Per-request space override") -->
 
 ### Token providers
 
 OAuth access tokens expire after a few minutes. To use a client for longer than one token lives,
-pass a function as `oauthToken` or `personalAccessToken`. The client calls the function before every
-request, so a renewed token takes effect without creating a new client. The function can return the
-token or a promise of it.
+pass a function as `oauthToken`. The client calls the function before every request, so a renewed
+token takes effect without creating a new client. The function can return the token or a promise of
+it.
 
 ```ts
 const client = createManagementApiClient({

@@ -648,6 +648,62 @@ describe("conflict granularity", () => {
     expect(block(live, "meta-a1").author).toBe("Grace");
     expect("written_by" in block(live, "meta-a1")).toBe(false);
   });
+
+  describe("a child moved between two blocks", () => {
+    type Section = { label?: string; items: Record<string, unknown>[] };
+    const moveChild = defineMigration<TestSchema>([
+      alterBlock({ block: "page" }, (page: Record<string, unknown>) => {
+        const [from, to] = page.body as Section[];
+        from.label = "moved out";
+        to.items.push(...from.items.splice(0));
+        return page;
+      }),
+    ]);
+    const original = {
+      _uid: "root",
+      component: "page",
+      body: [
+        {
+          _uid: "a",
+          component: "section",
+          label: "one",
+          items: [{ _uid: "x", component: "card" }],
+        },
+        { _uid: "b", component: "section", items: [] },
+      ],
+    };
+
+    it("should keep the child where it is when the block it came from conflicts", () => {
+      const run = runMigrationOnStory(moveChild, original);
+      const live = structuredClone(run.content);
+      block(live, "a").label = "Edited after the migration";
+
+      const result = applyPatches(live, run.inverse);
+
+      expect(result.conflicts.map((conflict) => conflict.uid).sort()).toEqual(["a", "b"]);
+      expect(block(live, "b").items).toEqual([{ _uid: "x", component: "card" }]);
+    });
+
+    it("should keep the child where it is when restoring it would repeat its uid", () => {
+      const run = runMigrationOnStory(moveChild, original);
+      const live = structuredClone(run.content) as { body: unknown[] };
+      const copy = { _uid: "x", component: "card", title: "copy" };
+      live.body.push({ _uid: "c", component: "section", items: [copy] });
+
+      const result = applyPatches(live, run.inverse);
+
+      expect(result.conflicts.map((conflict) => conflict.uid).sort()).toEqual(["a", "b"]);
+      expect(block(live, "b").items).toEqual([{ _uid: "x", component: "card" }]);
+    });
+
+    it("should move the child back when neither block changed", () => {
+      const run = runMigrationOnStory(moveChild, original);
+      const live = structuredClone(run.content);
+
+      expect(applyPatches(live, run.inverse).conflicts).toEqual([]);
+      expect(live).toEqual(original);
+    });
+  });
 });
 
 describe("block identity", () => {

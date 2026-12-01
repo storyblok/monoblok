@@ -383,6 +383,38 @@ function collisionOf(
   return undefined;
 }
 
+type MovePartner = { patch: BlockPatch; key: string; uid: string };
+
+/**
+ * The patches holding the other half of a child moved between blocks: one
+ * patch's `listRemove` of a uid paired with another's `listInsert` of it.
+ * Applying one half alone would drop the child or repeat its uid.
+ */
+function movePartners(pending: readonly PendingPatch[]): Map<BlockPatch, MovePartner[]> {
+  const partners = new Map<BlockPatch, MovePartner[]>();
+  for (const { patch: remover } of pending) {
+    for (const removal of remover.ops) {
+      if (removal.kind !== "listRemove") continue;
+      for (const { patch: inserter } of pending) {
+        if (inserter === remover) continue;
+        const insert = inserter.ops.find(
+          (op) => op.kind === "listInsert" && op.uid === removal.uid,
+        );
+        if (!insert) continue;
+        partners.set(remover, [
+          ...(partners.get(remover) ?? []),
+          { patch: inserter, key: insert.key, uid: removal.uid },
+        ]);
+        partners.set(inserter, [
+          ...(partners.get(inserter) ?? []),
+          { patch: remover, key: removal.key, uid: removal.uid },
+        ]);
+      }
+    }
+  }
+  return partners;
+}
+
 /** Removals first and inserts in target order, so each insert finds the sibling it follows. */
 const OP_ORDER: Record<BlockPatchOp["kind"], number> = {
   listRemove: 0,
@@ -478,7 +510,8 @@ function applyOp(block: AnyBlock, op: BlockPatchOp): boolean {
  * The unit of conflict is the block, not the op: a rename shows up in the diff
  * as an `unset` of the old key plus a `set` of the new one, and applying half of
  * that pair would leave the block holding both names at once — content no
- * schema describes and no editor could have produced.
+ * schema describes and no editor could have produced. A child moved between two
+ * blocks ties their patches together the same way: both apply or neither does.
  *
  * A patch the live block already satisfies is skipped without a conflict, so
  * replaying the same patches twice is a no-op. `force` overwrites conflicting
@@ -504,11 +537,29 @@ export function applyPatches(
 
   // Every check runs against the content as it stands, before any patch lands.
   const blocked = new Map<BlockPatch, ApplyConflict[]>();
+  const partners = movePartners(pending);
+  const skipPartnersOf = (patch: BlockPatch): void => {
+    for (const partner of partners.get(patch) ?? []) {
+      skip(partner.patch, [
+        {
+          uid: partner.patch.uid,
+          key: partner.key,
+          reason: `block ${partner.uid} moved between this block and block ${patch.uid}, which is not restored`,
+        },
+      ]);
+    }
+  };
+  const skip = (patch: BlockPatch, conflicts: ApplyConflict[]): void => {
+    if (blocked.has(patch)) return;
+    blocked.set(patch, conflicts);
+    skipPartnersOf(patch);
+  };
   if (!options.force) {
     for (const { patch, block } of pending) {
       const conflicts = conflictsOf(block, patch);
       if (conflicts.length > 0) blocked.set(patch, conflicts);
     }
+    for (const patch of blocked.keys()) skipPartnersOf(patch);
   }
   for (;;) {
     const collision = collisionOf(
@@ -516,7 +567,7 @@ export function applyPatches(
       pending.filter(({ patch }) => !blocked.has(patch)),
     );
     if (!collision) break;
-    blocked.set(collision.patch, [
+    skip(collision.patch, [
       {
         uid: collision.patch.uid,
         key: collision.key,

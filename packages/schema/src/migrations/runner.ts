@@ -158,6 +158,26 @@ function occupiedTargetRefusal(
     : `fields ${quoted(occupied)} already hold values, and ${reshaping} into them would overwrite them. Pass \`overwrite: true\` to overwrite them on purpose.`;
 }
 
+/** Refuses the op without reporting the callback as having thrown. */
+class AsyncCallbackError extends Error {}
+
+/**
+ * A callback's result, or a refusal when it is a Promise: the runner cannot wait
+ * for it, and storing it would leave content that cannot be cloned or saved.
+ */
+function synchronous<T>(value: T): T {
+  if (
+    (typeof value === "object" || typeof value === "function") &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === "function"
+  ) {
+    throw new AsyncCallbackError(
+      "the callback returned a Promise, but migration callbacks must be synchronous.",
+    );
+  }
+  return value;
+}
+
 function repeatedName(names: readonly string[]): string | undefined {
   return names.find((name, at) => names.indexOf(name) !== at);
 }
@@ -256,7 +276,7 @@ function applyOp(
       for (const key of [op.field, ...translationKeysFor(block, op.field)]) {
         if (!(key in block)) continue;
         const context: AlterFieldContext = { key, language: languageOfKey(key) };
-        block[key] = op.fn(block[key] as never, context);
+        block[key] = synchronous(op.fn(block[key] as never, context));
       }
       break;
     }
@@ -269,14 +289,14 @@ function applyOp(
           siblings,
           index: (child) => positions.get(child) ?? -1,
         };
-        block[op.field] = [...siblings].sort((a, b) => op.compare(a, b, context));
+        block[op.field] = [...siblings].sort((a, b) => synchronous(op.compare(a, b, context)));
       }
       break;
     }
     case "alterBlock": {
       // The callback works on a copy, so a refused result leaves the block as it was.
       const draft = structuredClone(block);
-      const returned = op.fn(draft as never);
+      const returned = synchronous(op.fn(draft as never));
       const next =
         typeof returned === "object" && returned !== null
           ? (returned as Record<string, unknown>)
@@ -296,7 +316,7 @@ function applyOp(
         : [op.field];
       for (const key of keys) {
         if (key in block) continue;
-        const value = op.fn(block as never, { key, language: languageOfKey(key) });
+        const value = synchronous(op.fn(block as never, { key, language: languageOfKey(key) }));
         if (value !== undefined) block[key] = value;
       }
       break;
@@ -316,7 +336,7 @@ function applyOp(
       const parts = sources.map((key) => ({
         key,
         suffix: key.slice(op.field.length),
-        values: op.split(block[key] as never),
+        values: synchronous(op.split(block[key] as never)),
       }));
       for (const { key, values } of parts) {
         if (Array.isArray(values) && values.length === op.into.length) continue;
@@ -369,7 +389,7 @@ function applyOp(
       };
       const merged = [...suffixes].map((suffix) => ({
         suffix,
-        value: op.merge(op.fields.map((name) => valueIn(name, suffix))),
+        value: synchronous(op.merge(op.fields.map((name) => valueIn(name, suffix)))),
       }));
       const defaultValue = merged.find(({ suffix }) => suffix === "")?.value;
       const translatable = isTranslatable(op.into) !== false;
@@ -600,7 +620,7 @@ function expandBlocks(
       report.matched.add(item._uid);
       let produced: unknown[];
       try {
-        produced = [...(match.op as ExpandBlockOp<never, never>).fn(item as never)];
+        produced = [...synchronous((match.op as ExpandBlockOp<never, never>).fn(item as never))];
       } catch (error) {
         report.refusedOps.push({ uid: item._uid, op: match.index, reason: thrown(error) });
         out.push(item);
@@ -633,6 +653,7 @@ type PassReport = {
 };
 
 function thrown(error: unknown): string {
+  if (error instanceof AsyncCallbackError) return error.message;
   return `the callback threw: ${error instanceof Error ? error.message : String(error)}`;
 }
 

@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { applyMigration, settleRun, type StoryForMigration } from "./apply-migration";
 import { defineMigration, type MigrationOps } from "./define-migration";
-import { alterBlock, alterField, renameBlock, renameField, splitField } from "./ops";
+import {
+  addField,
+  alterBlock,
+  alterField,
+  expandBlock,
+  mergeFields,
+  renameBlock,
+  renameField,
+  reorderField,
+  splitField,
+} from "./ops";
 import type { SchemaShape } from "./types";
 
 const migration = defineMigration([renameField({ block: "card", field: "title", to: "headline" })]);
@@ -397,6 +407,37 @@ describe("applyMigration across ops and reruns", () => {
     expect(outcome.refusals[0].reason).toMatch(
       /op 0 \(alterField\) on block k .*the callback threw/,
     );
+  });
+
+  describe("with a callback that returns a Promise", () => {
+    const card = { _uid: "k", component: "card", title: "Ada Lovelace", subtitle: "Countess" };
+    const asyncOps: [string, MigrationOps<SchemaShape, SchemaShape>[number]][] = [
+      ["addField", addField({ block: "card", field: "slug" }, async () => "ada")],
+      ["alterField", alterField({ block: "card", field: "title" }, async (value) => value)],
+      ["alterBlock", alterBlock({ block: "card" }, (async (block: unknown) => block) as never)],
+      [
+        "splitField",
+        splitField({ block: "card", field: "title", into: ["first", "last"] }, (async (
+          value: unknown,
+        ) => String(value).split(" ")) as never),
+      ],
+      [
+        "mergeFields",
+        mergeFields(
+          { block: "card", fields: ["title", "subtitle"], into: "name" },
+          async (values) => values.join(" "),
+        ),
+      ],
+      ["expandBlock", expandBlock({ block: "card" }, (async (block: unknown) => [block]) as never)],
+      ["reorderField", reorderField({ block: "page", field: "body" }, (async () => 1) as never)],
+    ];
+
+    it.each(asyncOps)("should refuse the story for %s", (_, op) => {
+      const outcome = run([op], storyWith([card, { ...card, _uid: "l" }]));
+
+      expect(outcome.writes).toEqual([]);
+      expect(outcome.refusals[0].reason).toMatch(/callbacks must be synchronous/);
+    });
   });
 });
 

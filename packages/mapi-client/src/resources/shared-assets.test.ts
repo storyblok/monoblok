@@ -94,6 +94,9 @@ describe("sharedAssets resource", () => {
           return new HttpResponse(null, { status: 204 });
         },
       ),
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
+        HttpResponse.json({ id: 77, is_private: false }),
+      ),
     );
 
     await client.sharedAssets.update(77, {
@@ -105,6 +108,84 @@ describe("sharedAssets resource", () => {
     expect(signRequests[0]?.searchParams.get("id")).toBe("77");
     expect(signRequests[0]?.searchParams.get("filename")).toBe("y.png");
     expect(signRequests[0]?.searchParams.has("asset_folder_id")).toBe(false);
+    expect(signRequests[0]?.searchParams.get("is_private")).toBe("false");
     expect(updatedIds).toEqual(["77"]);
+  });
+
+  it("keeps the file of a private shared asset private when replacing it", async () => {
+    const signRequests: URL[] = [];
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
+        HttpResponse.json({ id: 77, is_private: true }),
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/12345/shared_assets", ({ request }) => {
+        signRequests.push(new URL(request.url));
+        return HttpResponse.json({
+          id: 77,
+          post_url: "https://s3.test/upload",
+          fields: { key: "g/1/y.png", "Content-Type": "image/png" },
+        });
+      }),
+      http.post("https://s3.test/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77/finish_upload", () =>
+        HttpResponse.json({ id: 77 }),
+      ),
+    );
+
+    await client.sharedAssets.update(77, {
+      body: { asset: {}, short_filename: "y.png" },
+      file: new ArrayBuffer(4),
+    });
+
+    expect(signRequests[0]?.searchParams.get("is_private")).toBe("true");
+  });
+
+  it("leaves the file untouched when the metadata update is rejected", async () => {
+    let signed = false;
+    server.use(
+      http.put("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
+        HttpResponse.json({ asset_folder_id: ["is invalid"] }, { status: 422 }),
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/12345/shared_assets", () => {
+        signed = true;
+        return HttpResponse.json({ id: 77 });
+      }),
+    );
+
+    await expect(
+      client.sharedAssets.update(77, {
+        body: { asset: { asset_folder_id: 999 }, short_filename: "y.png" },
+        file: new ArrayBuffer(4),
+      }),
+    ).rejects.toThrow();
+    expect(signed).toBe(false);
+  });
+
+  it("fails without uploading when the API signs a different shared asset", async () => {
+    let uploaded = false;
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
+        HttpResponse.json({ id: 77, is_private: false }),
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/12345/shared_assets", () =>
+        HttpResponse.json({
+          id: 1001,
+          post_url: "https://s3.test/upload",
+          fields: { key: "g/1/y.png", "Content-Type": "image/png" },
+        }),
+      ),
+      http.post("https://s3.test/upload", () => {
+        uploaded = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    await expect(
+      client.sharedAssets.update(77, {
+        body: { asset: {}, short_filename: "y.png" },
+        file: new ArrayBuffer(4),
+      }),
+    ).rejects.toThrow("signed asset 1001");
+    expect(uploaded).toBe(false);
   });
 });

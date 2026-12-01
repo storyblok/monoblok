@@ -7,7 +7,7 @@ import type {
 } from "../generated/mapi/types.gen";
 import type { Asset, AssetUpdate } from "../generated/mapi/types-aliased.gen";
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
-import { uploadToS3 } from "./assets";
+import { runSignedUpload } from "./assets";
 import { resolveSpaceId, type SpaceIdPathOverride } from "./shared";
 
 /**
@@ -66,6 +66,39 @@ export function createSharedAssetsResource<DefaultThrowOnError extends boolean =
     throwOnError === undefined ? {} : { throwOnError };
   /** Narrows a widened sign query back to the generated (stricter) query type. See `SignSharedAssetQuery`. */
   const signQuery = (query: SignSharedAssetQuery) => query as CreateSpaceSharedAssetData["query"];
+  type KyOpts = ReturnType<typeof kyOpts>;
+  const sign = async (
+    query: SignSharedAssetQuery,
+    space_id: number,
+    signal: AbortSignal | undefined,
+    opts: KyOpts,
+  ) =>
+    (
+      await wrapRequest<CreateSpaceSharedAssetResponses[200], true>(
+        () =>
+          mapi.createSpaceSharedAsset({
+            client,
+            path: { space_id },
+            query: signQuery(query),
+            signal,
+            throwOnError: true,
+            ...opts,
+          }),
+        true,
+      )
+    ).data;
+  const finish = (id: number, space_id: number, signal: AbortSignal | undefined, opts: KyOpts) =>
+    wrapRequest<unknown, true>(
+      () =>
+        mapi.finishSpaceSharedAssetUpload({
+          client,
+          path: { space_id, id },
+          signal,
+          throwOnError: true,
+          ...opts,
+        }),
+      true,
+    );
 
   return {
     list<ThrowOnError extends boolean = false>(
@@ -125,36 +158,12 @@ export function createSharedAssetsResource<DefaultThrowOnError extends boolean =
       const resolvedSpaceId = getSpaceId(path);
       const opts = kyOpts(fetchOptions);
 
-      const signResult = await wrapRequest<CreateSpaceSharedAssetResponses[200], true>(
-        () =>
-          mapi.createSpaceSharedAsset({
-            client,
-            path: { space_id: resolvedSpaceId },
-            query: signQuery({ filename: short_filename, ...rest }),
-            signal,
-            throwOnError: true,
-            ...opts,
-          }),
-        true,
-      );
-      if (!signResult.data.id) {
-        throw new Error("Invalid signed response: missing id");
-      }
-      const assetId = signResult.data.id;
-
-      await uploadToS3(signResult.data, file, short_filename);
-
-      await wrapRequest<unknown, true>(
-        () =>
-          mapi.finishSpaceSharedAssetUpload({
-            client,
-            path: { space_id: resolvedSpaceId, id: assetId },
-            signal,
-            throwOnError: true,
-            ...opts,
-          }),
-        true,
-      );
+      const assetId = await runSignedUpload({
+        sign: () => sign({ filename: short_filename, ...rest }, resolvedSpaceId, signal, opts),
+        finish: (id) => finish(id, resolvedSpaceId, signal, opts),
+        file,
+        filename: short_filename,
+      });
 
       const getResult = await wrapRequest<Asset, true>(
         () =>
@@ -225,7 +234,11 @@ export function createSharedAssetsResource<DefaultThrowOnError extends boolean =
       }
       return asset;
     },
-    /** Updates a shared asset's metadata, optionally replacing the file. */
+    /**
+     * Updates a shared asset's metadata and, when `file` is given, replaces its file in
+     * place, keeping its id and URL. Metadata is updated first, so a rejected update leaves
+     * the file untouched.
+     */
     async update(
       assetId: number,
       options: (
@@ -236,67 +249,61 @@ export function createSharedAssetsResource<DefaultThrowOnError extends boolean =
       const { body, file, signal, path, fetchOptions } = options;
       const resolvedSpaceId = getSpaceId(path);
       const opts = kyOpts(fetchOptions);
+      const updateMetadata = (metadata: { asset: AssetUpdate }) =>
+        wrapRequest<void, true>(
+          () =>
+            mapi.updateSpaceSharedAsset({
+              client,
+              path: { space_id: resolvedSpaceId, id: assetId },
+              body: metadata,
+              signal,
+              throwOnError: true,
+              ...opts,
+            }),
+          true,
+        );
 
-      if (file !== undefined) {
-        const { short_filename, ...assetBody } = body as {
-          short_filename: string;
-          asset: AssetUpdate;
-        };
-        const signResult = await wrapRequest<CreateSpaceSharedAssetResponses[200], true>(
-          () =>
-            mapi.createSpaceSharedAsset({
-              client,
-              path: { space_id: resolvedSpaceId },
-              query: signQuery({ filename: short_filename, id: assetId }),
-              signal,
-              throwOnError: true,
-              ...opts,
-            }),
-          true,
-        );
-        if (!signResult.data.id) {
-          throw new Error("Invalid signed response: missing id");
-        }
-        await uploadToS3(signResult.data, file, short_filename);
-        await wrapRequest<unknown, true>(
-          () =>
-            mapi.finishSpaceSharedAssetUpload({
-              client,
-              path: { space_id: resolvedSpaceId, id: signResult.data.id },
-              signal,
-              throwOnError: true,
-              ...opts,
-            }),
-          true,
-        );
-        if (assetBody.asset && Object.keys(assetBody.asset).length > 0) {
-          await wrapRequest<void, true>(
+      if (file === undefined) {
+        await updateMetadata(body);
+        return;
+      }
+
+      const { short_filename, ...assetBody } = body as {
+        short_filename: string;
+        asset: AssetUpdate;
+      };
+      if (assetBody.asset && Object.keys(assetBody.asset).length > 0) {
+        await updateMetadata(assetBody);
+      }
+      // A replacement is uploaded publicly readable unless the sign call says otherwise.
+      const isPrivate =
+        assetBody.asset?.is_private ??
+        (
+          await wrapRequest<Asset, true>(
             () =>
-              mapi.updateSpaceSharedAsset({
+              mapi.getSpaceSharedAsset({
                 client,
                 path: { space_id: resolvedSpaceId, id: assetId },
-                body: assetBody,
                 signal,
                 throwOnError: true,
                 ...opts,
               }),
             true,
-          );
-        }
-      } else {
-        await wrapRequest<void, true>(
-          () =>
-            mapi.updateSpaceSharedAsset({
-              client,
-              path: { space_id: resolvedSpaceId, id: assetId },
-              body,
-              signal,
-              throwOnError: true,
-              ...opts,
-            }),
-          true,
-        );
-      }
+          )
+        ).data.is_private;
+      await runSignedUpload({
+        sign: () =>
+          sign(
+            { filename: short_filename, id: assetId, is_private: isPrivate ?? undefined },
+            resolvedSpaceId,
+            signal,
+            opts,
+          ),
+        finish: (id) => finish(id, resolvedSpaceId, signal, opts),
+        file,
+        filename: short_filename,
+        replacingAssetId: assetId,
+      });
     },
     delete<ThrowOnError extends boolean = false>(
       assetId: number,

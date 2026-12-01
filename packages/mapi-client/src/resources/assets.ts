@@ -51,10 +51,11 @@ export type AssetUploadRequest = {
 export type AssetCreate = AssetUploadRequest & NonNullable<UpdateAssetData["body"]["asset"]>;
 
 /**
- * Query params accepted by `POST /v1/spaces/{space_id}/assets` (the sign call
- * that starts an upload). The OpenAPI spec omits `id`: passing it re-signs an
- * upload for an *existing* asset, which is how `update()` replaces a file in
- * place instead of creating a new asset.
+ * `id` is missing from the OpenAPI spec: passing it re-signs an upload for an
+ * existing asset, so `update()` replaces the file in place.
+ *
+ * @todo(openapi-spec) Once the spec declares `id`, omit it from `AssetUploadRequest`, or
+ * `create({ id })` would replace an existing asset instead of creating one.
  */
 type SignAssetQuery = CreateAssetData["query"] & { id?: number };
 
@@ -89,6 +90,37 @@ export async function uploadToS3(
   }
 }
 
+type SignedUpload = { id?: number | string; post_url?: string; fields?: Record<string, unknown> };
+
+/**
+ * Runs an upload from signing to finishing and returns the uploaded asset's id. When
+ * `replacingAssetId` is set, the API must sign that same asset: any other id means it
+ * started a new one, which would leave a duplicate behind.
+ */
+export async function runSignedUpload(options: {
+  sign: () => Promise<SignedUpload>;
+  finish: (assetId: number) => Promise<unknown>;
+  file: Blob | ArrayBuffer;
+  filename: string;
+  replacingAssetId?: number;
+}): Promise<number> {
+  const { sign, finish, file, filename, replacingAssetId } = options;
+  const signed = await sign();
+  if (!signed.id) {
+    throw new Error("Invalid signed response: missing id");
+  }
+  const assetId = Number(signed.id);
+  if (replacingAssetId !== undefined && assetId !== replacingAssetId) {
+    throw new ClientError(
+      `Replacing the file of asset ${replacingAssetId} failed: the API signed asset ${assetId} instead.`,
+      { status: 0, statusText: "Unexpected signed asset", data: signed },
+    );
+  }
+  await uploadToS3(signed, file, filename);
+  await finish(assetId);
+  return assetId;
+}
+
 const hasDefinedFields = (value: Record<string, unknown> | undefined): boolean =>
   Object.values(value ?? {}).some((v) => v !== undefined && v !== null);
 
@@ -97,6 +129,39 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
 ) {
   const { client, spaceId, wrapRequest } = deps;
   const getSpaceId = (path?: SpaceIdPathOverride["path"]) => resolveSpaceId(spaceId, path);
+  type KyOpts = { kyOptions?: FetchOptions };
+  const sign = async (
+    query: SignAssetQuery,
+    space_id: number,
+    signal: AbortSignal | undefined,
+    kyOpts: KyOpts,
+  ) =>
+    (
+      await wrapRequest<CreateAssetResponses[200], true>(
+        () =>
+          mapi.createAsset({
+            client,
+            path: { space_id },
+            query,
+            signal,
+            throwOnError: true,
+            ...kyOpts,
+          }),
+        true,
+      )
+    ).data;
+  const finish = (id: number, space_id: number, signal: AbortSignal | undefined, kyOpts: KyOpts) =>
+    wrapRequest<FinishAssetUploadResponses[200], true>(
+      () =>
+        mapi.finishAssetUpload({
+          client,
+          path: { space_id, id },
+          signal,
+          throwOnError: true,
+          ...kyOpts,
+        }),
+      true,
+    );
 
   return {
     list<ThrowOnError extends boolean = DefaultThrowOnError>(
@@ -176,42 +241,18 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
         ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
         : {};
 
-      const signResult = await wrapRequest<CreateAssetResponses[200], true>(
-        () =>
-          mapi.createAsset({
-            client,
-            path: { space_id: resolvedSpaceId },
-            query: { filename: short_filename, ...rest },
-            signal,
-            throwOnError: true,
-            ...kyOpts,
-          }),
-        true,
-      );
-
-      if (!signResult.data.id) {
-        throw new Error("Invalid signed response: missing id");
-      }
-
-      await uploadToS3(signResult.data, file, short_filename);
-
-      await wrapRequest<FinishAssetUploadResponses[200], true>(
-        () =>
-          mapi.finishAssetUpload({
-            client,
-            path: { space_id: resolvedSpaceId, id: Number(signResult.data.id) },
-            signal,
-            throwOnError: true,
-            ...kyOpts,
-          }),
-        true,
-      );
+      const assetId = await runSignedUpload({
+        sign: () => sign({ filename: short_filename, ...rest }, resolvedSpaceId, signal, kyOpts),
+        finish: (id) => finish(id, resolvedSpaceId, signal, kyOpts),
+        file,
+        filename: short_filename,
+      });
 
       const getResult = await wrapRequest<GetAssetResponses[200], true>(
         () =>
           mapi.getAsset({
             client,
-            path: { space_id: resolvedSpaceId, id: Number(signResult.data.id) },
+            path: { space_id: resolvedSpaceId, id: assetId },
             signal,
             throwOnError: true,
             ...kyOpts,
@@ -311,9 +352,10 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
       );
     },
     /**
-     * Updates an asset's metadata. When `file` and `body.short_filename` are
-     * provided, the file is replaced first (sign → S3 → finish), then metadata
-     * is updated.
+     * Updates an asset's metadata and, when `file` and `body.short_filename` are given,
+     * replaces its file in place: the asset keeps its id and URL, `short_filename` does not
+     * rename it, and its content type follows the new file. Metadata is updated first, so
+     * a rejected update leaves the file untouched.
      */
     async update(
       assetId: number,
@@ -327,16 +369,13 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
       const kyOpts = fetchOptions
         ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
         : {};
-
-      if (file !== undefined) {
-        const { short_filename, ...assetBody } = body;
-        const signQuery: SignAssetQuery = { filename: short_filename, id: assetId };
-        const signResult = await wrapRequest<CreateAssetResponses[200], true>(
+      const updateMetadata = (metadata: UpdateAssetData["body"]) =>
+        wrapRequest<UpdateAssetResponses[204], true>(
           () =>
-            mapi.createAsset({
+            mapi.updateAsset({
               client,
-              path: { space_id: resolvedSpaceId },
-              query: signQuery,
+              path: { space_id: resolvedSpaceId, id: assetId },
+              body: metadata,
               signal,
               throwOnError: true,
               ...kyOpts,
@@ -344,52 +383,44 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
           true,
         );
 
-        if (!signResult.data.id) {
-          throw new Error("Invalid signed response: missing id");
-        }
+      if (file === undefined) {
+        await updateMetadata(body);
+        return;
+      }
 
-        await uploadToS3(signResult.data, file, short_filename);
-
-        await wrapRequest<FinishAssetUploadResponses[200], true>(
-          () =>
-            mapi.finishAssetUpload({
-              client,
-              path: { space_id: resolvedSpaceId, id: Number(signResult.data.id) },
-              signal,
-              throwOnError: true,
-              ...kyOpts,
-            }),
-          true,
-        );
-
-        if (hasDefinedFields(assetBody.asset)) {
-          await wrapRequest<UpdateAssetResponses[204], true>(
+      const { short_filename, ...assetBody } = body;
+      if (hasDefinedFields(assetBody.asset)) {
+        await updateMetadata(assetBody);
+      }
+      // A replacement is uploaded publicly readable unless the sign call says otherwise.
+      const isPrivate =
+        assetBody.asset?.is_private ??
+        (
+          await wrapRequest<GetAssetResponses[200], true>(
             () =>
-              mapi.updateAsset({
+              mapi.getAsset({
                 client,
                 path: { space_id: resolvedSpaceId, id: assetId },
-                body: assetBody,
                 signal,
                 throwOnError: true,
                 ...kyOpts,
               }),
             true,
-          );
-        }
-      } else {
-        await wrapRequest<UpdateAssetResponses[204], true>(
-          () =>
-            mapi.updateAsset({
-              client,
-              path: { space_id: resolvedSpaceId, id: assetId },
-              body,
-              signal,
-              throwOnError: true,
-              ...kyOpts,
-            }),
-          true,
-        );
-      }
+          )
+        ).data.is_private;
+      await runSignedUpload({
+        sign: () =>
+          sign(
+            { filename: short_filename, id: assetId, is_private: isPrivate ?? undefined },
+            resolvedSpaceId,
+            signal,
+            kyOpts,
+          ),
+        finish: (id) => finish(id, resolvedSpaceId, signal, kyOpts),
+        file,
+        filename: short_filename,
+        replacingAssetId: assetId,
+      });
     },
     delete<ThrowOnError extends boolean = DefaultThrowOnError>(
       assetId: number,

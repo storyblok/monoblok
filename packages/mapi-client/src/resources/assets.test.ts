@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
 import { createManagementApiClient } from "../index";
@@ -589,6 +589,20 @@ describe("assets.create()", () => {
 });
 
 describe("assets.update() with file replacement", () => {
+  const assetGetRequests: string[] = [];
+  const servesCurrentAsset = ({ isPrivate = false }: { isPrivate?: boolean } = {}) => {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id", ({ params }) => {
+        assetGetRequests.push(String(params.asset_id));
+        return HttpResponse.json({ ...mockAsset, is_private: isPrivate });
+      }),
+    );
+  };
+  beforeEach(() => {
+    assetGetRequests.length = 0;
+    servesCurrentAsset();
+  });
+
   it("should perform sign -> S3 upload -> finalize for file replacement", async () => {
     const requestLog: string[] = [];
     let capturedSignQuery: Record<string, string> | undefined;
@@ -626,7 +640,7 @@ describe("assets.update() with file replacement", () => {
     });
 
     expect(requestLog).toEqual(["sign", "s3-upload", "finalize"]);
-    expect(capturedSignQuery).toEqual({ filename: "hero-v2.png", id: "789" });
+    expect(capturedSignQuery).toEqual({ filename: "hero-v2.png", id: "789", is_private: "false" });
   });
 
   it("should replace the file of the existing asset instead of creating a new asset", async () => {
@@ -725,7 +739,8 @@ describe("assets.update() with file replacement", () => {
       file,
     });
 
-    expect(requestLog).toEqual(["sign", "s3-upload", "finalize", "update"]);
+    // Metadata goes first: the API validates it, so a rejection leaves the live file untouched.
+    expect(requestLog).toEqual(["update", "sign", "s3-upload", "finalize"]);
     expect(capturedUpdateBody).toEqual({
       asset: { alt: "Updated hero", title: "Hero V2" },
     });
@@ -771,6 +786,122 @@ describe("assets.update() with file replacement", () => {
 
     expect(requestLog).toEqual(["sign", "s3-upload", "finalize"]);
     expect(requestLog).not.toContain("update");
+  });
+
+  it("should keep the file of a private asset private when replacing it", async () => {
+    servesCurrentAsset({ isPrivate: true });
+    let capturedSignQuery: Record<string, string> | undefined;
+    server.use(
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", ({ request }) => {
+        capturedSignQuery = Object.fromEntries(new URL(request.url).searchParams);
+        return HttpResponse.json(mockSignedResponse);
+      }),
+      http.post("https://s3.example.com/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id/finish_upload",
+        () => HttpResponse.json({ message: "OK" }),
+      ),
+    );
+    const client = createManagementApiClient({
+      personalAccessToken: "test-token",
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+    });
+
+    await client.assets.update(789, {
+      body: { short_filename: "hero.png", asset: {} },
+      file: new Blob(["new-png-data"], { type: "image/png" }),
+    });
+
+    expect(capturedSignQuery?.is_private).toBe("true");
+  });
+
+  it("should sign with the privacy from the update body instead of looking it up", async () => {
+    let capturedSignQuery: Record<string, string> | undefined;
+    server.use(
+      http.patch(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id",
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", ({ request }) => {
+        capturedSignQuery = Object.fromEntries(new URL(request.url).searchParams);
+        return HttpResponse.json(mockSignedResponse);
+      }),
+      http.post("https://s3.example.com/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id/finish_upload",
+        () => HttpResponse.json({ message: "OK" }),
+      ),
+    );
+    const client = createManagementApiClient({
+      personalAccessToken: "test-token",
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+    });
+
+    await client.assets.update(789, {
+      body: { short_filename: "hero.png", asset: { is_private: true } },
+      file: new Blob(["new-png-data"], { type: "image/png" }),
+    });
+
+    expect(capturedSignQuery?.is_private).toBe("true");
+    expect(assetGetRequests).toEqual([]);
+  });
+
+  it("should leave the file untouched when the metadata update is rejected", async () => {
+    let signed = false;
+    server.use(
+      http.patch("https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id", () =>
+        HttpResponse.json({ asset_folder_id: ["is invalid"] }, { status: 422 }),
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () => {
+        signed = true;
+        return HttpResponse.json(mockSignedResponse);
+      }),
+    );
+    const client = createManagementApiClient({
+      personalAccessToken: "test-token",
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+    });
+
+    await expect(
+      client.assets.update(789, {
+        body: { short_filename: "hero.png", asset: { asset_folder_id: 999 } },
+        file: new Blob(["new-png-data"], { type: "image/png" }),
+      }),
+    ).rejects.toThrow();
+    expect(signed).toBe(false);
+  });
+
+  it("should fail without uploading when the API signs a different asset than the one being replaced", async () => {
+    let uploaded = false;
+    server.use(
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () =>
+        HttpResponse.json({ ...mockSignedResponse, id: "1001" }),
+      ),
+      http.post("https://s3.example.com/upload", () => {
+        uploaded = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const client = createManagementApiClient({
+      personalAccessToken: "test-token",
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+    });
+
+    await expect(
+      client.assets.update(789, {
+        body: { short_filename: "hero.png", asset: {} },
+        file: new Blob(["new-png-data"], { type: "image/png" }),
+      }),
+    ).rejects.toThrow("signed asset 1001");
+    expect(uploaded).toBe(false);
   });
 
   it("should throw when S3 upload fails during file replacement", async () => {

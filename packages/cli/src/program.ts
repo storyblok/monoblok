@@ -52,8 +52,8 @@ async function initializeRun(targetCommand: Command): Promise<void> {
   // Guard OAuth sessions against operating on spaces outside their consent grant.
   // A thrown CommandError here propagates out of the preAction hook, rejecting
   // `program.parseAsync()` in index.ts, which handles it once at the top level.
-  if (state.authType === "oauth") {
-    assertSpaceAllowed(targetCommand.optsWithGlobals().space, state.oauthSpaces);
+  if (state.authType === "oauth" && state.region) {
+    assertSpaceAllowed(targetCommand.optsWithGlobals().space, state.oauthSpaces, state.region);
   }
 
   // Step 2: Setup logging, UI, and reporting with resolved config

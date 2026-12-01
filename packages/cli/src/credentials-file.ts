@@ -130,7 +130,7 @@ export type CredentialsFile = Record<string, unknown>;
  * cannot be parsed, so a corrupt file never crashes an unrelated command.
  */
 export const readCredentialsFile = async <T extends CredentialsFile = CredentialsFile>(
-  filePath: string = credentialsPath(),
+  filePath: string,
 ): Promise<T> => {
   try {
     return JSON.parse(await readFile(filePath));
@@ -146,7 +146,7 @@ export const readCredentialsFile = async <T extends CredentialsFile = Credential
  */
 export const withCredentialsLock = async <T>(
   mutate: () => Promise<T>,
-  filePath: string = credentialsPath(),
+  filePath: string,
 ): Promise<T> => {
   const release = await acquireLock(filePath);
   try {
@@ -161,7 +161,7 @@ export const withCredentialsLock = async <T>(
  */
 export const updateCredentialsFile = async (
   mutate: (credentials: CredentialsFile) => CredentialsFile,
-  filePath: string = credentialsPath(),
+  filePath: string,
 ): Promise<void> =>
   withCredentialsLock(async () => {
     await writeCredentialsFile(mutate(await readCredentialsFile(filePath)), filePath);
@@ -171,7 +171,7 @@ export const updateCredentialsFile = async (
 // `updateCredentialsFile`.
 export const writeCredentialsFile = async (
   credentials: CredentialsFile,
-  filePath: string = credentialsPath(),
+  filePath: string,
 ): Promise<void> => {
   await writeFileAtomic(filePath, JSON.stringify(credentials, null, 2), { mode: 0o600 });
 };

@@ -1,6 +1,6 @@
 import { join } from "pathe";
 import { FileSystemError } from "./utils";
-import { readCredentialsFile, updateCredentialsFile } from "./credentials-file";
+import { credentialsPath, readCredentialsFile, updateCredentialsFile } from "./credentials-file";
 import { getStoryblokGlobalPath } from "./utils/filesystem";
 import type { StoryblokCredentials } from "./types";
 
@@ -9,14 +9,14 @@ import type { StoryblokCredentials } from "./types";
  * file (see `oauthPath`). Returns null when nothing is stored yet.
  */
 export const getCredentials = async (
-  filePath = join(getStoryblokGlobalPath(), "credentials.json"),
+  filePath = credentialsPath(),
 ): Promise<Record<string, StoryblokCredentials> | null> => {
   const credentials = await readCredentialsFile<Record<string, StoryblokCredentials>>(filePath);
   return Object.keys(credentials).length === 0 ? null : credentials;
 };
 
 export const addCredentials = async ({
-  filePath = join(getStoryblokGlobalPath(), "credentials.json"),
+  filePath = credentialsPath(),
   machineName,
   login,
   password,

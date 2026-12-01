@@ -43,8 +43,8 @@ function createSession() {
       state.envLogin = true;
       state.authType = "pat";
       await warnIfOAuthSessionShadowed(
-        "the STORYBLOK_LOGIN/STORYBLOK_TOKEN environment variables",
-        "Unset them",
+        "the personal access token from the `STORYBLOK_LOGIN`/`STORYBLOK_TOKEN` environment variables",
+        "Unset those variables",
       );
       return;
     }
@@ -64,7 +64,10 @@ function createSession() {
       state.password = patEntry.password;
       state.region = patEntry.region as RegionCode;
       state.authType = "pat";
-      await warnIfOAuthSessionShadowed("a stored personal access token", "Run `storyblok logout`");
+      await warnIfOAuthSessionShadowed(
+        "the stored personal access token",
+        "Run `storyblok logout`",
+      );
     } else {
       // No PAT credentials; try an OAuth session.
       const oauthLoaded = await loadOAuthSession();
@@ -87,7 +90,7 @@ function createSession() {
     }
     warnedOAuthShadowed = true;
     getUI().warn(
-      `You have an OAuth session, but the CLI is authenticating with ${patSource}, which takes precedence. ${remedy} to use the OAuth session.`,
+      `You have an OAuth login, but the CLI uses ${patSource}, which takes precedence. ${remedy} to use the OAuth login.`,
     );
   }
 

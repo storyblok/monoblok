@@ -87,7 +87,7 @@ describe("session OAuth support", () => {
     await s.initializeSession();
     await s.initializeSession();
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain("OAuth session");
+    expect(warn.mock.calls[0][0]).toContain("OAuth login");
     warn.mockRestore();
   });
 
@@ -110,7 +110,7 @@ describe("session OAuth support", () => {
     await session().initializeSession();
 
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Unset them to use the OAuth session"),
+      expect.stringContaining("Unset those variables to use the OAuth login"),
     );
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("storyblok logout"));
     warn.mockRestore();

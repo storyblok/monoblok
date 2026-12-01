@@ -138,7 +138,7 @@ describe("logout with an oauth session", () => {
 
       expect(output.ok).not.toHaveBeenCalled();
       expect(output.warn).toHaveBeenLastCalledWith(
-        expect.stringMatching(/still logged in with an OAuth session \(eu\).*storyblok logout/),
+        expect.stringMatching(/still logged in with an OAuth login \(eu\).*storyblok logout/),
       );
     });
 
@@ -151,7 +151,7 @@ describe("logout with an oauth session", () => {
       expect(await getOAuthEntry("eu")).toEqual({});
       expect(output.ok).not.toHaveBeenCalled();
       expect(output.warn).toHaveBeenLastCalledWith(
-        expect.stringMatching(/still logged in with an OAuth session \(us\)/),
+        expect.stringMatching(/still logged in with an OAuth login \(us\)/),
       );
     });
 
@@ -165,7 +165,7 @@ describe("logout with an oauth session", () => {
 
       expect(output.ok).not.toHaveBeenCalled();
       expect(output.warn).toHaveBeenLastCalledWith(
-        expect.stringMatching(/STORYBLOK_TOKEN environment variables.*Unset/),
+        expect.stringMatching(/`STORYBLOK_TOKEN` environment variables.*Unset/),
       );
     });
   });

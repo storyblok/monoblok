@@ -29,7 +29,7 @@ export const exchangeToken = async (
   params: Record<string, string>,
 ): Promise<TokenResponse> => {
   const action =
-    params.grant_type === "refresh_token" ? "renew the OAuth session" : "complete the login";
+    params.grant_type === "refresh_token" ? "renew the OAuth login" : "complete the login";
   // The token endpoint lives at the API root, not under `/v1`, so build the URL
   // from the region host directly rather than via `getStoryblokUrl`.
   let raw: Record<string, unknown>;
@@ -84,7 +84,7 @@ export const revokeToken = async (
   token: string,
   client: { client_id: string; client_secret: string },
 ): Promise<void> => {
-  const action = "revoke the OAuth session";
+  const action = "revoke the OAuth login";
   let response: Response;
   try {
     response = await fetch(`https://${managementApiRegions[region]}/oauth/revoke`, {

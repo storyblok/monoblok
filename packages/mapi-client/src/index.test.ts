@@ -574,6 +574,34 @@ describe("createManagementApiClient - HTTP requests", () => {
       expect(released).toBe(acquired);
     });
 
+    it.each([
+      "Unauthorized. Your user must have 2FA activated for the current space.",
+      "Password reset required. Please check your email for instructions to reset your password.",
+    ])("should not renew the token when the 401 names another cause: %s", async (message) => {
+      server.use(
+        http.get("https://mapi.storyblok.com/v1/spaces", () =>
+          HttpResponse.json({ error: message }, { status: 401 }),
+        ),
+      );
+      const rejectedTokens: string[] = [];
+      const client = createManagementApiClient({
+        oauthToken: ({ rejectedToken } = {}) => {
+          if (rejectedToken) {
+            rejectedTokens.push(rejectedToken);
+          }
+          return "valid-token";
+        },
+        spaceId: 123,
+        rateLimit: false,
+      });
+
+      const result = await client.spaces.list();
+
+      expect(rejectedTokens).toEqual([]);
+      expect(result.error?.response.status).toBe(401);
+      expect(result.error?.response.data).toEqual({ error: message });
+    });
+
     it("should keep the configured retry limit for a request with a token provider", async () => {
       let attempts = 0;
       server.use(

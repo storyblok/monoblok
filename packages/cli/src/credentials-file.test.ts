@@ -122,6 +122,15 @@ describe("credentials file", () => {
     expect(Object.keys(vol.toJSON()).filter((path) => path.endsWith(".tmp"))).toEqual([]);
   });
 
+  it.each(["null", "[]", '"text"', "42"])(
+    "should read a file holding %s as empty rather than as its value",
+    async (content) => {
+      vol.fromJSON({ [credentialsPath]: content });
+
+      expect(await readCredentialsFile(credentialsPath)).toEqual({});
+    },
+  );
+
   it("should read a corrupt file as empty rather than throwing", async () => {
     vol.fromJSON({ [credentialsPath]: "{ truncated" });
 

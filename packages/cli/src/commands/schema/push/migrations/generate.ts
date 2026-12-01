@@ -138,6 +138,21 @@ export function renderMigrationCode(changes: BreakingChange[]): string {
         break;
       }
 
+      case "split": {
+        const into = change.into.map((field) => `'${field}'`).join(" and ");
+        comment(`TODO: '${change.field}' was likely split into ${into}; fill them from it.`);
+        for (const field of change.into) {
+          comment(`${accessor(field)} = <part of ${accessor(change.field)}>;`);
+        }
+        comment(`delete ${accessor(change.field)};`);
+        // Throws until the author writes the split, so an unedited migration
+        // can't delete the field's content.
+        code(
+          `throw new Error(${quoteString(`Write the split of ${change.field} into ${change.into.join(" and ")}, then remove this line.`)});`,
+        );
+        break;
+      }
+
       case "options_removed": {
         const target = accessor(change.field);
         const values = change.values.map(quoteString);
@@ -176,33 +191,9 @@ function defaultTodo(field: string, fieldType: string, value: unknown): string {
     : `TODO: replace the placeholder default for the required field '${field}'.`;
 }
 
-/**
- * A new field that isn't required has no op, so a rename onto it replaces only
- * the removeField; a new required field has an addField to replace as well.
- */
-function renameHintTodo(field: string, newFields: string[], changes: BreakingChange[]): string {
-  const withAddField = new Set(
-    changes.flatMap((change) => (change.kind === "required_added" ? [change.field] : [])),
-  );
-  const withoutOp = newFields.filter((newField) => !withAddField.has(newField));
-  const clauses = [
-    ...(withoutOp.length > 0
-      ? [
-          `renamed to ${withoutOp.map((newField) => `'${newField}'`).join(" or ")}, replace this removeField with renameField`,
-        ]
-      : []),
-    ...newFields
-      .filter((newField) => withAddField.has(newField))
-      .map(
-        (newField) =>
-          `renamed to '${newField}', replace this removeField and the addField of '${newField}' with renameField`,
-      ),
-  ];
-  const [first, ...rest] = clauses;
-  const conditions = [`if '${field}' was ${first}`, ...rest.map((clause) => `if it was ${clause}`)];
-  return rest.length === 0
-    ? `TODO: ${conditions[0]}, or the content of '${field}' is lost.`
-    : `TODO: ${conditions.join("; ")}. Otherwise, the content of '${field}' is lost.`;
+function renameHintTodo(field: string, newFields: string[]): string {
+  const targets = newFields.map((newField) => `'${newField}'`).join(" or ");
+  return `TODO: if '${field}' was renamed to ${targets}, replace this removeField with renameField, or the content of '${field}' is lost.`;
 }
 
 export function toMigrationOps(block: string, changes: BreakingChange[]): MigrationOpSource[] {
@@ -217,7 +208,7 @@ export function toMigrationOps(block: string, changes: BreakingChange[]): Migrat
             block,
             field: change.field,
             todo: change.renameHint
-              ? [renameHintTodo(change.field, change.renameHint.newFields, changes)]
+              ? [renameHintTodo(change.field, change.renameHint.newFields)]
               : undefined,
           },
         ];
@@ -237,6 +228,18 @@ export function toMigrationOps(block: string, changes: BreakingChange[]): Migrat
           },
         ];
       }
+      case "split":
+        return [
+          {
+            kind: "splitField",
+            block,
+            field: change.field,
+            into: change.into,
+            todo: [
+              `TODO: '${change.field}' was likely split into ${change.into.map((f) => `'${f}'`).join(" and ")}. Write the split, or replace it with renameField or removeField. Every run reruns this op, so the callback also receives values it already split.`,
+            ],
+          },
+        ];
       case "options_removed":
         return [
           {
@@ -285,6 +288,8 @@ function describeChange(change: BreakingChange): string {
       return `rename ${change.oldField} to ${change.field}`;
     case "removed":
       return `remove ${change.field}`;
+    case "split":
+      return `split ${change.field} into ${listFormat.format(change.into)}`;
     case "type_changed":
       return `convert ${change.field} to ${change.newType}`;
     case "required_added":

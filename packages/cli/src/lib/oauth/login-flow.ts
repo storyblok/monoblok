@@ -6,6 +6,7 @@ import { resolveOAuthClient } from "./client";
 import {
   OAUTH_CALLBACK_PATH,
   OAUTH_CALLBACK_PORT,
+  OAUTH_CALLBACK_TIMEOUT_MS,
   OAUTH_LOGIN_SCOPES,
   OAUTH_REDIRECT_URI,
 } from "./constants";
@@ -66,7 +67,8 @@ export const performOAuthLogin = async (options: {
     challenge,
   });
   ui.info(
-    `Opening your browser to authorize the Storyblok CLI.\nIf it does not open, visit:\n${authorizeUrl}`,
+    `Opening your browser to authorize the Storyblok CLI.\nIf it does not open, visit:\n${authorizeUrl}\n` +
+      `Waiting up to ${OAUTH_CALLBACK_TIMEOUT_MS / 60_000} minutes for the authorization. Press Ctrl+C to cancel.`,
   );
   // The URL is already printed, so a browser that fails to open is not the end of the login.
   await openBrowser(authorizeUrl).catch(() => {

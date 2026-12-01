@@ -116,6 +116,21 @@ describe("login --oauth", () => {
     warn.mockRestore();
   });
 
+  it("should say how long it waits for the browser and how to cancel", async () => {
+    server.use(
+      http.post("https://mapi.storyblok.com/oauth/token", () =>
+        HttpResponse.json({ error: "invalid_grant" }, { status: 400 }),
+      ),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const info = vi.spyOn(getUI(), "info");
+
+    await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
+
+    expect(info.mock.calls.flat().join("\n")).toMatch(/waiting .*5 minutes.*Ctrl\+C/is);
+    vi.restoreAllMocks();
+  });
+
   it("should reject --oauth combined with --token instead of silently ignoring one", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 

@@ -1,6 +1,7 @@
 import { ClientError, createApiClient } from "@storyblok/api-client";
 import type { CacheProvider } from "@storyblok/api-client";
 import type { RegionCode } from "../../../constants";
+import { regionOfSpace } from "../../../lib/oauth/space-region";
 import { CommandError } from "../../../utils/error/command-error";
 import { redactClientError } from "../../../utils/error/redact";
 import { isRecord } from "../../../utils/object";
@@ -193,7 +194,8 @@ export async function createCapiContentFetcher({
 
   const client = createApiClient({
     accessToken: token,
-    region: region ?? "eu",
+    // The preview token belongs to the space, which an OAuth login's region does not have to match.
+    region: regionOfSpace(spaceId, region),
     // Nothing is read twice, so a response cache would only grow. Draft requests
     // bypass it anyway; `published` ones are what a cache would serve, which
     // makes this explicit rather than incidental.

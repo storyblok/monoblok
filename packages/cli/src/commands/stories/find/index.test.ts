@@ -145,10 +145,14 @@ const preconditions = {
     servedByCdn,
     missingFromCdn,
     folders = 0,
+    spaceId = "12345",
+    cdnHost = "api.storyblok.com",
   }: {
     servedByCdn: number;
     missingFromCdn: number;
     folders?: number;
+    spaceId?: string;
+    cdnHost?: string;
   }) {
     const hero = (): MockStory => makeMockStory({ content: { _uid: "a", component: "hero" } });
     const served = Array.from({ length: servedByCdn }, hero);
@@ -157,16 +161,18 @@ const preconditions = {
     const stories = [...served, ...missing, ...folderStories];
 
     server.use(
-      http.get("https://mapi.storyblok.com/v1/spaces/12345", () =>
-        HttpResponse.json({ space: { id: 12345, name: "Test", first_token: "preview-token" } }),
+      http.get(`https://mapi.storyblok.com/v1/spaces/${spaceId}`, () =>
+        HttpResponse.json({
+          space: { id: Number(spaceId), name: "Test", first_token: "preview-token" },
+        }),
       ),
-      http.get("https://mapi.storyblok.com/v1/spaces/12345/stories", () =>
+      http.get(`https://mapi.storyblok.com/v1/spaces/${spaceId}/stories`, () =>
         HttpResponse.json(
           { stories: stories.map(({ content: _content, ...metadata }) => metadata) },
           { headers: { Total: String(stories.length), "Per-Page": "100" } },
         ),
       ),
-      http.get("https://api.storyblok.com/v2/cdn/stories", ({ request }) => {
+      http.get(`https://${cdnHost}/v2/cdn/stories`, ({ request }) => {
         const uuids = new URL(request.url).searchParams.get("by_uuids")?.split(",") ?? [];
         return HttpResponse.json(
           { stories: served.filter((story) => uuids.includes(story.uuid)) },
@@ -516,6 +522,23 @@ describe("stories find command", () => {
     const warnings = stripVTControlCharacters(warnSpy.mock.calls.flat().join("\n"));
     expect(warnings).toContain("1 story may be missing from the results");
     expect(warnings).toContain("Drop --skip-content");
+  });
+
+  it("should read CDN content from the region of the space", async () => {
+    const usSpaceId = "1500000";
+    preconditions.canFilterOnCdnContent({
+      servedByCdn: 3,
+      missingFromCdn: 0,
+      spaceId: usSpaceId,
+      cdnHost: "api-us.storyblok.com",
+    });
+    const written = preconditions.readerClosesThePipeAfter(Number.POSITIVE_INFINITY);
+
+    await storiesCommand.parseAsync(
+      findCdnHeroes.map((arg) => (arg === "12345" ? usSpaceId : arg)),
+    );
+
+    expect(written).toHaveLength(3);
   });
 
   it("should not warn about missing stories when the CDN serves every story", async () => {

@@ -318,7 +318,8 @@ export function assertRollbackApplicable(ops: RollbackOp[], remote: RemoteSchema
  * @param spaceId - The Storyblok space ID.
  * @param ops - Rollback ops to apply.
  * @param remote - Current live remote state used for entity ID lookups.
- * @returns Counts of created, updated, and deleted entities.
+ * @returns Counts of created, updated, and deleted entities, and the block
+ *   renames the space also undid in every story.
  */
 export async function executeRollback(
   spaceId: string,
@@ -332,12 +333,13 @@ export async function executeRollback(
     /** The content migration that renames a block in stories the space leaves on its old name. */
     renameRepair?: (rename: BlockRename) => RenameRepair;
   } = {},
-): Promise<{ created: number; updated: number; deleted: number }> {
+): Promise<{ created: number; updated: number; deleted: number; renamedBack: BlockRename[] }> {
   const client = getMapiClient();
   const spaceIdNum = Number(spaceId);
   let created = 0;
   let updated = 0;
   let deleted = 0;
+  const renamedBack: BlockRename[] = [];
 
   const componentOps = ops.filter((op) => op.type === "component");
   const datasourceOps = ops.filter((op) => op.type === "datasource");
@@ -574,6 +576,8 @@ export async function executeRollback(
       });
       if (stories > 0) {
         options.onRenameStalled?.(rename, stories);
+      } else {
+        renamedBack.push(rename);
       }
     } catch (error) {
       if (error instanceof CommandError) {
@@ -587,5 +591,5 @@ export async function executeRollback(
     }
   }
 
-  return { created, updated, deleted };
+  return { created, updated, deleted, renamedBack };
 }

@@ -386,6 +386,11 @@ describe("schema rollback command", () => {
     expect(writes).toEqual([{ name: "page", updateContent: true }]);
     expect(usage).toEqual({ landing: 0, page: 138 });
     expect(console.warn).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "Renamed landing back to page in the space, along with the stories and folders that use it.",
+      ),
+    );
   });
 
   it("should warn with a renameBlock migration when the space stops renaming a block back in its stories", async () => {
@@ -424,6 +429,9 @@ describe("schema rollback command", () => {
       expect.stringContaining(
         "3 stories still use landing: the space stopped renaming the block back to page in them. Rename it there with a content migration that holds renameBlock({ block: 'landing', to: 'page' }), written without a .before.ts snapshot (storyblok migrations generate page --format typed --schema <entry-file> --no-snapshot --space 12345), then run it with storyblok migrations run --space 12345. The entry file is a schema that names the block page, as before the push.",
       ),
+    );
+    expect(console.error).not.toHaveBeenCalledWith(
+      expect.stringContaining("along with the stories and folders"),
     );
   });
 
@@ -465,6 +473,9 @@ describe("schema rollback command", () => {
       expect.stringContaining(
         "The space is still renaming landing to page in the stories that use it. The rollback renamed the block back to page and applied every other change, and the space goes on renaming it in the background.",
       ),
+    );
+    expect(console.error).not.toHaveBeenCalledWith(
+      expect.stringContaining("along with the stories and folders"),
     );
   });
 

@@ -181,6 +181,11 @@ schemaCommand
       rollbackSpinner.succeed(
         `Rolled back: ${result.created} created, ${result.updated} updated, ${result.deleted} deleted.`,
       );
+      for (const { from, to } of result.renamedBack) {
+        ui.info(
+          `Renamed ${from} back to ${to} in the space, along with the stories and folders that use it.`,
+        );
+      }
 
       // 9. Save rollback changeset
       const timestamp = new Date().toISOString();

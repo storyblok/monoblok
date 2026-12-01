@@ -304,6 +304,23 @@ describe("createManagementApiClient - HTTP requests", () => {
     await expect(client.spaces.list()).rejects.toThrow("Your OAuth session has expired.");
   });
 
+  it("should not retry a request whose token provider failed", async () => {
+    let providerCalls = 0;
+    const client = createManagementApiClient({
+      oauthToken: () => {
+        providerCalls++;
+        throw new Error("Your OAuth session has expired.");
+      },
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+      throwOnError: true,
+    });
+
+    await expect(client.spaces.list()).rejects.toThrow("Your OAuth session has expired.");
+    expect(providerCalls).toBe(1);
+  });
+
   it("should return a token provider failure as the error cause when throwOnError is false", async () => {
     server.use(
       http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.json({ spaces: [] })),
@@ -779,6 +796,32 @@ describe("createManagementApiClient rate limiting", () => {
     expect(acquired).toHaveLength(1);
     expect(acquired[0]).toMatchObject({ bucket: "management-api", limit: 6 });
     expect(released).toHaveLength(1);
+  });
+
+  it("should resolve a token provider only after the limiter admits the request", async () => {
+    let capturedAuth = "";
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/123/stories", ({ request }) => {
+        capturedAuth = request.headers.get("authorization") ?? "";
+        return HttpResponse.json({ stories: [] });
+      }),
+    );
+    let token = "token-while-queued";
+    const limiter: RateLimiter = {
+      acquire: async () => {
+        // The token is refreshed while the request waits for admission.
+        token = "token-after-admission";
+      },
+    };
+
+    const client = createManagementApiClient({
+      oauthToken: () => token,
+      spaceId: 123,
+      rateLimit: { limiter },
+    });
+    await client.stories.list();
+
+    expect(capturedAuth).toBe("Bearer token-after-admission");
   });
 
   it("should report a throttled response to the limiter even when a retry succeeds", async () => {

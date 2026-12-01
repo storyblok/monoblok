@@ -69,7 +69,10 @@ export const performOAuthLogin = async (options: {
   ui.info(
     `Opening your browser to authorize the Storyblok CLI.\nIf it does not open, visit:\n${authorizeUrl}`,
   );
-  await openBrowser(authorizeUrl);
+  // The URL is already printed, so a browser that fails to open is not the end of the login.
+  await openBrowser(authorizeUrl).catch(() => {
+    ui.warn("Could not open your browser. Visit the URL above to continue.");
+  });
 
   const { code, state: returnedState } = await callbackPromise;
   if (returnedState !== state) {
@@ -86,6 +89,8 @@ export const performOAuthLogin = async (options: {
     client_id: client.client_id,
     client_secret: client.client_secret,
   });
+  // The token's lifetime runs from the exchange, not from when introspection returns.
+  const expiresAt = computeExpiresAt(token.expires_in);
 
   // Introspect the grant before persisting anything: a failed introspection must not leave
   // tokens on disk without a `spaces` list, which the space guard would treat as unrestricted.
@@ -95,7 +100,7 @@ export const performOAuthLogin = async (options: {
     auth_type: "oauth",
     access_token: token.access_token,
     refresh_token: token.refresh_token,
-    expires_at: computeExpiresAt(token.expires_in),
+    expires_at: expiresAt,
   };
   // Mark this region as active in the same write, so the next session resolves here
   // rather than by fixed region order when several regions are authenticated.

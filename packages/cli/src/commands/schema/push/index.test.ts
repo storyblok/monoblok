@@ -1659,8 +1659,9 @@ describe("schema push command", () => {
      * contain, a rename with `update_content` moves the stories using the old
      * name to the new one, after `pollsUntilRenamed` story counts when the
      * space renames them in the background, `renamedPerPoll` at a time until
-     * then. The first `busyUpdates` updates are refused, as a space does while
-     * it renames in the background.
+     * then. The space refuses every update while it renames a block in the
+     * background, and the first `busyUpdates` updates, as it does while it
+     * renames another block.
      */
     const componentWrites = (
       remote: MockComponent[] = [],
@@ -1674,8 +1675,9 @@ describe("schema push command", () => {
       const record =
         (method: string) =>
         async ({ request, params }: { request: Request; params: Record<string, unknown> }) => {
-          if (method === "PUT" && busyLeft > 0) {
-            busyLeft--;
+          const renaming = usage !== undefined && pendingRename !== undefined;
+          if (method === "PUT" && (renaming || busyLeft > 0)) {
+            if (!renaming) busyLeft--;
             return HttpResponse.json(
               {
                 error:
@@ -1865,6 +1867,7 @@ describe("schema push command", () => {
         { method: "PUT", id: String(remoteBanner.id), name: "hero", updateContent: true },
         { method: "PUT", id: String(remoteCard.id), name: "tile", updateContent: true },
       ]);
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Schema pushed to space"));
     });
 
     it("should retry a rename while the space renames another block in the background", async () => {

@@ -229,6 +229,14 @@ export async function performOAuthLoginStrategy(options: {
         `Authorized spaces: ${spaceList}`,
       true,
     );
+    // Without offline access the grant carries no refresh token, so the session dies with
+    // its first access token.
+    if (!result.scopes.includes("offline_access")) {
+      ui.warn(
+        "The authorization did not include “Stay connected”, so this OAuth session ends in about 15 minutes. " +
+          `To stay logged in, run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\` again and keep “Stay connected” selected.`,
+      );
+    }
     return result;
   } catch (error) {
     handleError(error as Error, verbose);

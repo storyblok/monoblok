@@ -289,6 +289,17 @@ export async function rollbackContentMigrationRun({
   } else if (handled.size > 0 || !isDeepStrictEqual(inverse, plan.inverse)) {
     await journal.record({ ...plan.run, partlyUndoneAt: now }, inverse);
   }
+  // A run that changed nothing found the stories already migrated, which no
+  // longer holds once they are restored, so it no longer takes the migration
+  // off the pending list.
+  if (complete || handled.size > 0) {
+    const emptyRuns = (await journal.list(space)).filter(
+      (run) => run.migration === plan.run.migration && run.stories === 0 && !run.undoneAt,
+    );
+    for (const run of emptyRuns) {
+      await journal.record({ ...run, undoneAt: now }, []);
+    }
+  }
   // The space validates content against its current schema, which may no
   // longer accept the content as it was before the run.
   const keptBlocks = kept.reduce((total, story) => total + story.blocks.length, 0);

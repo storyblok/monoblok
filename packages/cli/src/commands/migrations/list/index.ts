@@ -31,7 +31,8 @@ function rollbackState(run: MigrationRun): string | undefined {
   if (run.undoneAt) return `rolled back ${run.undoneAt}`;
   if (run.partlyUndoneAt) return `partly rolled back ${run.partlyUndoneAt}`;
   if (run.interrupted) return "interrupted";
-  // `rollback` without a run passes over such a run, so it never shows as rolled back.
+  // `rollback` without a run passes over such a run. It shows as rolled back only
+  // once a rollback restored stories of the same migration.
   if (run.stories === 0) return "nothing to roll back";
   return undefined;
 }

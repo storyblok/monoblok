@@ -51,13 +51,7 @@ function createSession() {
 
     // If no environment variables, fall back to .storyblok/credentials.json
     const credentials = await getCredentials();
-    // Identify a PAT entry by the fields it must carry rather than by its key, so an
-    // unrecognized entry is ignored instead of being read as a half-populated session.
-    const patEntry = credentials
-      ? Object.values(credentials).find(
-          (entry) => typeof entry?.login === "string" && typeof entry?.password === "string",
-        )
-      : undefined;
+    const patEntry = credentials ? Object.values(credentials)[0] : undefined;
     if (patEntry) {
       state.isLoggedIn = true;
       state.login = patEntry.login;

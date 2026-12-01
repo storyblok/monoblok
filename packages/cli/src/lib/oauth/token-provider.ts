@@ -1,3 +1,4 @@
+import type { TokenProviderContext } from "@storyblok/management-api-client";
 import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
 import { getLogger } from "../logger/logger";
@@ -26,7 +27,7 @@ export interface OAuthTokenState {
 export const createOAuthTokenProvider = (
   region: RegionCode,
   state: OAuthTokenState,
-): (() => Promise<string>) => {
+): ((context?: TokenProviderContext) => Promise<string>) => {
   let backgroundRefresh: Promise<void> | undefined;
   let reportedRefreshFailure = false;
 
@@ -51,7 +52,37 @@ export const createOAuthTokenProvider = (
       });
   };
 
-  return async (): Promise<string> => {
+  // Commands differ in how much of a failed request they report, and some only count it
+  // as a failed item. Say it once here so a dead session is never silent.
+  const reportRefreshFailure = (error: unknown): void => {
+    if (!reportedRefreshFailure) {
+      reportedRefreshFailure = true;
+      getUI().warn((error as Error).message);
+    }
+  };
+
+  // A token can be revoked before it expires: refreshing rotates the refresh token and
+  // revokes the access token it replaces, so another CLI process sharing the session can
+  // invalidate the one this process holds.
+  const renewRejectedToken = async (rejectedToken: string): Promise<string> => {
+    try {
+      const tokens = await refreshOAuthTokens(region, {
+        refreshWithinMs: BLOCKING_REFRESH_SKEW_MS,
+        rejectedAccessToken: rejectedToken,
+      });
+      apply(tokens);
+      return tokens.access_token;
+    } catch (error) {
+      reportRefreshFailure(error);
+      throw error;
+    }
+  };
+
+  return async ({ rejectedToken }: TokenProviderContext = {}): Promise<string> => {
+    if (rejectedToken) {
+      return renewRejectedToken(rejectedToken);
+    }
+
     if (isExpiringSoon(state.oauthExpiresAt, BLOCKING_REFRESH_SKEW_MS)) {
       try {
         apply(await refreshOAuthTokens(region, { refreshWithinMs: BLOCKING_REFRESH_SKEW_MS }));
@@ -67,12 +98,7 @@ export const createOAuthTokenProvider = (
           getLogger().warn("OAuth token refresh failed", { message: (error as Error).message });
           return currentToken;
         }
-        // Commands differ in how much of a failed request they report, and some only
-        // count it as a failed item. Say it once here so a dead session is never silent.
-        if (!reportedRefreshFailure) {
-          reportedRefreshFailure = true;
-          getUI().warn((error as Error).message);
-        }
+        reportRefreshFailure(error);
         throw error;
       }
     } else if (isExpiringSoon(state.oauthExpiresAt, BACKGROUND_REFRESH_SKEW_MS)) {

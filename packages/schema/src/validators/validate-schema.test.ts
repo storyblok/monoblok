@@ -510,6 +510,20 @@ describe("validateSchema", () => {
     expect(codesFor(result)).toContain("conflicting_restriction");
   });
 
+  it.each([
+    { key: "allow", entry: null },
+    { key: "deny", entry: 1 },
+  ])("reports the other issues of a schema whose $key holds $entry", ({ key, entry }) => {
+    // Bypass defineField, whose signature rejects the entry.
+    const block = {
+      name: "page",
+      fields: [{ name: "body", type: "bloks", [key]: [entry], component_whitelist: ["teaser"] }],
+    } as SchemaBlockLike;
+    const result = validateSchema({ blocks: [block, teaser] });
+    expect(result.ok).toBe(false);
+    expect(codesFor(result)).toContain("conflicting_restriction");
+  });
+
   it("flags a field whose allow mixes reference dimensions", () => {
     // Bypass defineField, which throws on the same combination.
     const block = {

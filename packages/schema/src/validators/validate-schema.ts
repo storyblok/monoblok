@@ -359,7 +359,7 @@ export function validateSchema(schema: SchemaLike): ValidationResult {
       // restriction derives no tag lists, so raw ones beside it are kept as is.
       if (field.allow !== undefined || field.deny !== undefined) {
         const restrictsByTag = [...(field.allow ?? []), ...(field.deny ?? [])].some(
-          (entry) => typeof entry !== "string" && "tag" in entry,
+          (entry: unknown) => isRecord(entry) && typeof entry.tag === "string",
         );
         for (const key of DERIVED_RESTRICTION_KEYS) {
           if (field[key] === undefined) {

@@ -20,9 +20,8 @@ import { FileTransport } from "./lib/logger/logger-transport-file";
 import { ConsoleTransport } from "./lib/logger/logger-transport-console";
 import { getRunFileName, resolveCommandPath } from "./utils/filesystem";
 import { session } from "./session";
-import { getMapiClient } from "./api";
 import { assertSpaceAllowed } from "./lib/oauth/space-guard";
-import { createOAuthTokenProvider } from "./lib/oauth/token-provider";
+import { configureMapiClientForSession } from "./session-client";
 import {
   applyConfigToCommander,
   getCommandAncestry,
@@ -46,24 +45,9 @@ async function initializeRun(targetCommand: Command): Promise<void> {
   applyConfigToCommander(ancestry, resolvedConfig);
   setActiveConfig(resolvedConfig);
 
-  // Initialize mapiClient with the active credential (PAT or OAuth access token).
   const { state, initializeSession } = session();
   await initializeSession();
-  if (state.authType === "oauth" && state.region) {
-    // A provider rather than a token string: access tokens live 15 minutes, so a
-    // command that runs longer refreshes mid-run instead of 401ing. Commands that
-    // need no auth never call it, so they never pay for a refresh.
-    state.oauthTokenProvider = createOAuthTokenProvider(state.region, state);
-    getMapiClient({
-      oauthToken: state.oauthTokenProvider,
-      region: state.region ?? resolvedConfig.region,
-    });
-  } else if (state.password) {
-    getMapiClient({
-      personalAccessToken: state.password,
-      region: state.region ?? resolvedConfig.region,
-    });
-  }
+  configureMapiClientForSession(state, resolvedConfig.region);
 
   // Guard OAuth sessions against operating on spaces outside their consent grant.
   // A thrown CommandError here propagates out of the preAction hook, rejecting

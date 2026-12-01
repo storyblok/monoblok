@@ -14,6 +14,7 @@ import {
   openSpaceInBrowser,
 } from "./actions";
 import { getUser } from "../user/actions";
+import { performInteractiveLogin } from "../login/helpers";
 import { templates } from "./constants";
 import { regionCodes } from "../../constants";
 import type { SessionState } from "../../session";
@@ -35,6 +36,10 @@ vi.mock("../spaces", () => ({
 
 vi.mock("../user/actions", () => ({
   getUser: vi.fn(),
+}));
+
+vi.mock("../login/helpers", () => ({
+  performInteractiveLogin: vi.fn(),
 }));
 
 vi.mock("../../api", () => ({
@@ -882,6 +887,35 @@ describe("createCommand", () => {
 
       expect(getMapiClient).toHaveBeenCalledWith({
         personalAccessToken: "valid-token",
+        region: "eu",
+      });
+    });
+    it("should configure the API client with the OAuth session after logging in from the prompt", async () => {
+      vi.mocked(requireAuthentication).mockReturnValue(false);
+      vi.mocked(confirm).mockResolvedValue(true);
+      vi.mocked(performInteractiveLogin).mockResolvedValue({ authType: "oauth", region: "eu" });
+      preconditions.hasSessionState({
+        authType: "oauth",
+        password: undefined,
+        oauthAccessToken: "oauth-access-token",
+        oauthExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      });
+      vi.mocked(createSpace).mockResolvedValue(createMockSpace());
+      vi.mocked(fetchBlueprintRepositories).mockResolvedValue([
+        {
+          name: "React",
+          value: "react",
+          template: "",
+          location: "https://localhost:5173/",
+          description: "",
+          updated_at: "",
+        },
+      ]);
+
+      await createCommand.parseAsync(["node", "test", "my-project", "--template", "react"]);
+
+      expect(getMapiClient).toHaveBeenLastCalledWith({
+        oauthToken: expect.any(Function),
         region: "eu",
       });
     });

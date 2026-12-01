@@ -67,3 +67,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   migrations.
 - `adr-0034.md`: `schema push --migration-format typed` generates typed content migrations against
   committed schema snapshots; `.js` migrations are deprecated.
+- `adr-0035.md`: CLI CRUD commands share one layer: verbs and targets, strict payload flags,
+  buffered stdin, a stale-record check, dry runs that run the CLI's own checks, and JSON errors on a
+  non-terminal stderr.

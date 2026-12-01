@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { createManagementApiClient } from "./index";
+import { createManagementApiClient, rejectsCredential } from "./index";
 import type { RateLimitContext, RateLimiter } from "./utils/limiter";
 import { ClientError } from "./error";
 
@@ -1159,6 +1159,17 @@ describe("createManagementApiClient - rejected credentials", () => {
 
     expect(result.error?.credentialRejected).toBe(false);
   });
+
+  it.each([
+    [401, { error: "Unauthorized" }, true],
+    [401, { error: "Password reset required." }, false],
+    [403, { error: "Unauthorized" }, false],
+  ])(
+    "should classify a %i with %j for callers that made the request themselves",
+    (status, body, rejected) => {
+      expect(rejectsCredential(status, body)).toBe(rejected);
+    },
+  );
 
   it("should not flag a transport failure", async () => {
     server.use(http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.error()));

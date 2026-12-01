@@ -19,7 +19,7 @@ export type {
   TokenProvider,
   TokenProviderContext,
 } from "./client";
-export { ClientError } from "./error";
+export { ClientError, rejectsCredential } from "./error";
 export type { ApiErrorBody } from "./error";
 
 // MAPI-only endpoint-specific types (raw SDK types).

@@ -42,10 +42,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isRegionCode = (value: unknown): value is RegionCode =>
   regionCodes.some((code) => code === value);
 
+const isOptionalString = (value: unknown): boolean =>
+  value === undefined || typeof value === "string";
+
+const isTokens = (value: unknown): value is OAuthTokens =>
+  isRecord(value) &&
+  typeof value.access_token === "string" &&
+  typeof value.expires_at === "string" &&
+  isOptionalString(value.refresh_token);
+
+const isGrantSpace = (value: unknown): value is OAuthGrantSpace =>
+  isRecord(value) && typeof value.id === "number" && typeof value.region === "string";
+
+const isRegionEntry = (value: unknown): value is OAuthRegionEntry =>
+  isRecord(value) &&
+  (value.tokens === undefined || isTokens(value.tokens)) &&
+  (value.spaces === undefined || (Array.isArray(value.spaces) && value.spaces.every(isGrantSpace)));
+
+// An entry in any other shape, e.g. after a hand edit, reads as no session for its region.
 const readRegions = (value: Record<string, unknown>): OAuthRegions => {
   const result: OAuthRegions = {};
   for (const [region, entry] of Object.entries(value)) {
-    if (isRegionCode(region) && isRecord(entry)) {
+    if (isRegionCode(region) && isRegionEntry(entry)) {
       result[region] = entry;
     }
   }

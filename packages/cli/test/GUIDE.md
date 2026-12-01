@@ -75,9 +75,8 @@ rewrite it, and `logout` revokes the grant server-side.
   command `open` (macOS) / `xdg-open` (Linux) through `PATH`, so a shim of that name earlier on
   `PATH` swallows the launch. The authorize URL is also printed to stderr, so you can paste it into
   a browser yourself to finish consent.
-- **Occupy port 4900 with `nc -l 127.0.0.1 4900`, not `nc -l 4900`.** The wildcard bind does not
-  conflict with the CLI's loopback bind under `SO_REUSEADDR`, so the CLI starts normally and hangs
-  for the full 5 minute callback timeout instead of reporting the conflict.
+- **Occupy port 4900** with `node -e "require('http').createServer().listen(4900)"` to check the
+  port conflict. It listens on every address, the case a loopback-only bind would miss.
 
 Worth checking manually: port 4900 occupied, denied consent, out-of-grant space (restrict
 `permitted_space_ids` via `PUT /v1/oauth_clients/<id>`), and refresh (set `expires_at` to the past,

@@ -107,6 +107,23 @@ describe("credentials file", () => {
     );
   });
 
+  it("should name the locked file when waiting for another process times out", async () => {
+    vi.useFakeTimers();
+    const oauthPath = `${process.env.HOME}/.storyblok/oauth.json`;
+    const held = Promise.withResolvers<void>();
+    const holder = withCredentialsLock(() => held.promise, oauthPath);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const waiter = expect(updateCredentialsFile(() => ({}), oauthPath)).rejects.toThrow(
+      /updating oauth\.json/,
+    );
+    await vi.advanceTimersByTimeAsync(91_000);
+    await waiter;
+
+    held.resolve();
+    await holder;
+  });
+
   it("should leave no temp file behind when writing it fails", async () => {
     const openFile = fs.promises.open.bind(fs.promises);
     vi.spyOn(fs.promises, "open").mockImplementation(async (...args) => {

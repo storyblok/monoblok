@@ -102,7 +102,7 @@ const acquireLock = async (filePath: string): Promise<() => Promise<void>> => {
       }
       if (Date.now() > deadline) {
         throw new CommandError(
-          "Timed out waiting for another Storyblok CLI process to finish updating credentials.json.",
+          `Timed out waiting for another Storyblok CLI process to finish updating ${parse(filePath).base}.`,
         );
       }
       await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_INTERVAL_MS));

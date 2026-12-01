@@ -120,6 +120,18 @@ describe("migrations list command", () => {
     expect((await listedPending()).stdout).toBe("0001-rename-card-title\n");
   });
 
+  it("should list a partly rolled back migration as pending again", async () => {
+    space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
+    space.hasStories(storyWithCard({ id: 2, slug: "about", full_slug: "about" }));
+    await run("run");
+    space.editsStory(1, (content) => {
+      (content.body as Record<string, unknown>[])[0].headline = "Edited";
+    });
+    await run("rollback");
+
+    expect((await listedPending()).stdout).toBe("0001-rename-card-title\n");
+  });
+
   it("should print only the pending migration ids, one per line on stdout, with --pending", async () => {
     space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
     await run("run");

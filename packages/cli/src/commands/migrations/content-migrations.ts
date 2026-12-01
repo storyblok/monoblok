@@ -158,10 +158,11 @@ export function contentJournal(path: string | undefined): Journal {
 
 /**
  * Whether a run left stories it matched unmigrated: it was scoped, couldn't
- * read or refused some stories, failed some writes, or stopped partway.
+ * read or refused some stories, failed some writes, stopped partway, or was
+ * partly rolled back.
  */
 export function isPartialRun(run: MigrationRun): boolean {
-  return run.partial === true || run.interrupted === true;
+  return run.partial === true || run.interrupted === true || run.partlyUndoneAt !== undefined;
 }
 
 /**

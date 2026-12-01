@@ -358,7 +358,10 @@ describe("migrations rollback command for content migration runs", () => {
     info.mockClear();
     await run("list");
 
-    expect(info).toHaveBeenLastCalledWith(expect.stringMatching(/\(partly rolled back [^)]+\)$/));
+    expect(info.mock.calls.map(([line]) => line)).toEqual([
+      expect.stringMatching(/\(partly rolled back [^)]+\)$/),
+      "Pending on this machine: 0001-rename-card-title",
+    ]);
 
     await run("rollback", "--force");
     info.mockClear();
@@ -566,7 +569,10 @@ describe("migrations rollback command for content migration runs", () => {
       );
       const info = vi.spyOn(getUI(), "info");
       await run("list");
-      expect(info).toHaveBeenLastCalledWith(expect.stringMatching(/\(partly rolled back [^)]+\)$/));
+      expect(info.mock.calls.map(([line]) => line)).toEqual([
+        expect.stringMatching(/\(partly rolled back [^)]+\)$/),
+        "Pending on this machine: 0001-rename-card-title",
+      ]);
     });
 
     it("should publish the restored draft on the next rollback once publishing succeeds, and mark the run rolled back", async () => {

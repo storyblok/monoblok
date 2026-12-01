@@ -41,7 +41,10 @@ function createSession() {
       state.region = envCredentials.region as RegionCode;
       state.envLogin = true;
       state.authType = "pat";
-      await warnIfOAuthSessionShadowed("the STORYBLOK_LOGIN/STORYBLOK_TOKEN environment variables");
+      await warnIfOAuthSessionShadowed(
+        "the STORYBLOK_LOGIN/STORYBLOK_TOKEN environment variables",
+        "Unset them",
+      );
       return;
     }
 
@@ -60,7 +63,7 @@ function createSession() {
       state.password = patEntry.password;
       state.region = patEntry.region as RegionCode;
       state.authType = "pat";
-      await warnIfOAuthSessionShadowed("a stored personal access token");
+      await warnIfOAuthSessionShadowed("a stored personal access token", "Run `storyblok logout`");
     } else {
       // No PAT credentials; try an OAuth session.
       const oauthLoaded = await loadOAuthSession();
@@ -77,13 +80,13 @@ function createSession() {
 
   // A personal access token always wins over an OAuth session. Say so, otherwise a
   // fresh `storyblok login --oauth` silently has no effect.
-  async function warnIfOAuthSessionShadowed(patSource: string): Promise<void> {
+  async function warnIfOAuthSessionShadowed(patSource: string, remedy: string): Promise<void> {
     if (warnedOAuthShadowed || !(await hasAnyOAuthSession())) {
       return;
     }
     warnedOAuthShadowed = true;
     getUI().warn(
-      `You have an OAuth session, but the CLI is authenticating with ${patSource}, which takes precedence. Run \`storyblok logout\` to use the OAuth session.`,
+      `You have an OAuth session, but the CLI is authenticating with ${patSource}, which takes precedence. ${remedy} to use the OAuth session.`,
     );
   }
 

@@ -80,6 +80,30 @@ describe("session OAuth support", () => {
     warn.mockRestore();
   });
 
+  it("should tell the user to unset the variables when environment credentials shadow an oauth session", async () => {
+    process.env.STORYBLOK_LOGIN = "me@example.com";
+    process.env.STORYBLOK_TOKEN = "pat-token";
+    process.env.STORYBLOK_REGION = "eu";
+    vol.fromJSON({
+      [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
+        oauth: {
+          eu: { tokens: { auth_type: "oauth", access_token: "sb_oat_x", expires_at: "x" } },
+        },
+      }),
+    });
+    const { getUI } = await import("./lib/ui");
+    const warn = vi.spyOn(getUI(), "warn").mockImplementation(() => {});
+    const { session } = await import("./session");
+
+    await session().initializeSession();
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Unset them to use the OAuth session"),
+    );
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("storyblok logout"));
+    warn.mockRestore();
+  });
+
   it("should not warn when no oauth session is stored", async () => {
     vol.fromJSON({
       [`${process.env.HOME}/.storyblok/credentials.json`]: JSON.stringify({

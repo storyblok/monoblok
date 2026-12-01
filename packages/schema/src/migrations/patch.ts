@@ -318,9 +318,17 @@ function conflictsOf(block: AnyBlock, patch: BlockPatch): ApplyConflict[] {
           conflict(op.key, `live order of "${op.key}" differs from the order the migration wrote`);
         }
         break;
-      case "listInsert":
-        // Checked across all patches at once; see `collisionOf`.
+      case "listInsert": {
+        // A repeated uid is checked across all patches at once; see `collisionOf`.
+        const live = block[op.key];
+        if (live !== undefined && live !== null && !Array.isArray(live)) {
+          conflict(
+            op.key,
+            `"${op.key}" no longer holds a list, and inserting into it would replace its value`,
+          );
+        }
         break;
+      }
     }
   }
   return conflicts;

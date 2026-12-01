@@ -369,4 +369,42 @@ describe("applyPatches", () => {
 
     expect(indexBlocks(content).get("card-1")?.meta).toEqual([one]);
   });
+
+  it("should refuse to insert a child into a field an editor has since filled with something other than a list", () => {
+    const one = { _uid: "one", component: "meta" };
+    const content = { _uid: "root", component: "page", body: [card({ meta: "a string" })] };
+
+    const result = applyPatches(content, [
+      {
+        uid: "card-1",
+        component: "card",
+        ops: [{ kind: "listInsert", key: "meta", uid: "one", index: 0, after: null, block: one }],
+      },
+    ]);
+
+    expect(result.conflicts).toEqual([
+      {
+        uid: "card-1",
+        key: "meta",
+        reason: expect.stringContaining('"meta" no longer holds a list'),
+      },
+    ]);
+    expect(indexBlocks(content).get("card-1")?.meta).toBe("a string");
+  });
+
+  it("should insert a child into a field an editor has since emptied to null", () => {
+    const one = { _uid: "one", component: "meta" };
+    const content = { _uid: "root", component: "page", body: [card({ meta: null })] };
+
+    const result = applyPatches(content, [
+      {
+        uid: "card-1",
+        component: "card",
+        ops: [{ kind: "listInsert", key: "meta", uid: "one", index: 0, after: null, block: one }],
+      },
+    ]);
+
+    expect(result.conflicts).toEqual([]);
+    expect(indexBlocks(content).get("card-1")?.meta).toEqual([one]);
+  });
 });

@@ -17,7 +17,7 @@ vi.unmock("../../session");
 
 const revokeRequests: string[] = [];
 const server = setupServer(
-  // RFC 7009 revoke: always 200 with an empty body (storyrails `head :ok`).
+  // RFC 7009 revoke: always 200 with an empty body.
   http.post("https://mapi.storyblok.com/oauth/revoke", async ({ request }) => {
     revokeRequests.push(await request.text());
     return new HttpResponse(null, { status: 200 });

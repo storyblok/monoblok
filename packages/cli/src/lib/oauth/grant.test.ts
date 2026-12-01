@@ -9,8 +9,7 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 describe("introspectGrant", () => {
-  // The API nests the payload under a `grant` root key
-  // (storyrails oauth_controller renders `root: "grant", adapter: :json`).
+  // The API nests the payload under a `grant` root key.
   it("should unwrap the `grant` root and return scopes, expiry and granted spaces", async () => {
     server.use(
       http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>

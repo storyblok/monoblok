@@ -55,7 +55,7 @@ export const exchangeToken = async (
 // whole grant, so a logged-out session can no longer mint new tokens. Like the token
 // endpoint, `/oauth/revoke` lives at the API root rather than under `/v1`.
 // Uses a raw fetch rather than `customFetch`: a successful revocation returns `200` with
-// an empty body (RFC 7009 §2.2 / storyrails `head :ok`), which `customFetch` would reject
+// an empty body (RFC 7009 §2.2), which `customFetch` would reject
 // as a non-JSON response.
 export const revokeToken = async (
   region: RegionCode,

@@ -12,9 +12,8 @@ export interface GrantIntrospection {
 }
 
 // GET /v1/oauth/grant returns the scopes, expiry, client and granted spaces for the
-// access token; the token response itself omits space ids (storyrails OauthGrantIntrospectionSerializer).
-// The payload is nested under a `grant` root key (storyrails oauth_controller renders
-// `root: "grant", adapter: :json`), so unwrap it before reading the fields.
+// access token; the token response itself omits space ids. The payload is nested under a
+// `grant` root key, so unwrap it before reading the fields.
 export const introspectGrant = async (
   region: RegionCode,
   accessToken: string,

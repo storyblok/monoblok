@@ -1,6 +1,6 @@
 import { CommandError } from "../../utils";
 
-// A grant with an empty/absent space list is not space-restricted (storyrails token_scopeable.rb).
+// A grant with an empty/absent space list is not space-restricted.
 export const assertSpaceAllowed = (
   space: string | number | undefined,
   grantedSpaces: { id: number }[] | undefined,

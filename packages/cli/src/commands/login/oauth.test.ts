@@ -57,7 +57,7 @@ describe("login --oauth", () => {
           scope: "stories:read offline_access",
         }),
       ),
-      // The grant introspection payload is nested under a `grant` root key (storyrails).
+      // The grant introspection payload is nested under a `grant` root key.
       http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
         HttpResponse.json({
           grant: {

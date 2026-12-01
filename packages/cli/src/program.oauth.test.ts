@@ -195,6 +195,6 @@ describe("program preAction OAuth refresh", () => {
     ).resolves.not.toThrow();
     expect(actionRan).toBe(true);
 
-    await expect(resolveProvidedToken()).rejects.toThrow(/Please run `storyblok login` again/);
+    await expect(resolveProvidedToken()).rejects.toThrow(/storyblok login --oauth/);
   });
 });

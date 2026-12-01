@@ -21,8 +21,9 @@ const inMinutes = (minutes: number): string =>
 const storeTokens = (accessToken: string, refreshToken: string, region = "eu"): void => {
   vol.fromJSON({
     [OAUTH_FILE]: JSON.stringify({
-      oauth: {
-        activeRegion: region,
+      version: 1,
+      activeRegion: region,
+      regions: {
         [region]: {
           tokens: {
             auth_type: "oauth",
@@ -38,7 +39,7 @@ const storeTokens = (accessToken: string, refreshToken: string, region = "eu"): 
 };
 
 const readStoredAccessToken = (): string =>
-  JSON.parse(vol.readFileSync(OAUTH_FILE, "utf8") as string).oauth.eu.tokens.access_token;
+  JSON.parse(vol.readFileSync(OAUTH_FILE, "utf8") as string).regions.eu.tokens.access_token;
 
 const acceptOnlyToken = (validToken: string) =>
   http.get("https://mapi.storyblok.com/v1/spaces/5", ({ request }) =>
@@ -124,7 +125,7 @@ describe("OAuth session client", () => {
 
       await expect(
         client.spaces.get({ path: { space_id: 5 }, throwOnError: true }),
-      ).rejects.toThrow("Please run `storyblok login` again");
+      ).rejects.toThrow("storyblok login --oauth");
     });
   });
 

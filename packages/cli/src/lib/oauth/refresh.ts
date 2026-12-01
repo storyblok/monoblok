@@ -55,7 +55,7 @@ const doRefresh = async (
     const refreshToken = entry.tokens?.refresh_token;
     if (!refreshToken) {
       throw new OAuthSessionExpiredError(
-        "No OAuth refresh token stored. Run `storyblok login` to authenticate.",
+        "No OAuth refresh token stored. Run `storyblok logout`, then `storyblok login --oauth`.",
       );
     }
 
@@ -73,7 +73,7 @@ const doRefresh = async (
       // The refresh token rotates and is single-use; an invalid grant means the session is dead.
       if (error instanceof CommandError && /invalid_grant/.test(error.message)) {
         throw new OAuthSessionExpiredError(
-          "Your OAuth session has expired. Please run `storyblok login` again.",
+          "Your OAuth session has expired. Run `storyblok logout`, then `storyblok login --oauth`.",
         );
       }
       throw error;
@@ -87,7 +87,7 @@ const doRefresh = async (
     };
 
     // Persist the rotated tokens BEFORE returning them for use. Re-read inside the lock
-    // so a concurrent PAT login in the same file is not overwritten.
+    // so another region's session written meanwhile is not overwritten.
     await writeCredentialsFile(
       applyOAuthEntry(await readCredentialsFile(oauthPath()), region, { tokens }),
       oauthPath(),

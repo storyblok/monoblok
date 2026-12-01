@@ -20,9 +20,8 @@ export interface OAuthTokenState {
 
 /**
  * Builds the credential the management API client calls before every request, so a
- * token that expires mid-command is refreshed without recreating the client.
- * @param region - The region whose OAuth session is being used.
- * @param state - Session state the refreshed tokens are written back to.
+ * token that expires mid-command is refreshed without recreating the client. Refreshed
+ * tokens are written back to `state`.
  */
 export const createOAuthTokenProvider = (
   region: RegionCode,
@@ -106,7 +105,9 @@ export const createOAuthTokenProvider = (
     }
 
     if (!state.oauthAccessToken) {
-      throw new CommandError("No OAuth access token available. Run `storyblok login` again.");
+      throw new CommandError(
+        "No OAuth access token available. Run `storyblok logout`, then `storyblok login --oauth`.",
+      );
     }
     return state.oauthAccessToken;
   };

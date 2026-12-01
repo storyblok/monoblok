@@ -24,8 +24,6 @@ describe("computeExpiresAt", () => {
 describe("refreshOAuthTokens", () => {
   beforeEach(async () => {
     vol.reset();
-    // The baked-in client is still a placeholder, so the refresh resolves its
-    // credentials through the env-var override.
     process.env.STORYBLOK_OAUTH_CLIENT_ID = "cid";
     process.env.STORYBLOK_OAUTH_CLIENT_SECRET = "secret";
     await updateOAuthEntry("eu", {

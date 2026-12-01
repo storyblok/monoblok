@@ -36,6 +36,7 @@ import type { BreakingChange, ComponentBreakingChanges } from "./migrations/type
 import {
   applyDeclaredRenames,
   checkDeclaredRenames,
+  type DeclaredRename,
   parseDeclaredRenames,
 } from "./migrations/declared-renames";
 import {
@@ -425,7 +426,10 @@ schemaCommand
       // from = remote (base), to = local (target): the diff describes the push.
       // The local DSL opts into group-uuid diffing, so a block that sets
       // `component_group_uuid` explicitly gets its membership pushed.
-      const declaredRenames = parseDeclaredRenames(options.rename);
+      const declaredRenames =
+        options.migrations === false
+          ? new Map<string, DeclaredRename>()
+          : parseDeclaredRenames(options.rename);
 
       const diff = () =>
         diffSchema(remoteToNormalized(remote), localToNormalized(local), {

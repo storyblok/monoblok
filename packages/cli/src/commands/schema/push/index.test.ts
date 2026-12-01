@@ -2853,6 +2853,39 @@ describe("schema push command", () => {
         expect(migrationFiles()).toEqual([]);
       });
 
+      it("should push without checking --rename when --no-migrations skips the migration", async () => {
+        const remote = person({
+          full_name: { type: "text", pos: 0 },
+          age: { type: "number", pos: 1 },
+        });
+        preconditions.hasLocalSchema({
+          components: [
+            person({ given_name: { type: "text", pos: 0 }, age: { type: "number", pos: 1 } }),
+          ] as any,
+          datasources: [],
+        });
+        preconditions.hasRemoteComponents([remote]);
+        const updated: string[] = [];
+        server.use(
+          http.put(
+            `https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/components/:id`,
+            async ({ request, params }) => {
+              const body = (await request.json()) as { component: MockComponent };
+              updated.push(String(params.id));
+              return HttpResponse.json({ component: body.component });
+            },
+          ),
+        );
+
+        await push("--no-migrations", "--rename", "person.age:given_name");
+
+        expect(console.warn).toHaveBeenCalledWith(
+          expect.stringContaining("--rename has no effect with --no-migrations."),
+        );
+        expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("--rename person"));
+        expect(updated).toEqual([String(remote.id)]);
+      });
+
       it("should refuse two renames onto one field", async () => {
         preconditions.hasLocalSchema({ components: [quote(split)] as any, datasources: [] });
         preconditions.hasRemoteComponents([quote(fullName)]);

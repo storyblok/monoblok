@@ -23,10 +23,9 @@ export const OAUTH_CLIENT_ID = "2SiP2iS5Bef9iFNuIqnd3Q==";
 export const OAUTH_CLIENT_SECRET =
   "ggtmjH1yp0/0F7Nrk7fGS7T86QjwDiXd9LES8ki4rOgOY51bnGVZdcVoLROcb3oma4TiXXWiQ1aOkk6zKFYsfQ==";
 
-// Scopes requested at login. This mirrors the full catalog (storyrails token_scopeable.rb
-// GROUPED_SCOPES plus OauthGrant::ADDITIONAL_SCOPES) so one consent covers every command,
-// and it must stay a subset of the app's registered allowed_scopes or the authorization
-// request is rejected as invalid_scope.
+// Scopes requested at login. This mirrors the full Management API scope catalog plus
+// `offline_access` so one consent covers every command, and it must stay a subset of the
+// app's registered allowed_scopes or the authorization request is rejected as invalid_scope.
 export const OAUTH_LOGIN_SCOPES = [
   "asset_folders:read",
   "asset_folders:write",

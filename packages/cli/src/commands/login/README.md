@@ -21,11 +21,11 @@ Go to [https://app.storyblok.com/#/me/account?tab=token] and click on **Generate
 
 ## Options
 
-| Option                  | Description                                                  | Default |
-| ----------------------- | ------------------------------------------------------------ | ------- |
-| `-t, --token <token>`   | Login directly with a token (useful for CI environments)     | -       |
-| `--oauth`               | Login with OAuth (opens your browser for consent)            | -       |
-| `-r, --region <region>` | Set the region to work with (must match your space's region) | `eu`    |
+| Option                  | Description                                              | Default |
+| ----------------------- | -------------------------------------------------------- | ------- |
+| `-t, --token <token>`   | Login directly with a token (useful for CI environments) | -       |
+| `--oauth`               | Login with OAuth (opens your browser for consent)        | -       |
+| `-r, --region <region>` | The region to log in to (see below)                      | `eu`    |
 
 ## Examples
 
@@ -54,7 +54,10 @@ storyblok login --oauth
 ```
 
 One OAuth login covers the authorized spaces in every region except China: the CLI sends each
-request to the region the space belongs to. To work with spaces in China, log in with `--region cn`.
+request to the region the space belongs to. OAuth login is not available in China yet; log in there
+with `storyblok login --token <token> --region cn`. Without `--region`, `login --oauth` asks for the
+region in an interactive terminal and logs in to `eu` otherwise. `storyblok create` creates new
+spaces in the region you logged in to.
 
 The CLI ships with its own OAuth client, so there is nothing to configure. To authorize against your
 own OAuth app instead, for example while developing against a self-hosted instance, set
@@ -68,7 +71,8 @@ PKCE and a loopback redirect URI, not by keeping that value hidden.
 
 - OAuth login needs port 4900 free while you authorize, because the OAuth app registers
   `http://localhost:4900/oauth/callback` as its only redirect URI
-- Credentials are stored securely in `~/.storyblok/credentials.json`
+- Credentials are stored readable only by you: personal access tokens in
+  `~/.storyblok/credentials.json`, OAuth sessions in `~/.storyblok/oauth.json`
 - The region setting will be used for all subsequent CLI commands
 - If you're already logged in, you'll need to logout first to switch accounts
 - For CI environments, it's recommended to use the `--token` option

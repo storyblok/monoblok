@@ -4,7 +4,8 @@ export const OAUTH_REDIRECT_URI = `http://localhost:${OAUTH_CALLBACK_PORT}${OAUT
 export const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60_000;
 
 // Credentials of the first-party "Storyblok CLI" app, shipped so that `login --oauth` needs no
-// configuration (ADR-0036). One app covers every region.
+// configuration (ADR-0036). The app is registered with the authorization server EU, US, CA and AP
+// share, not with China's.
 //
 // The client secret is public by design: anything in the package is readable by whoever installs
 // it. The token endpoint requires a secret from every app, but PKCE (see pkce.ts) and the loopback

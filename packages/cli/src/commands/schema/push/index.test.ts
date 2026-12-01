@@ -1,4 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
@@ -16,6 +26,7 @@ import { loadSchema } from "../load-schema";
 import { delay } from "../../../utils/fetch";
 import { RENAME_STALL_MS, RENAME_TIMEOUT_MS } from "../rename-block";
 import { getProgram } from "../../../program";
+import * as filesystem from "../../../utils/filesystem";
 
 // loadSchema uses jiti to dynamically import TypeScript entry files at runtime.
 // jiti cannot resolve @storyblok/schema imports in the test environment, so we
@@ -2862,6 +2873,62 @@ describe("schema push command", () => {
     expect(writtenFile("-update-article.ts")).toContain(
       "renameField({ block: 'article', field: 'slug_override', to: 'slug_custom' })",
     );
+  });
+
+  it("should report the push error and still record the failed push when keeping its migration fails", async () => {
+    const remoteArticle = makeMockComponent({
+      name: "article",
+      schema: { slug_override: { type: "text", pos: 0 } },
+    });
+    const remoteTeaser = makeMockComponent({
+      name: "teaser",
+      schema: { link: { type: "text", pos: 0 }, title: { type: "text", pos: 1 } },
+    });
+    const localArticle = { ...remoteArticle, schema: { slug_custom: { type: "text", pos: 0 } } };
+    const localTeaser = { ...remoteTeaser, schema: { title: { type: "text", pos: 0 } } };
+    preconditions.hasLocalSchema({
+      components: [localArticle, localTeaser] as any,
+      datasources: [],
+    });
+    preconditions.hasRemoteFolders([]);
+    preconditions.hasRemoteDatasources([]);
+    preconditions.hasRemoteTags([]);
+    preconditions.updatesOnlyComponent(localArticle, [remoteArticle, remoteTeaser]);
+    const { saveToFile } = filesystem;
+    const save = vi.spyOn(filesystem, "saveToFile").mockImplementation(async (file, ...rest) => {
+      if (file.endsWith("-update-article.ts")) throw new Error("Disk full");
+      return saveToFile(file, ...rest);
+    });
+    onTestFinished(() => save.mockRestore());
+
+    await schemaCommand.parseAsync([
+      "node",
+      "test",
+      "push",
+      "schema.ts",
+      "--space",
+      DEFAULT_SPACE,
+      "--migrations",
+      "--migration-format",
+      "typed",
+    ]);
+
+    const printed = vi.mocked(console.error).mock.calls.flat().join("\n");
+    expect(printed).toContain("Failed to update component teaser");
+    expect(printed).not.toContain("Disk full");
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/Disk full[\s\S]*-update-article-teaser\.ts/),
+    );
+    const [changeset] = Object.entries(vol.toJSON()).filter(([file]) =>
+      file.includes("schema/changesets/"),
+    );
+    expect(JSON.parse(String(changeset[1]))).toMatchObject({
+      changes: [
+        { name: "article", type: "component" },
+        { name: "teaser", type: "component", failed: true },
+      ],
+      migrations: [],
+    });
   });
 
   it("should leave the blocks a failed push didn't change out of migrations generate --snapshot before-push", async () => {

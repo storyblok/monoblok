@@ -15,7 +15,7 @@ import { getLogger } from "../../../lib/logger/logger";
 import { getReporter } from "../../../lib/reporter/reporter";
 import { getUI, stderrPromptContext } from "../../../lib/ui";
 import { session } from "../../../session";
-import { resolvePath } from "../../../utils/filesystem";
+import { fileExists, resolvePath } from "../../../utils/filesystem";
 import { schemaCommand } from "../command";
 import { displayPath } from "../utils";
 import type { SchemaPushOptions } from "./constants";
@@ -690,7 +690,17 @@ schemaCommand
               generatedMigrations.changes.map((comp) => comp.componentName),
               pushedComponents,
             );
-            keptMigrations = await keepMigrationsForPushedBlocks(generatedMigrations, pushed);
+            try {
+              keptMigrations = await keepMigrationsForPushedBlocks(generatedMigrations, pushed);
+            } catch (keepError) {
+              const onDisk: string[] = [];
+              for (const file of generatedMigrations.files) {
+                if (await fileExists(file)) onDisk.push(file);
+              }
+              ui.warn(
+                `The push failed, and keeping the migration for the blocks it updated failed too (${toError(keepError).message}). These migration files are still on disk:\n${onDisk.map((file) => `  - ${displayPath(file, basePath)}`).join("\n")}\nKeep the ops for the blocks the push already updated, delete the rest, then run schema push again.`,
+              );
+            }
           }
           // `migrations generate --snapshot before-push` reads the changeset, so it
           // must not take a block the push failed to change for changed.

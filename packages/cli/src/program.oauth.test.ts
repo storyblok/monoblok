@@ -23,7 +23,10 @@ beforeAll(() => server.listen());
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-const seedExpiringOAuthSession = (expiresAt = "2020-01-01T00:00:00.000Z") => {
+const seedExpiringOAuthSession = (
+  expiresAt = "2020-01-01T00:00:00.000Z",
+  { refreshToken = "sb_ort_old" }: { refreshToken?: string } = {},
+) => {
   vol.fromJSON({
     [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
       version: 1,
@@ -32,7 +35,7 @@ const seedExpiringOAuthSession = (expiresAt = "2020-01-01T00:00:00.000Z") => {
           tokens: {
             auth_type: "oauth",
             access_token: "sb_oat_old",
-            refresh_token: "sb_ort_old",
+            ...(refreshToken ? { refresh_token: refreshToken } : {}),
             expires_at: expiresAt,
           },
           spaces: [{ id: 5, region: "eu" }],
@@ -194,5 +197,70 @@ describe("program preAction OAuth refresh", () => {
     expect(actionRan).toBe(true);
 
     await expect(resolveProvidedToken()).rejects.toThrow(/storyblok login --oauth/);
+  });
+
+  describe("when the login has no refresh token", () => {
+    const inSeconds = (seconds: number): string =>
+      new Date(Date.now() + seconds * 1000).toISOString();
+
+    const countTokenEndpointCalls = (): { calls: number } => {
+      const counter = { calls: 0 };
+      server.use(
+        http.post("https://mapi.storyblok.com/oauth/token", () => {
+          counter.calls += 1;
+          return HttpResponse.json({ error: "invalid_request" }, { status: 400 });
+        }),
+      );
+      return counter;
+    };
+
+    const runCommand = async (name: string): Promise<void> => {
+      const { getProgram } = await import("./program");
+      const program = getProgram();
+      program.command(name).action(() => {});
+      await program.parseAsync(["node", "test", name]);
+    };
+
+    it("should keep serving the token until it actually expires", async () => {
+      seedExpiringOAuthSession(inSeconds(30), { refreshToken: "" });
+      const tokenEndpoint = countTokenEndpointCalls();
+
+      await runCommand("oauth-test-no-refresh-token-expiring");
+
+      await expect(resolveProvidedToken()).resolves.toBe("sb_oat_old");
+      expect(tokenEndpoint.calls).toBe(0);
+    });
+
+    it("should not try to refresh or warn on requests before the token expires", async () => {
+      seedExpiringOAuthSession(inSeconds(120), { refreshToken: "" });
+      const { getUI } = await import("./lib/ui");
+      const warn = vi.spyOn(getUI(), "warn");
+      const { getLogger } = await import("./lib/logger/logger");
+      const logWarn = vi.spyOn(getLogger(), "warn");
+      const lockPath = `${process.env.HOME}/.storyblok/oauth.json.lock`;
+      const { fs } = await import("memfs");
+      const mkdir = vi.spyOn(fs.promises, "mkdir");
+
+      await runCommand("oauth-test-no-refresh-token-background");
+      for (let request = 0; request < 3; request++) {
+        await expect(resolveProvidedToken()).resolves.toBe("sb_oat_old");
+      }
+
+      expect(mkdir.mock.calls.filter(([path]) => path === lockPath)).toEqual([]);
+      expect(warn).not.toHaveBeenCalled();
+      expect(logWarn).not.toHaveBeenCalled();
+    });
+
+    it("should name the missing “Stay connected” and the remedy once the token expires", async () => {
+      seedExpiringOAuthSession(inSeconds(-1), { refreshToken: "" });
+
+      await runCommand("oauth-test-no-refresh-token-expired");
+
+      const rejection = resolveProvidedToken();
+      await expect(rejection).rejects.toThrow(/Stay connected/);
+      await expect(rejection).rejects.toThrow(
+        /`storyblok logout`, then `storyblok login --oauth --region eu`/,
+      );
+    });
   });
 });

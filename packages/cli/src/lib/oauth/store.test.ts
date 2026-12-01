@@ -8,6 +8,7 @@ import {
   hasAnyOAuthSession,
   updateOAuthEntry,
 } from "./store";
+import { oauthPath as resolveOAuthPath } from "../../credentials-file";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
@@ -115,7 +116,7 @@ describe("oauth store", () => {
       vol.fromJSON({ [oauthPath]: newerFile });
 
       await expect(write()).rejects.toThrow(
-        `${oauthPath} was written by a newer version of the Storyblok CLI. Upgrade the CLI to use it.`,
+        `${resolveOAuthPath()} was written by a newer version of the Storyblok CLI. Upgrade the CLI to use it.`,
       );
       expect(vol.readFileSync(oauthPath, "utf8")).toBe(newerFile);
     });
@@ -126,7 +127,7 @@ describe("oauth store", () => {
     vol.fromJSON({ [`${oauthPath}/entry`]: "" });
 
     await expect(getOAuthEntry("eu")).rejects.toThrow(
-      `Cannot read ${oauthPath}. Make it readable for your user, or delete it to remove the OAuth login.`,
+      `Cannot read ${resolveOAuthPath()}. Make it readable for your user, or delete it to remove the OAuth login.`,
     );
   });
 

@@ -23,7 +23,13 @@ import {
   extractSpaceVersion,
   isCvPinned,
 } from "./utils/cv";
-import { claimCvCheck, cvCheckedKey, readCvClock, recordCvChecked } from "./utils/cv-refresh";
+import {
+  claimCvCheck,
+  cvCheckedKey,
+  defaultCvCheckIntervalMs,
+  readCvClock,
+  recordCvChecked,
+} from "./utils/cv-refresh";
 import { querySerializer } from "./utils/query-serializer";
 import {
   cdnResourceOf,
@@ -217,12 +223,13 @@ export interface CacheConfig {
    *
    * - `'auto'` (default): attach the tracked `cv` to published requests, so the CDN
    *   serves them from its cache. The CDN keeps serving a `cv` it holds after a publish,
-   *   so under `flush: 'auto'`, at most once a minute, a published read of stories or links
-   *   goes out without it to learn the current one, even when the response is cached. Under
-   *   `'cache-first'` and `'network-first'`, when that read fails transiently (a network
-   *   error, a 5xx, 408, 413 or 429) once its retries are exhausted, the cached response is
-   *   returned; any other error is returned as usual. Under `'swr'` it is the background
-   *   revalidation; a custom strategy handler decides whether that read uses the network.
+   *   so under `flush: 'auto'`, at most once per `cvCheckIntervalMs`, a published read of
+   *   stories or links goes out without it to learn the current one, even when the response
+   *   is cached. Under `'cache-first'` and `'network-first'`, when that read fails
+   *   transiently (a network error, a 5xx, 408, 413 or 429) once its retries are exhausted,
+   *   the cached response is returned; any other error is returned as usual. Under `'swr'`
+   *   it is the background revalidation; a custom strategy handler decides whether that read
+   *   uses the network.
    * - `'manual'`: do not attach `cv` to outgoing requests. The client still
    *   tracks the cv for cache invalidation, but the query parameter is not sent.
    *   Useful for SSR with edge caching where stable URLs are required.
@@ -246,6 +253,16 @@ export interface CacheConfig {
    * so call it when no requests are pending if that matters.
    */
   flush?: "auto" | "manual";
+  /**
+   * How often, in milliseconds, a published read of stories or links goes out without the known
+   * `cv`, so the API redirects it to the current one and a publish shows up (see `cv`). `false`
+   * turns the check off; a publish then shows up after a `/cdn/spaces/me` poll, a draft read,
+   * or `flushCache()`. Only applies under `cv: 'auto'` and `flush: 'auto'`.
+   *
+   * @default 60_000, or `false` in a browser: a page load already learns the current `cv`, and
+   * each open tab would send its own checks to the origin
+   */
+  cvCheckIntervalMs?: number | false;
   /**
    * Called when SWR background revalidation fails.
    * Only relevant when `strategy` is `'swr'`.
@@ -317,7 +334,7 @@ export interface ContentApiClientConfig<
    * Keep `response.url`: the client learns the current `cv` from the URL the API redirected a
    * request to. A rebuilt `Response` (e.g. `new Response(r.body, r)`) drops it; then only
    * story responses teach a `cv`, from their body, and an app that reads no stories caches with
-   * TTL-only invalidation, which the once-a-minute `cv` check doesn't change. Interceptors and
+   * TTL-only invalidation, which the `cv` check doesn't change. Interceptors and
    * framework caches that rebuild the `Response` do the same, e.g. Next.js `cacheComponents`
    * prerender caches return `url: ""`.
    *
@@ -462,6 +479,12 @@ export const createApiClientBase = <
   const cacheTtlMs = cache.ttlMs ?? 60_000;
   const cacheFlush = cache.flush ?? "auto";
   const cvMode = cache.cv ?? "auto";
+  // Under `flush: 'manual'` only `flushCache()` changes what a cached key serves, so a check
+  // would cost a request per window for nothing.
+  const cvCheckIntervalMs =
+    cvMode === "auto" && cacheFlush === "auto"
+      ? (cache.cvCheckIntervalMs ?? defaultCvCheckIntervalMs())
+      : false;
   const tokenId = createTokenId(accessToken);
   const watermarksKey = versionsKey(tokenId);
   const checkKey = cvCheckedKey(tokenId);
@@ -658,8 +681,12 @@ export const createApiClientBase = <
 
       await writeVersions(cacheProvider, watermarksKey, next);
       // The known `cv` only moves to a current one, so learning one restarts the refresh window.
-      if (next.knownCv !== undefined && next.knownCv !== current?.knownCv) {
-        await recordCvChecked(cacheProvider, checkKey, readCvClock());
+      if (
+        cvCheckIntervalMs !== false &&
+        next.knownCv !== undefined &&
+        next.knownCv !== current?.knownCv
+      ) {
+        await recordCvChecked(cacheProvider, checkKey, readCvClock(), cvCheckIntervalMs);
       }
     }
 
@@ -855,17 +882,14 @@ export const createApiClientBase = <
       cachedEntry?.cv !== undefined &&
       cachedEntry.cv !== versions?.knownCv;
     const cachedResult = isStaleByCv ? undefined : cachedEntry?.value;
-    // Under `flush: 'manual'` only `flushCache()` changes what a cached key serves, so a check
-    // would cost a request per minute for nothing. A caller's own `cv` is sent as given, even
-    // when it matches the known one.
+    // A caller's own `cv` is sent as given, even when it matches the known one.
     const mayCheckCv =
-      cvMode === "auto" &&
-      cacheFlush === "auto" &&
+      cvCheckIntervalMs !== false &&
       callerCv === undefined &&
       versions?.knownCv !== undefined &&
       isCvCheckRequest(path);
     const cvCheck = mayCheckCv
-      ? await claimCvCheck(cacheProvider, checkKey, readCvClock())
+      ? await claimCvCheck(cacheProvider, checkKey, readCvClock(), cvCheckIntervalMs)
       : undefined;
     const isCvCheck = cvCheck !== undefined;
 
@@ -942,8 +966,8 @@ export const createApiClientBase = <
       } finally {
         // Recorded once the check is answered, whatever it learned, so a failing one costs one
         // attempt per window.
-        if (cvCheck) {
-          await recordCvChecked(cacheProvider, checkKey, cvCheck.claimedAt);
+        if (cvCheck && cvCheckIntervalMs !== false) {
+          await recordCvChecked(cacheProvider, checkKey, cvCheck.claimedAt, cvCheckIntervalMs);
         }
       }
 

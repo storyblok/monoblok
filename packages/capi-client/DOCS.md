@@ -21,32 +21,33 @@ Ships in 1.0.0. Per the docs platform versioning rule, the current page may need
 | `fetch`           | A custom `fetch` implementation to use instead of the global `fetch`. Useful for testing or platform-specific fetch wrappers. The client learns the current `cv` from the final `response.url` a request was redirected to, so a wrapper must return the original `Response`. A rebuilt one loses the URL; then only story responses teach a `cv`, and an app that reads no stories caches with the TTL alone. This includes `new Response(body, init)` in a wrapper or response interceptor, and Next.js `cacheComponents` prerender caches. |
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#caching -->
-<!-- Replaces the `cache` options table; the `cv` and `flush` rows change. -->
+<!-- Replaces the `cache` options table; the `cv` and `flush` rows change and the `cvCheckIntervalMs` row is new. -->
 
-| Option                | Description                                                                                                                                                                                                                                                                                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provider`            | A custom cache provider. Defaults to an in-memory LRU cache (`maxEntries: 1_000`). See [Custom cache provider](#custom-cache-provider).                                                                                                                                                                                                                                   |
-| `strategy`            | A cache strategy name or custom handler function. Defaults to `'cache-first'`. See [Cache strategies](#cache-strategies).                                                                                                                                                                                                                                                 |
-| `ttlMs`               | Cache entry time-to-live in milliseconds. Defaults to `60_000`.                                                                                                                                                                                                                                                                                                           |
-| `cv`                  | Controls the `cv` (content version) query parameter. `'auto'` (default) attaches the tracked `cv` to published requests, so the CDN serves them from its cache, and with `flush: 'auto'` checks it against the API at most once a minute. `'manual'` omits it (the client still tracks `cv` internally), useful for SSR with edge caching where stable URLs are required. |
-| `flush`               | `'auto'` (default) flushes the cache when the API returns a new content version. `'manual'` requires calling `client.flushCache()` explicitly, and turns off the once-a-minute `cv` check. See [Cache flush control](#cache-flush-control).                                                                                                                               |
-| `onRevalidationError` | Called when SWR background revalidation fails. Only relevant when `strategy` is `'swr'`. Defaults to `console.warn`.                                                                                                                                                                                                                                                      |
+| Option                | Description                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider`            | A custom cache provider. Defaults to an in-memory LRU cache (`maxEntries: 1_000`). See [Custom cache provider](#custom-cache-provider).                                                                                                                                                                                                                                                  |
+| `strategy`            | A cache strategy name or custom handler function. Defaults to `'cache-first'`. See [Cache strategies](#cache-strategies).                                                                                                                                                                                                                                                                |
+| `ttlMs`               | Cache entry time-to-live in milliseconds. Defaults to `60_000`.                                                                                                                                                                                                                                                                                                                          |
+| `cv`                  | Controls the `cv` (content version) query parameter. `'auto'` (default) attaches the tracked `cv` to published requests, so the CDN serves them from its cache, and with `flush: 'auto'` checks it against the API at most once per `cvCheckIntervalMs`. `'manual'` omits it (the client still tracks `cv` internally), useful for SSR with edge caching where stable URLs are required. |
+| `flush`               | `'auto'` (default) flushes the cache when the API returns a new content version. `'manual'` requires calling `client.flushCache()` explicitly, and turns off the `cv` check. See [Cache flush control](#cache-flush-control).                                                                                                                                                            |
+| `cvCheckIntervalMs`   | How often, in milliseconds, the client checks the tracked `cv` against the API with `cv: 'auto'` and `flush: 'auto'`. Defaults to `60_000`, and to `false` in the browser. `false` turns the check off. See [Cache flush control](#cache-flush-control).                                                                                                                                 |
+| `onRevalidationError` | Called when SWR background revalidation fails. Only relevant when `strategy` is `'swr'`. Defaults to `console.warn`.                                                                                                                                                                                                                                                                     |
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#cache-strategies -->
 <!-- Inserted after the custom handler example. -->
 
 A custom handler that returns `cachedResult` whenever there is one, like the example above, never
-sends the once-a-minute check described in [Cache flush control](#cache-flush-control), so it shows
-published changes only once a cached response's TTL expires.
+sends the `cv` check described in [Cache flush control](#cache-flush-control), so it shows published
+changes only once a cached response's TTL expires.
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#cache-flush-control -->
 <!-- Inserted after the first paragraph ("By default (`flush: 'auto'`)…"). -->
 
 The CDN keeps serving the snapshot of a `cv` it holds after content is published. With `cv: 'auto'`
 and `flush: 'auto'`, the client therefore sends a published request for stories or links without the
-`cv` at most once a minute, even if the cache holds a response for it. The API redirects that
-request to the current `cv`, so the client picks up published changes without polling the spaces
-endpoint or calling `client.flushCache()`.
+`cv` at most once a minute (`cvCheckIntervalMs`), even if the cache holds a response for it. The API
+redirects that request to the current `cv`, so the client picks up published changes without polling
+the spaces endpoint or calling `client.flushCache()`.
 
 - With `'cache-first'` and `'network-first'`, that request waits for the network. If it fails with a
   network error, a 5xx, 408, 413 or 429 once its retries are exhausted, the client returns the
@@ -54,24 +55,29 @@ endpoint or calling `client.flushCache()`.
 - With `'swr'`, the request runs as the background revalidation, so the changes appear one request
   later.
 - A custom strategy handler decides whether that request uses the network.
-- With `flush: 'manual'`, the client sends no such request.
+- In the browser, the client sends no such request by default: each page load already gets the
+  current `cv`, and a request per open tab adds up across visitors. Set `cvCheckIntervalMs` to send
+  it there too.
+- With `cvCheckIntervalMs: false` or `flush: 'manual'`, the client sends no such request.
 
-Clients that share a cache provider object send one such request a minute. Clients with separate
+Clients that share a cache provider object send one such request per interval. Clients with separate
 provider objects over one store, such as a Redis client per request, share it once it was answered;
-requests racing at the minute mark can each send one.
+requests racing when the interval ends can each send one.
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#cache-flush-control -->
 <!-- Inserted as a new `### Cost and migration` section after "Cache flush control". -->
 
 ### Cost and migration
 
-Since 1.0.0, the once-a-minute check costs about one redirected request a minute for each cache: per
+Since 1.0.0, the check costs about one redirected request a minute for each cache on the server: per
 process or serverless instance with the default in-memory cache, or per shared provider. It's sent
-even when every response is cached.
+even when every response is cached. In the browser it's off by default.
 
 - If you invalidate from a Storyblok webhook, set `flush: 'manual'` and call `client.flushCache()`
   from the webhook. That turns the check off.
+- To check less often, for example across many serverless instances, set a longer
+  `cvCheckIntervalMs`. `false` turns the check off.
 - If you poll `client.spaces.get()` or read drafts, those still notice published changes as before;
   the check is the fallback when neither happens.
-- A job that runs longer than a minute, such as a static build, can see changes published while it
-  runs. Set `flush: 'manual'` to keep the content of one run consistent.
+- A job that runs longer than the interval, such as a static build, can see changes published while
+  it runs. Set `flush: 'manual'` to keep the content of one run consistent.

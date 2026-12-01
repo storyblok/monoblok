@@ -71,4 +71,4 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   buffered stdin, a stale-record check, dry runs that run the CLI's own checks, and JSON errors on a
   non-terminal stderr.
 - `adr-0036.md`: `@storyblok/api-client` sends the known `cv` and, under `flush: 'auto'`, checks it
-  against the origin at most once per 60-second window.
+  against the origin at most once per window: 60 seconds by default, off by default in a browser.

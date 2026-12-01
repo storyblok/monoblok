@@ -739,7 +739,6 @@ describe("assets.update() with file replacement", () => {
       file,
     });
 
-    // Metadata goes first: the API validates it, so a rejection leaves the live file untouched.
     expect(requestLog).toEqual(["update", "sign", "s3-upload", "finalize"]);
     expect(capturedUpdateBody).toEqual({
       asset: { alt: "Updated hero", title: "Hero V2" },
@@ -902,6 +901,130 @@ describe("assets.update() with file replacement", () => {
       }),
     ).rejects.toThrow("signed asset 1001");
     expect(uploaded).toBe(false);
+  });
+
+  const replacementFile = () => new Blob(["new-png-data"], { type: "image/png" });
+  const testClient = () =>
+    createManagementApiClient({
+      personalAccessToken: "test-token",
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+    });
+
+  it.each([
+    ["an empty short_filename", "", replacementFile],
+    ["an empty file", "hero.png", () => new Blob([], { type: "image/png" })],
+  ])("should change nothing when replacing with %s", async (_, shortFilename, file) => {
+    const requests: string[] = [];
+    server.use(
+      http.patch("https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id", () => {
+        requests.push("update");
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () => {
+        requests.push("sign");
+        return HttpResponse.json(mockSignedResponse);
+      }),
+    );
+
+    await expect(
+      testClient().assets.update(789, {
+        body: { short_filename: shortFilename, asset: { alt: "Hero" } },
+        file: file(),
+      }),
+    ).rejects.toThrow();
+    expect(requests).toEqual([]);
+  });
+
+  it("should keep the metadata update when the upload fails afterwards", async () => {
+    const requests: string[] = [];
+    server.use(
+      http.patch("https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id", () => {
+        requests.push("update");
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () => {
+        requests.push("sign");
+        return HttpResponse.json(mockSignedResponse);
+      }),
+      http.post(
+        "https://s3.example.com/upload",
+        () => new HttpResponse(null, { status: 400, statusText: "EntityTooSmall" }),
+      ),
+    );
+
+    await expect(
+      testClient().assets.update(789, {
+        body: { short_filename: "hero.png", asset: { alt: "Hero" } },
+        file: replacementFile(),
+      }),
+    ).rejects.toThrow("Failed to upload asset to S3");
+    expect(requests).toEqual(["update", "sign"]);
+  });
+
+  it("should not upload when looking up the asset's privacy fails", async () => {
+    let signed = false;
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id", () =>
+        HttpResponse.json({ error: "Internal Server Error" }, { status: 500 }),
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () => {
+        signed = true;
+        return HttpResponse.json(mockSignedResponse);
+      }),
+    );
+
+    await expect(
+      testClient().assets.update(789, {
+        body: { short_filename: "hero.png", asset: {} },
+        file: replacementFile(),
+      }),
+    ).rejects.toThrow();
+    expect(signed).toBe(false);
+  });
+
+  it("should replace the file when a plain-JS caller passes the id as a string", async () => {
+    const finishedAssetIds: string[] = [];
+    server.use(
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () =>
+        HttpResponse.json(mockSignedResponse),
+      ),
+      http.post("https://s3.example.com/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id/finish_upload",
+        ({ params }) => {
+          finishedAssetIds.push(String(params.asset_id));
+          return HttpResponse.json({ message: "OK" });
+        },
+      ),
+    );
+
+    // @ts-expect-error -- untyped callers can pass the id from parsed JSON as a string.
+    await testClient().assets.update("789", {
+      body: { short_filename: "hero.png", asset: {} },
+      file: replacementFile(),
+    });
+
+    expect(finishedAssetIds).toEqual(["789"]);
+  });
+
+  it("should keep the signed upload policy out of the error when the API signs another asset", async () => {
+    server.use(
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () =>
+        HttpResponse.json({ ...mockSignedResponse, id: "1001" }),
+      ),
+    );
+
+    const error = await testClient()
+      .assets.update(789, {
+        body: { short_filename: "hero.png", asset: {} },
+        file: replacementFile(),
+      })
+      .catch((caught: unknown) => caught);
+
+    expect(JSON.stringify(error)).not.toContain("test-policy");
+    expect(JSON.stringify(error)).not.toContain("test-signature");
   });
 
   it("should throw when S3 upload fails during file replacement", async () => {

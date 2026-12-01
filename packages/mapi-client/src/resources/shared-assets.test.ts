@@ -71,7 +71,7 @@ describe("sharedAssets resource", () => {
   // `asset_folder_id`). Neither is in the OpenAPI spec, so the generated types
   // cannot enforce it — dropping `id` would silently create a duplicate asset
   // instead of replacing the file.
-  it("re-signs an existing shared asset when replacing its file", async () => {
+  it("should re-sign an existing shared asset when replacing its file", async () => {
     const signRequests: URL[] = [];
     const updatedIds: string[] = [];
     server.use(
@@ -112,7 +112,7 @@ describe("sharedAssets resource", () => {
     expect(updatedIds).toEqual(["77"]);
   });
 
-  it("keeps the file of a private shared asset private when replacing it", async () => {
+  it("should keep the file of a private shared asset private when replacing it", async () => {
     const signRequests: URL[] = [];
     server.use(
       http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
@@ -140,7 +140,7 @@ describe("sharedAssets resource", () => {
     expect(signRequests[0]?.searchParams.get("is_private")).toBe("true");
   });
 
-  it("leaves the file untouched when the metadata update is rejected", async () => {
+  it("should leave the file untouched when the metadata update is rejected", async () => {
     let signed = false;
     server.use(
       http.put("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
@@ -161,7 +161,62 @@ describe("sharedAssets resource", () => {
     expect(signed).toBe(false);
   });
 
-  it("fails without uploading when the API signs a different shared asset", async () => {
+  const replacesFileOf77 = (signRequests: URL[], updateRequests: string[]) =>
+    server.use(
+      http.put(
+        "https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77",
+        async ({ request }) => {
+          updateRequests.push(await request.text());
+          return new HttpResponse(null, { status: 204 });
+        },
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/12345/shared_assets", ({ request }) => {
+        signRequests.push(new URL(request.url));
+        return HttpResponse.json({
+          id: 77,
+          post_url: "https://s3.test/upload",
+          fields: { key: "g/1/y.png", "Content-Type": "image/png" },
+        });
+      }),
+      http.post("https://s3.test/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77/finish_upload", () =>
+        HttpResponse.json({ id: 77 }),
+      ),
+    );
+
+  it("should sign with the privacy from the update body instead of looking it up", async () => {
+    const signRequests: URL[] = [];
+    replacesFileOf77(signRequests, []);
+
+    await client.sharedAssets.update(77, {
+      body: { asset: { is_private: true }, short_filename: "y.png" },
+      file: new ArrayBuffer(4),
+    });
+
+    // No GET handler is registered, so a lookup would fail the call as unhandled.
+    expect(signRequests[0]?.searchParams.get("is_private")).toBe("true");
+  });
+
+  it("should skip the metadata update when every field is undefined", async () => {
+    const signRequests: URL[] = [];
+    const updateRequests: string[] = [];
+    replacesFileOf77(signRequests, updateRequests);
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
+        HttpResponse.json({ id: 77, is_private: false }),
+      ),
+    );
+
+    await client.sharedAssets.update(77, {
+      body: { asset: { alt: undefined }, short_filename: "y.png" },
+      file: new ArrayBuffer(4),
+    });
+
+    expect(updateRequests).toEqual([]);
+    expect(signRequests).toHaveLength(1);
+  });
+
+  it("should fail without uploading when the API signs a different shared asset", async () => {
     let uploaded = false;
     server.use(
       http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>

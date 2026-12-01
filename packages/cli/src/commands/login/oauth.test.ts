@@ -120,6 +120,65 @@ describe("login --oauth", () => {
     warn.mockRestore();
   });
 
+  it("should print the granted permissions and spaces without terminal control sequences", async () => {
+    server.use(
+      http.post("https://mapi.storyblok.com/oauth/token", () =>
+        HttpResponse.json({
+          access_token: "sb_oat_x",
+          refresh_token: "sb_ort_x",
+          token_type: "bearer",
+          expires_in: 900,
+        }),
+      ),
+      http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
+        HttpResponse.json({
+          grant: {
+            scopes: ["stories:read\u001b[2J", "offline_access"],
+            app: { client_id: "cid", name: "Storyblok CLI" },
+            spaces: [{ id: 99, region: "eu\u001b]0;title\u0007" }],
+          },
+        }),
+      ),
+    );
+    const ok = vi.spyOn(getUI(), "ok").mockImplementation(() => {});
+
+    await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
+
+    const printed = ok.mock.calls.flat().join("\n");
+    expect(printed).toContain("stories:read, offline_access");
+    expect(printed).toContain("99 (eu)");
+    expect(printed).not.toContain("\u001b");
+    ok.mockRestore();
+  });
+
+  describe("in a CI environment", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    it("should point to a token login and still log in", async () => {
+      vi.stubEnv("CI", "true");
+      server.use(...grantScopes(["stories:read", "offline_access"]));
+      const info = vi.spyOn(getUI(), "info");
+
+      await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
+
+      expect(info.mock.calls.flat().join("\n")).toContain("storyblok login --token <token>");
+      expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("sb_oat_x");
+    });
+
+    it("should not point to a token login outside CI", async () => {
+      vi.stubEnv("CI", "");
+      server.use(...grantScopes(["stories:read", "offline_access"]));
+      const info = vi.spyOn(getUI(), "info");
+
+      await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
+
+      expect(info.mock.calls.flat().join("\n")).not.toContain("storyblok login --token");
+    });
+  });
+
   it("should say how long it waits for the browser and how to cancel", async () => {
     server.use(
       http.post("https://mapi.storyblok.com/oauth/token", () =>
@@ -186,6 +245,24 @@ describe("login --oauth", () => {
 
       expect(select).toHaveBeenCalledTimes(1);
       expect((await getOAuthEntry("us")).tokens?.access_token).toBe("sb_oat_x");
+    });
+
+    it("should say what the region decides and offer only the regions one login covers", async () => {
+      setInteractive(true);
+      vi.mocked(select).mockResolvedValueOnce("eu");
+      server.use(...loginSucceedsIn("mapi.storyblok.com"));
+
+      await loginCommand.parseAsync(["node", "test", "--oauth"]);
+
+      const prompt = vi.mocked(select).mock.calls[0][0];
+      expect(prompt.message).toMatch(/new spaces/i);
+      expect(prompt.message).toMatch(/EU, US, CA and AP/);
+      expect(prompt.choices.map((choice) => (choice as { value: string }).value)).toEqual([
+        "eu",
+        "us",
+        "ca",
+        "ap",
+      ]);
     });
 
     it("should log in to Europe without asking and say so outside an interactive terminal", async () => {

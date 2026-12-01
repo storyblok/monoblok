@@ -8,6 +8,7 @@ import { session } from "../../session";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
 import { performOAuthLogin } from "../../lib/oauth/login-flow";
 import type { OAuthLoginResult } from "../../lib/oauth/login-flow";
+import { toPrintable } from "../../lib/oauth/printable";
 
 /**
  * Result of an interactive login. OAuth logins carry no token here (the access
@@ -64,19 +65,7 @@ export async function performInteractiveLogin(options?: {
     let userRegion: RegionCode;
 
     if (strategy === "login-with-oauth") {
-      const region =
-        preSelectedRegion ||
-        (await select(
-          {
-            message: "Please select the region you would like to work in:",
-            choices: Object.values(regions).map((region: RegionCode) => ({
-              name: regionNames[region],
-              value: region,
-            })),
-            default: regions.EU,
-          },
-          stderrPromptContext,
-        ));
+      const region = preSelectedRegion || (await selectOAuthRegion());
       const result = await performOAuthLoginStrategy({ region, verbose });
       return result ? { authType: "oauth", region } : null;
     }
@@ -207,29 +196,25 @@ export async function performInteractiveLogin(options?: {
   }
 }
 
-const selectRegion = (): Promise<RegionCode> =>
+const selectOAuthRegion = (): Promise<RegionCode> =>
   select(
     {
-      message: "Please select the region you would like to work in:",
-      choices: Object.values(regions).map((region: RegionCode) => ({
-        name: regionNames[region],
-        value: region,
-      })),
+      message:
+        "Select the region for your OAuth login. New spaces are created there, and requests not tied to a space go there. One login covers spaces in EU, US, CA and AP.",
+      choices: Object.values(regions)
+        .filter((region) => region !== regions.CN)
+        .map((region) => ({ name: regionNames[region], value: region })),
       default: regions.EU,
     },
     stderrPromptContext,
   );
 
-/**
- * Picks the region for `login --oauth`: the given one, else the one the user selects. Outside
- * an interactive terminal it falls back to Europe and says so.
- */
 export async function resolveOAuthLoginRegion(region?: RegionCode): Promise<RegionCode> {
   if (region) {
     return region;
   }
   if (process.stdin.isTTY && process.stderr.isTTY) {
-    return selectRegion();
+    return selectOAuthRegion();
   }
   getUI().info(
     `No region given, so logging in to ${regionNames[regions.EU]} (${regions.EU}). Pass \`--region\` to log in to another region.`,
@@ -247,19 +232,22 @@ export async function performOAuthLoginStrategy(options: {
 }): Promise<OAuthLoginResult | null> {
   const { region, verbose = false } = options;
   const ui = getUI();
+  if (process.env.CI) {
+    ui.info(
+      "In CI, log in with a personal access token instead: `storyblok login --token <token>`.",
+    );
+  }
   try {
     const result = await performOAuthLogin({ region });
     const spaceList = result.spaces.length
-      ? result.spaces.map((space) => `${space.id} (${space.region})`).join(", ")
+      ? result.spaces.map((space) => toPrintable(`${space.id} (${space.region})`)).join(", ")
       : "none (grant is not space-scoped)";
     ui.ok(
       `Successfully logged in with OAuth in region ${chalk.hex(colorPalette.PRIMARY)(`${regionNames[region]} (${region})`)}.\n` +
-        `Granted permissions: ${result.scopes.join(", ")}\n` +
+        `Granted permissions: ${toPrintable(result.scopes.join(", "))}\n` +
         `Authorized spaces: ${spaceList}`,
       true,
     );
-    // Without offline access the grant carries no refresh token, so the login ends with
-    // its first access token.
     if (!result.scopes.includes("offline_access")) {
       ui.warn(
         'The authorization did not include "Stay connected", so this OAuth login ends in about 15 minutes. ' +

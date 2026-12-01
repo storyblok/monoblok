@@ -48,7 +48,7 @@ const resolveProvidedToken = async (): Promise<string> => {
   if (typeof oauthToken !== "function") {
     throw new TypeError("The mapi client was not given an OAuth token provider.");
   }
-  return oauthToken();
+  return oauthToken({});
 };
 
 describe("program preAction OAuth refresh", () => {
@@ -112,14 +112,13 @@ describe("program preAction OAuth refresh", () => {
       ),
     );
 
-    const { getMapiClient } = await import("./api");
     const { getProgram } = await import("./program");
     const program = getProgram();
     program.command("oauth-test-refresh-unavailable").action(() => {});
 
     await program.parseAsync(["node", "test", "oauth-test-refresh-unavailable"]);
 
-    await expect(resolveProvidedToken(getMapiClient)).resolves.toBe("sb_oat_old");
+    await expect(resolveProvidedToken()).resolves.toBe("sb_oat_old");
   });
 
   it("should refresh in the background before the token comes close to expiring", async () => {
@@ -135,14 +134,13 @@ describe("program preAction OAuth refresh", () => {
       ),
     );
 
-    const { getMapiClient } = await import("./api");
     const { getProgram } = await import("./program");
     const program = getProgram();
     program.command("oauth-test-background-refresh").action(() => {});
 
     await program.parseAsync(["node", "test", "oauth-test-background-refresh"]);
 
-    await expect(resolveProvidedToken(getMapiClient)).resolves.toBe("sb_oat_old");
+    await expect(resolveProvidedToken()).resolves.toBe("sb_oat_old");
     const { getOAuthEntry } = await import("./lib/oauth/store");
     await vi.waitFor(async () =>
       expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("sb_oat_new"),

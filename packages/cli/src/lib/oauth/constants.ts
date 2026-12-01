@@ -1,6 +1,7 @@
 export const OAUTH_CALLBACK_PORT = 4900;
 export const OAUTH_CALLBACK_PATH = "/oauth/callback";
 export const OAUTH_REDIRECT_URI = `http://localhost:${OAUTH_CALLBACK_PORT}${OAUTH_CALLBACK_PATH}`;
+export const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60_000;
 
 // Credentials of the first-party "Storyblok CLI" integration app, baked into the CLI so that
 // `login --oauth` needs no configuration. One app covers every region.

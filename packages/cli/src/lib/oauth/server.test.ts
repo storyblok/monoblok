@@ -88,4 +88,10 @@ describe("waitForCallback", () => {
     expect(error?.message).toContain("denied");
     expect(error?.message).not.toMatch(/\u001b|\u0007/);
   });
+
+  it("should tell the user how to retry when no callback arrives in time", async () => {
+    await expect(waitForCallback(4926, PATH, STATE, 10)).rejects.toThrow(
+      /Run `storyblok login --oauth` again/,
+    );
+  });
 });

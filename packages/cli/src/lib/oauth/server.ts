@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { stripVTControlCharacters } from "node:util";
 import { CommandError } from "../../utils";
+import { OAUTH_CALLBACK_TIMEOUT_MS } from "./constants";
 import { describePortConflict } from "./port";
 
 const page = (heading: string, message: string): string =>
@@ -32,7 +33,7 @@ export const waitForCallback = (
   port: number,
   path: string,
   expectedState: string,
-  timeoutMs = 300_000,
+  timeoutMs = OAUTH_CALLBACK_TIMEOUT_MS,
 ): Promise<{ code: string; state: string }> => {
   return new Promise((resolve, reject) => {
     let timer: NodeJS.Timeout;
@@ -88,7 +89,11 @@ export const waitForCallback = (
 
     timer = setTimeout(() => {
       server.close();
-      reject(new CommandError("Timed out waiting for the browser authorization callback."));
+      reject(
+        new CommandError(
+          "The browser did not return an authorization in time. Run `storyblok login --oauth` again.",
+        ),
+      );
     }, timeoutMs);
     timer.unref?.();
 

@@ -215,6 +215,7 @@ describe("migrations rollback command for content migration runs", () => {
 
   it("should keep the run open with --force when a block it would restore now sits elsewhere in the story", async () => {
     const warn = vi.spyOn(getUI(), "warn");
+    const info = vi.spyOn(getUI(), "info");
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     space.hasBlocks({ page: ["body"], grid: { items: "bloks" }, card: ["title"] });
     space.hasMigrations(["0001-wrap-page-body", wrapPageBody]);
@@ -234,6 +235,11 @@ describe("migrations rollback command for content migration runs", () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(
         "1 block could not be restored, because a block it held now sits elsewhere in the story: page root (body)",
+      ),
+    );
+    expect(info).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Rolled back 0 stories of run .*; 1 story not rolled back, because a block now sits elsewhere in it\.$/,
       ),
     );
     expect(error.mock.calls.flat().join("\n")).toContain("The run is only partly rolled back");

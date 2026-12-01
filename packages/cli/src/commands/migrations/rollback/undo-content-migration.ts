@@ -255,7 +255,10 @@ export async function rollbackContentMigrationRun({
   const tally = [
     republished.size > 0 &&
       `published the restored draft of ${plural(republished.size, "story", "stories")}`,
-    leftAsIs > 0 && `${plural(leftAsIs, "story", "stories")} left as changed since the run`,
+    leftAsIs > 0 &&
+      (force
+        ? `${plural(leftAsIs, "story", "stories")} not rolled back, because ${leftAsIs === 1 ? "a block now sits elsewhere in it" : "blocks now sit elsewhere in them"}`
+        : `${plural(leftAsIs, "story", "stories")} left as changed since the run`),
     nothingToUndo > 0 &&
       `${plural(nothingToUndo, "story", "stories")} had nothing left to roll back`,
     failed > 0 && `${plural(failed, "story", "stories")} failed`,

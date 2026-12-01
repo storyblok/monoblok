@@ -66,14 +66,17 @@ export async function performInteractiveLogin(options?: {
     if (strategy === "login-with-oauth") {
       const region =
         preSelectedRegion ||
-        (await select({
-          message: "Please select the region you would like to work in:",
-          choices: Object.values(regions).map((region: RegionCode) => ({
-            name: regionNames[region],
-            value: region,
-          })),
-          default: regions.EU,
-        }));
+        (await select(
+          {
+            message: "Please select the region you would like to work in:",
+            choices: Object.values(regions).map((region: RegionCode) => ({
+              name: regionNames[region],
+              value: region,
+            })),
+            default: regions.EU,
+          },
+          stderrPromptContext,
+        ));
       const result = await performOAuthLoginStrategy({ region, verbose });
       return result ? { authType: "oauth", region } : null;
     }

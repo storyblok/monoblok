@@ -158,9 +158,14 @@ describe("migrations rollback command for content migration runs", () => {
   });
 
   it("should fail when no run is recorded for the space", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
     await run("rollback");
 
     expect(process.exitCode).toBe(2);
+    expect(error.mock.calls.flat().join("\n")).toContain(
+      "No content migration runs or rollback files recorded for space",
+    );
   });
 
   it("should leave a block edited since the run as it is", async () => {
@@ -739,15 +744,21 @@ describe("migrations rollback command for rollback files", () => {
     );
   });
 
-  it("should not pick a rollback file as the most recent run", async () => {
+  it("should not pick a rollback file as the most recent run, and name the rollback files to pass instead", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     space.hasStories(storyWithCard());
     space.hasRollbackFile("card.1767225600000", { storyId: 1, name: "Home", content: before });
+    space.hasRollbackFile("hero.1767312000000", { storyId: 1, name: "Home", content: before });
 
     await run("rollback");
 
     expect(space.writes).toEqual([]);
-    expect(error.mock.calls.flat().join("\n")).toContain("Name a rollback file");
+    expect(process.exitCode).toBe(2);
+    const output = error.mock.calls.flat().join("\n");
+    expect(output).toContain("pass its rollback file name");
+    expect(output).toContain(
+      "Rollback files, most recent first: hero.1767312000000, card.1767225600000.",
+    );
   });
 
   it("should list rollback files beside recorded runs, oldest first", async () => {

@@ -15,7 +15,24 @@ import {
   storyAccess,
   toStoryForMigration,
 } from "../content-migrations";
+import { listRollbackFiles } from "./actions";
 import { warnAboutSchemaGaps } from "./schema-gaps";
+
+const LISTED_ROLLBACK_FILES = 5;
+
+/** Why a rollback without a run id found no run, pointing to the rollback files there are instead. */
+async function noRecordedRunMessage(space: string, path: string | undefined): Promise<string> {
+  const files = (await listRollbackFiles({ space, path })).reverse();
+  if (files.length === 0) {
+    return `No content migration runs or rollback files recorded for space ${space}.`;
+  }
+  const listed = files.slice(0, LISTED_ROLLBACK_FILES).map((file) => file.name);
+  const more =
+    files.length > listed.length
+      ? `, and ${files.length - listed.length} more; list them with "storyblok migrations list --space ${space}"`
+      : "";
+  return `No content migration runs recorded for space ${space}. To roll back a run of migration functions, pass its rollback file name, for example "storyblok migrations rollback ${listed[0]} --space ${space}". Rollback files, most recent first: ${listed.join(", ")}${more}.`;
+}
 
 export type RollbackContentMigrationRunOptions = {
   space: string;
@@ -49,7 +66,7 @@ export async function rollbackContentMigrationRun({
     if (!latest) {
       throw new CommandError(
         runs.length === 0
-          ? `No content migration runs recorded for space ${space}. Name a rollback file to roll back a run of migration functions; list them with "storyblok migrations list --space ${space}".`
+          ? await noRecordedRunMessage(space, path)
           : `Every content migration run recorded for space ${space} is already rolled back.`,
       );
     }

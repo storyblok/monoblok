@@ -21,6 +21,13 @@ const DEFAULT_REFRESH_WITHIN_MS = 120_000;
 /** The session cannot be refreshed any more; only a new login recovers it. */
 export class OAuthSessionExpiredError extends CommandError {}
 
+/** The login was authorized without `offline_access`, so it ends with its access token. */
+export const noRefreshTokenError = (region: RegionCode): OAuthSessionExpiredError =>
+  new OAuthSessionExpiredError(
+    "Your OAuth login has ended and cannot be renewed, because it was authorized without “Stay connected”. " +
+      `Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\` and keep “Stay connected” selected.`,
+  );
+
 interface RefreshOptions {
   /** Refresh unless the stored token is valid for longer than this. */
   refreshWithinMs?: number;
@@ -54,9 +61,7 @@ const doRefresh = async (
 
     const refreshToken = entry.tokens?.refresh_token;
     if (!refreshToken) {
-      throw new OAuthSessionExpiredError(
-        "No OAuth refresh token stored. Run `storyblok logout`, then `storyblok login --oauth`.",
-      );
+      throw noRefreshTokenError(region);
     }
 
     const client = resolveOAuthClient();

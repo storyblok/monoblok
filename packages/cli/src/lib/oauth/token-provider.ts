@@ -4,7 +4,8 @@ import { CommandError } from "../../utils";
 import { getLogger } from "../logger/logger";
 import { getUI } from "../ui";
 import { isExpiringSoon } from "./expiry";
-import { OAuthSessionExpiredError, refreshOAuthTokens } from "./refresh";
+import { noRefreshTokenError, OAuthSessionExpiredError, refreshOAuthTokens } from "./refresh";
+import { getOAuthEntry } from "./store";
 import type { OAuthTokens } from "./store";
 
 // Two windows, so a long-running command never stalls on a refresh it could have done
@@ -77,9 +78,26 @@ export const createOAuthTokenProvider = (
     }
   };
 
+  // A login authorized without “Stay connected” has no refresh token. Its token is served
+  // until it expires, without attempts at a refresh that cannot succeed.
+  let hasRefreshToken: boolean | undefined;
+  const canRefresh = async (): Promise<boolean> => {
+    hasRefreshToken ??= Boolean((await getOAuthEntry(region)).tokens?.refresh_token);
+    return hasRefreshToken;
+  };
+
   return async ({ rejectedToken }: TokenProviderContext = {}): Promise<string> => {
     if (rejectedToken) {
       return renewRejectedToken(rejectedToken);
+    }
+
+    if (isExpiringSoon(state.oauthExpiresAt, BACKGROUND_REFRESH_SKEW_MS) && !(await canRefresh())) {
+      if (state.oauthAccessToken && !isExpiringSoon(state.oauthExpiresAt, 0)) {
+        return state.oauthAccessToken;
+      }
+      const error = noRefreshTokenError(region);
+      reportRefreshFailure(error);
+      throw error;
     }
 
     if (isExpiringSoon(state.oauthExpiresAt, BLOCKING_REFRESH_SKEW_MS)) {

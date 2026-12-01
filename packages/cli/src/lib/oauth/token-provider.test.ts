@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { vol } from "memfs";
 import type { OAuthTokens } from "./store";
+
+vi.mock("node:fs");
+vi.mock("node:fs/promises");
 
 const refreshOAuthTokens = vi.fn();
 vi.mock("./refresh", async (importOriginal) => ({
@@ -22,6 +26,14 @@ const refreshedTo = (accessToken: string): OAuthTokens => ({
 describe("OAuth token provider", () => {
   beforeEach(() => {
     refreshOAuthTokens.mockReset();
+    vol.reset();
+    vol.fromJSON({
+      [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
+        version: 1,
+        activeRegion: "eu",
+        regions: { eu: { tokens: refreshedTo("sb_oat_old") } },
+      }),
+    });
   });
 
   it("should serve the stored token without refreshing while it is fresh", async () => {

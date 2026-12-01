@@ -2,27 +2,27 @@ import { getRegion } from "@storyblok/region-helper";
 import type { RegionCode } from "../../constants";
 import { managementApiRegions } from "../../constants";
 
-// An OAuth token is accepted by the API of every region except China, which runs its own
-// authorization server, but each regional API only serves the spaces it hosts.
-export const REGIONS_SHARING_GRANTS: ReadonlySet<RegionCode> = new Set(["eu", "us", "ca", "ap"]);
+// The API of each of these regions accepts a grant from any of them (ADR-0037).
+const REGIONS_SHARING_GRANTS: ReadonlySet<RegionCode> = new Set(["eu", "us", "ca", "ap"]);
 const SPACE_PATH = /^\/v1\/spaces\/(\d+)(?:\/|$)/;
+
+/** Whether the API of `region` accepts an OAuth login made in `loginRegion`. */
+export const grantCovers = (loginRegion: RegionCode, region: RegionCode): boolean =>
+  region === loginRegion ||
+  (REGIONS_SHARING_GRANTS.has(loginRegion) && REGIONS_SHARING_GRANTS.has(region));
 
 /**
  * Builds a request interceptor that sends each request for a space to the API of the region
- * its space ID encodes. Requests that target no space, such as listing spaces, stay on the
- * login region.
- * @param loginRegion - The region of the OAuth login.
+ * its space ID encodes, which is the only one that serves it. Requests that target no space,
+ * such as listing spaces, stay on the login region.
  */
 export const routeToSpaceRegion =
   (loginRegion: RegionCode) =>
   async (request: Request): Promise<Request> => {
-    if (!REGIONS_SHARING_GRANTS.has(loginRegion)) {
-      return request;
-    }
     const url = new URL(request.url);
     const spaceId = url.pathname.match(SPACE_PATH)?.[1];
     const spaceRegion = spaceId ? getRegion(spaceId) : undefined;
-    if (!spaceRegion || spaceRegion === loginRegion || !REGIONS_SHARING_GRANTS.has(spaceRegion)) {
+    if (!spaceRegion || spaceRegion === loginRegion || !grantCovers(loginRegion, spaceRegion)) {
       return request;
     }
 

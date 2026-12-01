@@ -626,7 +626,57 @@ describe("assets.update() with file replacement", () => {
     });
 
     expect(requestLog).toEqual(["sign", "s3-upload", "finalize"]);
-    expect(capturedSignQuery).toEqual({ filename: "hero-v2.png" });
+    expect(capturedSignQuery).toEqual({ filename: "hero-v2.png", id: "789" });
+  });
+
+  it("should replace the file of the existing asset instead of creating a new asset", async () => {
+    const EXISTING_ASSET_ID = 789;
+    const NEW_ASSET_ID = 1001;
+    const assetIdsInSpace = new Set([EXISTING_ASSET_ID]);
+    const finishedAssetIds: number[] = [];
+    const updatedAssetIds: number[] = [];
+
+    server.use(
+      // Like the API: signing with `id` re-signs that asset, signing without it starts a new one.
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", ({ request }) => {
+        const requestedId = new URL(request.url).searchParams.get("id");
+        const id = requestedId ? Number(requestedId) : NEW_ASSET_ID;
+        assetIdsInSpace.add(id);
+        return HttpResponse.json({ ...mockSignedResponse, id });
+      }),
+      http.post("https://s3.example.com/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id/finish_upload",
+        ({ params }) => {
+          finishedAssetIds.push(Number(params.asset_id));
+          return HttpResponse.json({ message: "OK" });
+        },
+      ),
+      http.patch(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id",
+        ({ params }) => {
+          updatedAssetIds.push(Number(params.asset_id));
+          return new HttpResponse(null, { status: 204 });
+        },
+      ),
+    );
+
+    const client = createManagementApiClient({
+      personalAccessToken: "test-token",
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+    });
+    const file = new Blob(["new-png-data"], { type: "image/png" });
+
+    await client.assets.update(EXISTING_ASSET_ID, {
+      body: { short_filename: "hero.png", asset: { alt: "Hero" } },
+      file,
+    });
+
+    expect([...assetIdsInSpace]).toEqual([EXISTING_ASSET_ID]);
+    expect(finishedAssetIds).toEqual([EXISTING_ASSET_ID]);
+    expect(updatedAssetIds).toEqual([EXISTING_ASSET_ID]);
   });
 
   it("should replace file and update metadata when both are provided", async () => {

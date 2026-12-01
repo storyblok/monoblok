@@ -50,6 +50,14 @@ export type AssetUploadRequest = {
  */
 export type AssetCreate = AssetUploadRequest & NonNullable<UpdateAssetData["body"]["asset"]>;
 
+/**
+ * Query params accepted by `POST /v1/spaces/{space_id}/assets` (the sign call
+ * that starts an upload). The OpenAPI spec omits `id`: passing it re-signs an
+ * upload for an *existing* asset, which is how `update()` replaces a file in
+ * place instead of creating a new asset.
+ */
+type SignAssetQuery = CreateAssetData["query"] & { id?: number };
+
 /** Uploads the file to S3 using the signed fields from step 1. */
 export async function uploadToS3(
   signedResponse: { post_url?: string; fields?: Record<string, unknown> },
@@ -322,12 +330,13 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
 
       if (file !== undefined) {
         const { short_filename, ...assetBody } = body;
+        const signQuery: SignAssetQuery = { filename: short_filename, id: assetId };
         const signResult = await wrapRequest<CreateAssetResponses[200], true>(
           () =>
             mapi.createAsset({
               client,
               path: { space_id: resolvedSpaceId },
-              query: { filename: short_filename },
+              query: signQuery,
               signal,
               throwOnError: true,
               ...kyOpts,

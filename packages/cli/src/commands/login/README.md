@@ -59,20 +59,17 @@ with `storyblok login --token <token> --region cn`. Without `--region`, `login -
 region in an interactive terminal and logs in to `eu` otherwise. `storyblok create` creates new
 spaces in the region you logged in to.
 
-The CLI ships with its own OAuth client, so there is nothing to configure. To authorize against your
-own OAuth app instead, for example while developing against a self-hosted instance, set
+The CLI ships with its own OAuth app, so there is nothing to configure. The app's client secret is
+visible in the published package by design: PKCE protects the login, not the secret. To authorize
+against your own OAuth app instead, for example while developing against a self-hosted instance, set
 `STORYBLOK_OAUTH_CLIENT_ID` and `STORYBLOK_OAUTH_CLIENT_SECRET`.
-
-The client credentials the CLI ships with belong to a public OAuth client, so its client secret is
-not confidential and is visible in the published package by design. Authorization is protected by
-PKCE and a loopback redirect URI, not by keeping that value hidden.
 
 ## Notes
 
 - OAuth login needs port 4900 free while you authorize, because the OAuth app registers
   `http://localhost:4900/oauth/callback` as its only redirect URI
 - Credentials are stored readable only by you: personal access tokens in
-  `~/.storyblok/credentials.json`, OAuth sessions in `~/.storyblok/oauth.json`
+  `~/.storyblok/credentials.json`, OAuth logins in `~/.storyblok/oauth.json`
 - The region setting will be used for all subsequent CLI commands
 - If you're already logged in, you'll need to logout first to switch accounts
 - For CI environments, it's recommended to use the `--token` option

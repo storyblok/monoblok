@@ -8,9 +8,10 @@ const page = (heading: string, message: string): string =>
 <h1>${heading}</h1><p>${message}</p>
 </body></html>`;
 
-const SUCCESS_PAGE = page(
+// Served before the CLI exchanges the code, which can still fail, so it claims nothing.
+const CALLBACK_PAGE = page(
   "Storyblok CLI",
-  "Authorization received. You can close this tab and return to the terminal.",
+  "Return to the terminal to finish logging in. You can close this tab.",
 );
 const ERROR_PAGE = page(
   "Storyblok CLI",
@@ -81,7 +82,7 @@ export const waitForCallback = (
       }
 
       res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(SUCCESS_PAGE);
+      res.end(CALLBACK_PAGE);
       resolve({ code, state });
     });
 

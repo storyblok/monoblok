@@ -2766,6 +2766,49 @@ describe("expandBlock", () => {
     });
   });
 
+  it("should address a block by the name it had before a renameBlock in the same migration", () => {
+    const renamedFirst = defineMigration<TestSchema>({
+      ops: [
+        renameBlock({ block: "intro", to: "hero" }),
+        expandBlock({ block: "intro" }, (intro: Record<string, unknown>) => [
+          intro,
+          spacer(String(intro._uid), "after"),
+        ]),
+      ],
+    });
+
+    const result = runMigrationOnStory(renamedFirst, story());
+
+    expect(result.content).toEqual({
+      _uid: "root",
+      component: "page",
+      body: [
+        { _uid: "a", component: "hero", headline: "one" },
+        { _uid: "a-after", component: "spacer" },
+        { _uid: "b", component: "card", title: "two" },
+      ],
+    });
+    expect(result.nonIdempotent).toEqual([]);
+  });
+
+  it("should not expand a block the migration created", () => {
+    const createsIntro = defineMigration<TestSchema>({
+      ops: [
+        alterBlock({ block: "page" }, (page: Record<string, unknown>) => ({
+          ...page,
+          body: [...(page.body as unknown[]), { _uid: "new", component: "intro" }],
+        })),
+        expandBlock({ block: "intro" }, () => []),
+      ],
+    });
+
+    const result = runMigrationOnStory(createsIntro, story());
+
+    expect(result.content).toMatchObject({
+      body: [{ _uid: "b" }, { _uid: "new", component: "intro" }],
+    });
+  });
+
   it("should find nothing to do for a story's root block, which sits in no list", () => {
     const result = runMigrationOnStory(
       defineMigration<TestSchema>({

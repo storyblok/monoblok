@@ -576,11 +576,11 @@ type ScopedOp = { op: MigrationOp; index: number };
 function expandBlocks(
   value: unknown,
   ops: readonly ScopedOp[],
-  chain: readonly string[],
+  originOf: (block: AnyBlock) => Origin | undefined,
   report: PassReport,
 ): unknown {
   if (Array.isArray(value)) {
-    const items = value.map((item) => expandBlocks(item, ops, chain, report));
+    const items = value.map((item) => expandBlocks(item, ops, originOf, report));
     if (!items.some(isBlock)) return items;
 
     let expanded = false;
@@ -590,7 +590,9 @@ function expandBlocks(
         out.push(item);
         continue;
       }
-      const match = ops.find(({ op }) => op.block === item.component && inScope(op, chain));
+      const origin = originOf(item);
+      const match =
+        origin && ops.find(({ op }) => op.block === origin.component && inScope(op, origin.chain));
       if (!match) {
         out.push(item);
         continue;
@@ -613,15 +615,16 @@ function expandBlocks(
 
   if (typeof value === "object" && value !== null) {
     const holder = value as Record<string, unknown>;
-    const nextChain = isBlock(value) ? [...chain, value.component] : chain;
     for (const key of Object.keys(holder)) {
-      holder[key] = expandBlocks(holder[key], ops, nextChain, report);
+      holder[key] = expandBlocks(holder[key], ops, originOf, report);
     }
     return holder;
   }
 
   return value;
 }
+
+type Origin = { component: string; chain: readonly string[] };
 
 type PassReport = {
   matched: Set<string>;
@@ -656,7 +659,6 @@ function runPass(
     refusedOps: [],
   };
 
-  type Origin = { component: string; chain: readonly string[] };
   const byObject = new WeakMap<object, Origin>();
   const byUid = new Map<string, Origin>();
   for (const { block, chain } of walkBlocks(content)) {
@@ -665,13 +667,15 @@ function runPass(
     if (!byUid.has(block._uid)) byUid.set(block._uid, origin);
   }
 
+  const originOf = (block: AnyBlock) => byObject.get(block) ?? byUid.get(block._uid);
+
   ops.forEach((op, index) => {
     if (op.kind === "expandBlock") return;
     // The space holds the block under the name the migration leaves it with.
     const spaceName = renamedBy(ops, op.block);
     const isTranslatable = (field: string) => options.isTranslatable?.(spaceName, field);
     for (const { block } of walkBlocks(content)) {
-      const origin = byObject.get(block) ?? byUid.get(block._uid);
+      const origin = originOf(block);
       if (!origin || op.block !== origin.component || !inScope(op, origin.chain)) continue;
       report.matched.add(block._uid);
       const before = structuredClone(comparableKeys(block));
@@ -692,7 +696,7 @@ function runPass(
   const expansions = ops
     .map((op, index) => ({ op, index }))
     .filter(({ op }) => op.kind === "expandBlock");
-  if (expansions.length > 0) expandBlocks(content, expansions, [], report);
+  if (expansions.length > 0) expandBlocks(content, expansions, originOf, report);
 
   return report;
 }

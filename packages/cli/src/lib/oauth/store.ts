@@ -93,10 +93,13 @@ export const getOAuthEntry = async (region: RegionCode): Promise<OAuthRegionEntr
 export const getOAuthActiveRegion = async (): Promise<RegionCode | undefined> =>
   getStore(await readCredentialsFile(oauthPath())).activeRegion;
 
-export const hasAnyOAuthSession = async (): Promise<boolean> => {
+export const getOAuthSessionRegions = async (): Promise<RegionCode[]> => {
   const { regions } = getStore(await readCredentialsFile(oauthPath()));
-  return Object.values(regions).some((entry) => Boolean(entry?.tokens?.access_token));
+  return regionCodes.filter((region) => Boolean(regions[region]?.tokens?.access_token));
 };
+
+export const hasAnyOAuthSession = async (): Promise<boolean> =>
+  (await getOAuthSessionRegions()).length > 0;
 
 export const getOAuthClientFromEnv = (): OAuthClientCredentials | null => {
   const clientId = process.env.STORYBLOK_OAUTH_CLIENT_ID;

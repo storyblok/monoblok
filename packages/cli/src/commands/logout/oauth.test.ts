@@ -5,7 +5,8 @@ import { setupServer } from "msw/node";
 
 import "../../index";
 import { logoutCommand } from "./index";
-import { getOAuthEntry } from "../../lib/oauth/store";
+import { getOAuthEntry, updateOAuthEntry } from "../../lib/oauth/store";
+import { getUI } from "../../lib/ui";
 import { OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET } from "../../lib/oauth/constants";
 
 vi.mock("node:fs");
@@ -14,6 +15,11 @@ vi.mock("node:fs/promises");
 // needs the real session logic here so `authType` becomes 'oauth' and `clearOAuthSession`
 // genuinely clears the store, matching the technique used in `src/session.oauth.test.ts`.
 vi.unmock("../../session");
+
+const captureOutput = () => ({
+  ok: vi.spyOn(getUI(), "ok").mockImplementation(() => {}),
+  warn: vi.spyOn(getUI(), "warn").mockImplementation(() => {}),
+});
 
 const revokeRequests: string[] = [];
 const server = setupServer(
@@ -58,6 +64,10 @@ describe("logout with an oauth session", () => {
   });
   afterEach(() => {
     vol.reset();
+    vi.restoreAllMocks();
+    delete process.env.STORYBLOK_LOGIN;
+    delete process.env.STORYBLOK_TOKEN;
+    delete process.env.STORYBLOK_REGION;
     delete process.env.STORYBLOK_OAUTH_CLIENT_ID;
     delete process.env.STORYBLOK_OAUTH_CLIENT_SECRET;
   });
@@ -102,5 +112,61 @@ describe("logout with an oauth session", () => {
     expect(body.get("client_id")).toBe(OAUTH_CLIENT_ID);
     expect(body.get("client_secret")).toBe(OAUTH_CLIENT_SECRET);
     expect(await getOAuthEntry("eu")).toEqual({});
+  });
+
+  describe("when another credential still logs the CLI in", () => {
+    const tokens = { auth_type: "oauth" as const, access_token: "sb_oat_us", expires_at: "x" };
+
+    it("should report a successful logout when nothing else is left", async () => {
+      const output = captureOutput();
+
+      await logoutCommand.parseAsync(["node", "test"]);
+
+      expect(output.ok).toHaveBeenCalledWith(expect.stringContaining("logged out"), true);
+      expect(output.warn).not.toHaveBeenCalled();
+    });
+
+    it("should name the oauth session a removed personal access token shadowed", async () => {
+      vol.fromJSON({
+        [`${process.env.HOME}/.storyblok/credentials.json`]: JSON.stringify({
+          "api.storyblok.com": { login: "me@example.com", password: "pat", region: "eu" },
+        }),
+      });
+      const output = captureOutput();
+
+      await logoutCommand.parseAsync(["node", "test"]);
+
+      expect(output.ok).not.toHaveBeenCalled();
+      expect(output.warn).toHaveBeenLastCalledWith(
+        expect.stringMatching(/still logged in with an OAuth session \(eu\).*storyblok logout/),
+      );
+    });
+
+    it("should name the oauth session of another region", async () => {
+      await updateOAuthEntry("us", { tokens });
+      const output = captureOutput();
+
+      await logoutCommand.parseAsync(["node", "test"]);
+
+      expect(await getOAuthEntry("eu")).toEqual({});
+      expect(output.ok).not.toHaveBeenCalled();
+      expect(output.warn).toHaveBeenLastCalledWith(
+        expect.stringMatching(/still logged in with an OAuth session \(us\)/),
+      );
+    });
+
+    it("should tell the user to unset credential environment variables", async () => {
+      process.env.STORYBLOK_LOGIN = "me@example.com";
+      process.env.STORYBLOK_TOKEN = "pat";
+      process.env.STORYBLOK_REGION = "eu";
+      const output = captureOutput();
+
+      await logoutCommand.parseAsync(["node", "test"]);
+
+      expect(output.ok).not.toHaveBeenCalled();
+      expect(output.warn).toHaveBeenLastCalledWith(
+        expect.stringMatching(/STORYBLOK_TOKEN environment variables.*Unset/),
+      );
+    });
   });
 });

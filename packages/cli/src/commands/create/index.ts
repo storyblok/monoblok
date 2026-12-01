@@ -6,7 +6,7 @@ import {
   sessionCredential,
   toHumanReadable,
 } from "../../utils";
-import { colorPalette, commands, type RegionCode, regions } from "../../constants";
+import { colorPalette, commands, type RegionCode, regionNames, regions } from "../../constants";
 import { type InteractiveLoginResult, performInteractiveLogin } from "../login/helpers";
 import { getProgram } from "../../program";
 import type { CreateOptions } from "./constants";
@@ -26,6 +26,13 @@ import { createSpace, type SpaceCreate, type SpaceCreateQuery } from "../spaces"
 import type { User } from "../user/actions";
 import { getUser } from "../user/actions";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
+import { loginCommandFor } from "../../lib/oauth/space-guard";
+
+const describeRegion = (region: RegionCode): string => `${regionNames[region]} (${region})`;
+
+const oauthRegionMismatchMessage = (requested: RegionCode, loginRegion: RegionCode): string =>
+  `Cannot create a space in region "${requested}": with an OAuth login, the CLI creates new spaces in the region you logged in to, ${describeRegion(loginRegion)}. ` +
+  `To create it in ${describeRegion(requested)}, run \`storyblok logout\`, then \`${loginCommandFor(requested)}\`. Or drop \`--region\` to create it in ${describeRegion(loginRegion)}.`;
 
 // Helper to show next steps and project ready message
 function showNextSteps(technologyTemplate: string, finalProjectPath: string) {
@@ -136,7 +143,9 @@ export const createCommand = program
       if (options.region && options.region !== region) {
         handleError(
           new CommandError(
-            `Cannot create space in region "${options.region}". Your account is configured for region "${region}". Space creation must use your account's region.`,
+            state.authType === "oauth" && region
+              ? oauthRegionMismatchMessage(options.region, region)
+              : `Cannot create space in region "${options.region}". Your account is configured for region "${region}". Space creation must use your account's region.`,
           ),
         );
         return;

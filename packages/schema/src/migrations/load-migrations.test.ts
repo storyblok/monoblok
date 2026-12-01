@@ -60,4 +60,10 @@ describe("loadMigrations", () => {
       [],
     );
   });
+
+  it("should fail for a directory it cannot read instead of reporting no migrations", async () => {
+    const notADirectory = path.join(spaceMigrations, "0001-rename-card-title.ts");
+
+    await expect(loadMigrations(notADirectory, importDefault)).rejects.toThrow(/ENOTDIR/);
+  });
 });

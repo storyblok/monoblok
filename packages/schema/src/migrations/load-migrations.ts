@@ -71,7 +71,10 @@ export function selectMigrationFiles(directory: string, filenames: string[]): Mi
 
 export async function discoverMigrations(directory: string): Promise<MigrationFile[]> {
   const { readdir } = await import("node:fs/promises");
-  const filenames = await readdir(directory).catch((): string[] => []);
+  const filenames = await readdir(directory).catch((error: unknown): string[] => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    throw error;
+  });
   return selectMigrationFiles(directory, filenames);
 }
 

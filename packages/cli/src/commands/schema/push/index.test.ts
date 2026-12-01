@@ -2874,6 +2874,44 @@ describe("schema push command", () => {
         );
         expect(migration).toContain("removeField({ block: 'person', field: 'sub' })");
       });
+
+      describe("onto a new required field", () => {
+        beforeEach(() => {
+          preconditions.hasLocalSchema({
+            components: [person({ display_name: { type: "text", pos: 0, required: true } })] as any,
+            datasources: [],
+          });
+          preconditions.hasRemoteComponents([person({ nickname: { type: "text", pos: 0 } })]);
+        });
+
+        it("should move the field and fill it in blocks that lack the old field", async () => {
+          await push("--migrations", "--rename", "person.nickname:display_name");
+
+          const source = writtenFile(`migrations/${DEFAULT_SPACE}/person.20261016090503.js`);
+          // oxlint-disable-next-line no-new-func
+          const migrate = new Function(
+            source!.replace("export default function", "return function"),
+          )();
+          expect(migrate({ _uid: "1", component: "person", nickname: "Ada" })).toEqual({
+            _uid: "1",
+            component: "person",
+            display_name: "Ada",
+          });
+          expect(migrate({ _uid: "2", component: "person" })).toEqual({
+            _uid: "2",
+            component: "person",
+            display_name: "",
+          });
+        });
+
+        it("should add the field after the rename in a typed migration", async () => {
+          await push("--migration-format", "typed", "--rename", "person.nickname:display_name");
+
+          expect(writtenFile("20261016090503-update-person.ts")).toMatch(
+            /renameField\(\{ block: 'person', field: 'nickname', to: 'display_name' \}\),[\s\S]*addField\(\s*\{ block: 'person', field: 'display_name' \}/,
+          );
+        });
+      });
     });
 
     it("should warn that --no-renames overrides --yes", async () => {
@@ -3350,12 +3388,17 @@ describe("schema push command", () => {
 
     const migration = writtenFile("20261016090503-update-teaser.ts");
     expect(commentsIn(migration)).toContain(
-      "TODO: if 'title' was renamed to 'headline', replace this removeField and the addField of 'headline' with renameField, or the content of 'title' is lost.",
+      "TODO: if 'title' was renamed to 'headline', replace this removeField with renameField, or the content of 'title' is lost.",
     );
     expect(migration).toMatch(/lost\.\n\s+removeField\(\{ block: 'teaser', field: 'title' \}\),/);
+    // Replacing the removeField with renameField keeps the addField after it,
+    // which fills headline in blocks that lack title.
+    expect(migration).toMatch(
+      /removeField\(\{ block: 'teaser', field: 'title' \}\),[\s\S]*addField\(\s*\{ block: 'teaser', field: 'headline' \}/,
+    );
   });
 
-  it("should name, for each possible rename of a removed field, only the ops the migration holds", async () => {
+  it("should name each new field of the removed field's type as a possible rename", async () => {
     preconditions.hasLocalSchema({
       components: [
         makeMockComponent({
@@ -3397,7 +3440,7 @@ describe("schema push command", () => {
 
     const migration = writtenFile("20261016090503-update-author.ts");
     expect(commentsIn(migration)).toContain(
-      "TODO: if 'x_account' was renamed to 'x_handle', replace this removeField with renameField; if it was renamed to 'role', replace this removeField and the addField of 'role' with renameField. Otherwise, the content of 'x_account' is lost.",
+      "TODO: if 'x_account' was renamed to 'x_handle' or 'role', replace this removeField with renameField, or the content of 'x_account' is lost.",
     );
     expect(migration).not.toContain("addField({ block: 'author', field: 'x_handle'");
     expect(migration).not.toContain("'avatar'");

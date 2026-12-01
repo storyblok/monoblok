@@ -85,9 +85,9 @@ export function checkDeclaredRenames(
 
 /**
  * Replaces whatever detection made of a renamed field, a removal, a split or
- * a rename onto another field, with the rename `--rename` declared. A rename
- * onto a new required field also drops the backfill of that field, since the
- * rename fills it.
+ * a rename onto another field, with the rename `--rename` declared. A new
+ * required field keeps its backfill after the rename, for blocks that lack
+ * the renamed field.
  */
 export function applyDeclaredRenames(
   changes: ComponentBreakingChanges[],
@@ -97,9 +97,8 @@ export function applyDeclaredRenames(
     const comp = changes.find((candidate) => candidate.componentName === block);
     const consumes = (change: BreakingChange): boolean =>
       (change.kind === "rename" && (change.oldField === field || change.field === to)) ||
-      ((change.kind === "removed" || change.kind === "split") && change.field === field) ||
-      (change.kind === "required_added" && change.field === to);
-    if (!comp?.changes.some((change) => change.kind !== "required_added" && consumes(change))) {
+      ((change.kind === "removed" || change.kind === "split") && change.field === field);
+    if (!comp?.changes.some(consumes)) {
       throw new CommandError(
         `--rename ${describe({ block, field, to })} doesn't match a field this push removes from ${block}.`,
       );

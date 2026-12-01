@@ -202,7 +202,10 @@ export function detectRenames(
       );
       continue;
     }
-    splits.push({ field: removedField.field, into: comparable.map((c) => c.field) });
+    const into = added
+      .map((addedField) => addedField.field)
+      .filter((field) => comparable.some((candidate) => candidate.field === field));
+    splits.push({ field: removedField.field, into });
     usedRemoved.add(removedField.field);
     for (const candidate of comparable) usedAdded.add(candidate.field);
   }

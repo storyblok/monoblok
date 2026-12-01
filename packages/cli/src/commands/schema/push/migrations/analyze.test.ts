@@ -230,6 +230,18 @@ describe("detectRenames", () => {
     expect(result.unmatchedAdded).toEqual([{ field: "role", type: "text", required: false }]);
   });
 
+  it("should list a split's new fields in schema order, whichever name fits closer", () => {
+    const removed = [{ field: "full_name", type: "text" }];
+    const added = [
+      { field: "first_name", type: "text", required: false },
+      { field: "last_name", type: "text", required: false },
+    ];
+
+    const result = detectRenames(removed, added);
+
+    expect(result.splits).toEqual([{ field: "full_name", into: ["first_name", "last_name"] }]);
+  });
+
   it.each([
     ["first_name", "last_name"],
     ["last_name", "first_name"],

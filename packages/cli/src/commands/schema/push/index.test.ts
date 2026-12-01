@@ -2566,6 +2566,22 @@ describe("schema push command", () => {
       expect(migration).not.toContain("renameField({");
     });
 
+    it("should list a split's new fields in the order the schema defines them", async () => {
+      preconditions.hasLocalSchema({
+        components: [
+          quote({ first_name: { type: "text", pos: 0 }, last_name: { type: "text", pos: 1 } }),
+        ] as any,
+        datasources: [],
+      });
+      preconditions.hasRemoteComponents([quote({ full_name: { type: "text", pos: 0 } })]);
+
+      await push("--migration-format", "typed", "--migrations");
+
+      expect(writtenFile("20261016090503-update-quote.ts")).toContain(
+        "splitField({ block: 'quote', field: 'full_name', into: ['first_name', 'last_name'] }",
+      );
+    });
+
     it("should leave the pairing to the migration author when two removed fields fit two new fields equally well", async () => {
       preconditions.hasLocalSchema({
         components: [

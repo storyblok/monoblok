@@ -1,6 +1,7 @@
 import { mkdir, rmdir, stat, utimes } from "node:fs/promises";
 import { join, parse } from "pathe";
 import { CommandError } from "./utils";
+import { FileSystemError } from "./utils/error/filesystem-error";
 import { getStoryblokGlobalPath, readFile, writeFileAtomic } from "./utils/filesystem";
 
 // `credentials.json` holds the PAT entries and `oauth.json` the OAuth sessions of every
@@ -130,11 +131,22 @@ const isCredentialsFile = (value: unknown): value is CredentialsFile =>
 
 /**
  * Reads the credentials file. Returns an empty object when it does not exist yet, cannot be
- * parsed, or holds anything but an object, so a corrupt file never crashes a command.
+ * parsed, or holds anything but an object, so a corrupt file never crashes a command. Any
+ * other read failure throws: a caller writing back what it read would otherwise replace the
+ * file's sessions with nothing.
  */
 export const readCredentialsFile = async (filePath: string): Promise<CredentialsFile> => {
+  let content: string;
   try {
-    const parsed: unknown = JSON.parse(await readFile(filePath));
+    content = await readFile(filePath);
+  } catch (error) {
+    if (error instanceof FileSystemError && error.code === "ENOENT") {
+      return {};
+    }
+    throw error;
+  }
+  try {
+    const parsed: unknown = JSON.parse(content);
     return isCredentialsFile(parsed) ? parsed : {};
   } catch {
     return {};

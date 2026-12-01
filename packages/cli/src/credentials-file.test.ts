@@ -153,4 +153,34 @@ describe("credentials file", () => {
 
     expect(await readCredentialsFile(credentialsPath)).toEqual({});
   });
+
+  it("should read a missing file as empty", async () => {
+    expect(await readCredentialsFile(credentialsPath)).toEqual({});
+  });
+
+  it.each(["EACCES", "EIO", "EMFILE"])(
+    "should fail rather than read the file as empty when reading it fails with %s",
+    async (code) => {
+      vol.fromJSON({ [credentialsPath]: JSON.stringify({ pat: "token" }) });
+      vi.spyOn(fs.promises, "readFile").mockRejectedValueOnce(
+        Object.assign(new Error(`${code}: read failed`), { code }),
+      );
+
+      await expect(readCredentialsFile(credentialsPath)).rejects.toMatchObject({ code });
+    },
+  );
+
+  it("should not rewrite the file from a failed read", async () => {
+    vol.fromJSON({ [credentialsPath]: JSON.stringify({ pat: "token" }) });
+    vi.spyOn(fs.promises, "readFile").mockRejectedValueOnce(
+      Object.assign(new Error("EIO: read failed"), { code: "EIO" }),
+    );
+
+    await expect(
+      updateCredentialsFile((credentials) => ({ ...credentials, other: "x" }), credentialsPath),
+    ).rejects.toMatchObject({ code: "EIO" });
+    expect(JSON.parse(vol.readFileSync(credentialsPath, "utf8") as string)).toEqual({
+      pat: "token",
+    });
+  });
 });

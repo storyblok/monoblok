@@ -1,5 +1,5 @@
-import { stripVTControlCharacters } from "node:util";
 import { CommandError } from "../../utils";
+import { toPrintable } from "./printable";
 
 export const LOG_IN_AGAIN = "Run `storyblok login --oauth` again.";
 
@@ -28,7 +28,7 @@ export const oauthRequestError = ({
   remedy,
 }: FailedOAuthRequest): CommandError => {
   if (status === NO_RESPONSE) {
-    const detail = cause ? ` (${stripVTControlCharacters(cause)})` : "";
+    const detail = cause ? ` (${toPrintable(cause)})` : "";
     return new CommandError(
       `Could not reach Storyblok to ${action}${detail}. Check your network connection and try again.`,
     );
@@ -39,7 +39,7 @@ export const oauthRequestError = ({
     );
   }
   if (status >= FIRST_CLIENT_ERROR) {
-    const detail = reason ? stripVTControlCharacters(reason) : `HTTP ${status}`;
+    const detail = reason ? toPrintable(reason) : `HTTP ${status}`;
     return new CommandError(
       `Storyblok refused to ${action} (${detail}).${remedy ? ` ${remedy}` : ""}`,
     );

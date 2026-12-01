@@ -165,39 +165,14 @@ export type ManagementApiClientConfig<ThrowOnError extends boolean = false> = To
 const asBearer = (token: string): string =>
   token.startsWith("Bearer ") ? token : `Bearer ${token}`;
 
-async function resolveAuthorizationHeader(
-  config: ManagementApiClientConfig<boolean>,
-): Promise<string | undefined> {
+type Credential = { token: TokenProvider; toHeader: (token: string) => string };
+
+function getCredential(config: ManagementApiClientConfig<boolean>): Credential | undefined {
   if (config.personalAccessToken) {
-    return typeof config.personalAccessToken === "function"
-      ? await config.personalAccessToken()
-      : config.personalAccessToken;
+    return { token: config.personalAccessToken, toHeader: (token) => token };
   }
   if (config.oauthToken) {
-    return asBearer(
-      typeof config.oauthToken === "function" ? await config.oauthToken() : config.oauthToken,
-    );
-  }
-  return undefined;
-}
-
-// A function-valued credential must be resolved per request, not once at construction:
-// OAuth access tokens expire mid-run and the refreshed one has to reach the wire.
-function hasTokenProvider(config: ManagementApiClientConfig<boolean>): boolean {
-  return (
-    typeof config.personalAccessToken === "function" || typeof config.oauthToken === "function"
-  );
-}
-
-function getStaticAuthorizationHeader(
-  config: ManagementApiClientConfig<boolean>,
-): string | undefined {
-  const { personalAccessToken, oauthToken } = config;
-  if (typeof personalAccessToken === "string") {
-    return personalAccessToken;
-  }
-  if (typeof oauthToken === "string") {
-    return asBearer(oauthToken);
+    return { token: config.oauthToken, toHeader: asBearer };
   }
   return undefined;
 }
@@ -225,8 +200,9 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
   } = config;
 
   const throttleManager = createThrottleManager(rateLimit ?? {});
-  const resolvesTokenPerRequest = hasTokenProvider(config);
-  const authHeader = getStaticAuthorizationHeader(config);
+  const credential = getCredential(config);
+  const authHeader =
+    typeof credential?.token === "string" ? credential.toHeader(credential.token) : undefined;
 
   const client: Client = createClient(
     createConfig({
@@ -253,11 +229,14 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
     }),
   );
 
-  if (resolvesTokenPerRequest) {
+  // A function-valued credential is resolved per request, not once at construction:
+  // OAuth access tokens expire mid-run and the refreshed one has to reach the wire.
+  if (typeof credential?.token === "function") {
+    const { token: resolveToken, toHeader } = credential;
     client.interceptors.request.use(async (request: Request) => {
-      const header = await resolveAuthorizationHeader(config);
-      if (header) {
-        request.headers.set("Authorization", header);
+      const token = await resolveToken();
+      if (token) {
+        request.headers.set("Authorization", toHeader(token));
       }
       return request;
     });

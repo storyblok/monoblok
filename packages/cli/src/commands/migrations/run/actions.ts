@@ -108,10 +108,13 @@ export function applyMigrationToAllBlocks(
   }
 
   if (migrationTargetsComponent(migrationFilename, content.component)) {
-    const migratedContent = migrationFunction({ ...content });
-    // Rewritten in the returned order: a field renamed in place keeps its position.
-    for (const key of Object.keys(content)) delete content[key];
-    Object.assign(content, migratedContent);
+    const migratedContent: unknown = migrationFunction({ ...content });
+    // A function that returns nothing for a block leaves it as it is.
+    if (isRecord(migratedContent)) {
+      // Rewritten in the returned order: a field renamed in place keeps its position.
+      for (const key of Object.keys(content)) delete content[key];
+      Object.assign(content, migratedContent);
+    }
     processed = true;
   }
 

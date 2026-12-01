@@ -559,6 +559,21 @@ describe("migrations run command", () => {
     expect(Object.keys(block!)).toEqual(["_uid", "component", "renamed", "amount"]);
   });
 
+  it("should leave a block unchanged when the migration function returns nothing for it", async () => {
+    preconditions.canFetchStories();
+    preconditions.canFetchStory();
+    preconditions.canUpdateStory();
+    preconditions.canLoadMigrationFunction((block: Record<string, unknown>) => {
+      if (block.title) return { ...block, headline: block.title };
+    });
+    resetLogger();
+
+    await migrationsCommand.parseAsync(["node", "test", "run", "--space", "12345"]);
+
+    expect(updateStory).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(0);
+  });
+
   it("should report a run with only skipped migrations as success", async () => {
     preconditions.canMigrateNoChange();
 

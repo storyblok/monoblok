@@ -18,7 +18,8 @@ describe("session OAuth support", () => {
   it("should initialize an oauth session from stored tokens when no PAT exists", async () => {
     vol.fromJSON({
       [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        oauth: {
+        version: 1,
+        regions: {
           eu: {
             tokens: {
               auth_type: "oauth",
@@ -54,7 +55,8 @@ describe("session OAuth support", () => {
         "api.storyblok.com": { login: "me@example.com", password: "pat-token", region: "eu" },
       }),
       [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        oauth: {
+        version: 1,
+        regions: {
           eu: { tokens: { auth_type: "oauth", access_token: "sb_oat_x", expires_at: "x" } },
         },
       }),
@@ -72,7 +74,8 @@ describe("session OAuth support", () => {
         "api.storyblok.com": { login: "me@example.com", password: "pat-token", region: "eu" },
       }),
       [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        oauth: {
+        version: 1,
+        regions: {
           eu: { tokens: { auth_type: "oauth", access_token: "sb_oat_x", expires_at: "x" } },
         },
       }),
@@ -94,7 +97,8 @@ describe("session OAuth support", () => {
     process.env.STORYBLOK_REGION = "eu";
     vol.fromJSON({
       [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        oauth: {
+        version: 1,
+        regions: {
           eu: { tokens: { auth_type: "oauth", access_token: "sb_oat_x", expires_at: "x" } },
         },
       }),
@@ -136,7 +140,8 @@ describe("session OAuth support", () => {
         },
       }),
       [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        oauth: {
+        version: 1,
+        regions: {
           eu: { tokens: { auth_type: "oauth", access_token: "sb_oat_only", expires_at: "x" } },
         },
       }),
@@ -167,8 +172,9 @@ describe("session OAuth support", () => {
   it("should resolve the active region ahead of the fixed order when several regions are logged in", async () => {
     vol.fromJSON({
       [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        oauth: {
-          activeRegion: "us",
+        version: 1,
+        activeRegion: "us",
+        regions: {
           eu: { tokens: { auth_type: "oauth", access_token: "sb_oat_eu", expires_at: "x" } },
           us: { tokens: { auth_type: "oauth", access_token: "sb_oat_us", expires_at: "x" } },
         },
@@ -184,8 +190,9 @@ describe("session OAuth support", () => {
   it("should fall back to the fixed order when the active region has no tokens", async () => {
     vol.fromJSON({
       [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        oauth: {
-          activeRegion: "us",
+        version: 1,
+        activeRegion: "us",
+        regions: {
           eu: { tokens: { auth_type: "oauth", access_token: "sb_oat_eu", expires_at: "x" } },
         },
       }),

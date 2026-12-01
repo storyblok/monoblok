@@ -5,11 +5,15 @@ import {
   getOAuthActiveRegion,
   getOAuthClientFromEnv,
   getOAuthEntry,
+  hasAnyOAuthSession,
   updateOAuthEntry,
 } from "./store";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
+
+const oauthPath = `${process.env.HOME}/.storyblok/oauth.json`;
+const tokens = { auth_type: "oauth" as const, access_token: "a", expires_at: "x" };
 
 describe("oauth store", () => {
   beforeEach(() => vol.reset());
@@ -30,6 +34,39 @@ describe("oauth store", () => {
     // "already logged in", with no CLI-only way back.
     expect(vol.existsSync(`${process.env.HOME}/.storyblok/credentials.json`)).toBe(false);
     expect(vol.existsSync(`${process.env.HOME}/.storyblok/oauth.json`)).toBe(true);
+  });
+
+  it("should store sessions in a versioned file keyed by region", async () => {
+    await updateOAuthEntry("eu", { tokens, spaces: [{ id: 1, region: "eu" }], activeRegion: true });
+
+    expect(JSON.parse(vol.readFileSync(oauthPath, "utf8") as string)).toEqual({
+      version: 1,
+      activeRegion: "eu",
+      regions: { eu: { tokens, spaces: [{ id: 1, region: "eu" }] } },
+    });
+  });
+
+  it.each([
+    ["an unversioned file", { oauth: { eu: { tokens } }, activeRegion: "eu" }],
+    ["a file of another version", { version: 2, activeRegion: "eu", regions: { eu: { tokens } } }],
+    ["a file without a region map", { version: 1, activeRegion: "eu", regions: null }],
+  ])("should read %s as holding no session", async (_, content) => {
+    vol.fromJSON({ [oauthPath]: JSON.stringify(content) });
+
+    expect(await getOAuthEntry("eu")).toEqual({});
+    expect(await getOAuthActiveRegion()).toBeUndefined();
+    expect(await hasAnyOAuthSession()).toBe(false);
+  });
+
+  it("should replace a file it does not recognize when a session is written", async () => {
+    vol.fromJSON({ [oauthPath]: JSON.stringify({ oauth: { us: { tokens } } }) });
+
+    await updateOAuthEntry("eu", { tokens });
+
+    expect(JSON.parse(vol.readFileSync(oauthPath, "utf8") as string)).toEqual({
+      version: 1,
+      regions: { eu: { tokens } },
+    });
   });
 
   it("should leave a stored PAT untouched when an oauth session is written", async () => {
@@ -111,7 +148,7 @@ describe("oauth store", () => {
     // Corrupt the pointer directly, bypassing the setter.
     const path = `${process.env.HOME}/.storyblok/oauth.json`;
     const stored = JSON.parse(vol.readFileSync(path, "utf8") as string);
-    stored.oauth.activeRegion = "not-a-region";
+    stored.activeRegion = "not-a-region";
     vol.fromJSON({ [path]: JSON.stringify(stored) });
     expect(await getOAuthActiveRegion()).toBeUndefined();
   });

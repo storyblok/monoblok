@@ -52,7 +52,6 @@ export const performOAuthLogin = async (options: {
   const openBrowser = options.openBrowser ?? ((url) => open(url));
   const ui = getUI();
 
-  // China runs its own authorization server, where the CLI's app is not registered.
   if (region === "cn" && !getOAuthClientFromEnv()) {
     throw new CommandError(
       "OAuth login is not available in the China region yet. Log in with a personal access token instead: `storyblok login --token <token> --region cn`.",
@@ -64,10 +63,12 @@ export const performOAuthLogin = async (options: {
   const { verifier, challenge } = generatePkce();
   const state = generateState();
 
-  // Bind the callback port before opening the browser: no callback can be missed, and a port
-  // conflict fails here rather than after sending the user through a consent page whose
-  // redirect the CLI could never have received.
-  const listener = await startCallbackServer(OAUTH_CALLBACK_PORT, OAUTH_CALLBACK_PATH, state);
+  const listener = await startCallbackServer(
+    OAUTH_CALLBACK_PORT,
+    OAUTH_CALLBACK_PATH,
+    state,
+    region,
+  );
 
   const authorizeUrl = buildAuthorizeUrl({
     region,

@@ -24,10 +24,8 @@ export type ApiCredential =
   | { oauthToken: string | (() => Promise<string>) };
 
 /**
- * Resolve the API credential for the current session, preferring an OAuth access
- * token when the session is OAuth-based and falling back to the PAT password.
- * @param state - Session state object
- * @returns the credential, or undefined when the session has neither
+ * Resolve the API credential for the current session: the OAuth access token for an OAuth
+ * session, otherwise the PAT.
  */
 export function sessionCredential(state: SessionState): ApiCredential | undefined {
   // The provider keeps a long command authenticated; the stored token is the fallback
@@ -43,11 +41,8 @@ export function sessionCredential(state: SessionState): ApiCredential | undefine
 }
 
 /**
- * Check if user is authenticated and handle error if not.
- * Accepts both PAT sessions (password) and OAuth sessions (access token).
- * @param state - Session state object
- * @param verbose - Whether to show verbose error output
- * @returns true if authenticated, false if not (and error is handled)
+ * Reports a not-logged-in error and returns false unless the session holds a PAT or an OAuth
+ * access token.
  */
 export function requireAuthentication(
   state: SessionState,

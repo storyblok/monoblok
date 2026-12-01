@@ -53,6 +53,9 @@ storyblok login --token PERSONAL_ACCESS_TOKEN --region us
 storyblok login --oauth
 ```
 
+One OAuth login covers the authorized spaces in every region except China: the CLI sends each
+request to the region the space belongs to. To work with spaces in China, log in with `--region cn`.
+
 The CLI ships with its own OAuth client, so there is nothing to configure. To authorize against your
 own OAuth app instead, for example while developing against a self-hosted instance, set
 `STORYBLOK_OAUTH_CLIENT_ID` and `STORYBLOK_OAUTH_CLIENT_SECRET`.

@@ -16,7 +16,7 @@ export const assertSpaceAllowed = (
     const allowed = grantedSpaces.map((granted) => granted.id).join(", ");
     throw new CommandError(
       `Space ${space} is not covered by your OAuth login (authorized spaces: ${allowed}).\n` +
-        `Re-run \`storyblok login\` and select this space at the consent screen.`,
+        `Run \`storyblok logout\`, then \`storyblok login --oauth\` and select this space at the consent screen.`,
     );
   }
 };

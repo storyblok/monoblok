@@ -16,7 +16,7 @@ const ROLLBACKS_DIRECTORY = "rollbacks";
  * version control. Only the journal's own files are ignored, so other files
  * kept in the directory stay as visible to git as they were.
  */
-const IGNORE_JOURNAL_FILES = "*.json\n.gitignore\n";
+const IGNORE_JOURNAL_FILES = "*.json\n*.json.tmp\n.gitignore\n";
 /** Run ids and space ids become file and directory names, so they may not name a path. */
 const PATH_SEGMENT = /^[\w-]+$/;
 
@@ -31,6 +31,18 @@ async function readJson<T>(file: string): Promise<T> {
   } catch (error) {
     throw new MigrationError(`Migration journal file ${file} is not valid JSON.`, { cause: error });
   }
+}
+
+/**
+ * Writes through a temporary file, so a crash mid-write leaves the previous
+ * state instead of a truncated file. The temporary name does not end in
+ * `.json`, so `list` skips one a crash left behind.
+ */
+async function writeAtomically(file: string, data: string): Promise<void> {
+  const { rename, writeFile } = await fs();
+  const temporary = `${file}.tmp`;
+  await writeFile(temporary, data);
+  await rename(temporary, file);
 }
 
 function assertSegment(kind: string, value: string): void {
@@ -74,8 +86,8 @@ export function localJournal(migrationsDirectory: string): Journal {
       const { mkdir, writeFile } = await fs();
       await mkdir(rollbacksDir(run.space), { recursive: true });
       await writeFile(joinPath(rollbacksDir(run.space), ".gitignore"), IGNORE_JOURNAL_FILES);
-      await writeFile(patchPath(run.space, run.id), JSON.stringify(inverse));
-      await writeFile(entryPath(run.space, run.id), JSON.stringify(run, null, 2));
+      await writeAtomically(patchPath(run.space, run.id), JSON.stringify(inverse));
+      await writeAtomically(entryPath(run.space, run.id), JSON.stringify(run, null, 2));
     },
 
     async list(space) {

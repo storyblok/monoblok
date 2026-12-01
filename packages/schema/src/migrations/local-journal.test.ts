@@ -2,9 +2,26 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Journal, type MigrationRun, runId, type StoryInverse } from "./journal";
 import { localJournal } from "./local-journal";
+
+/** Content marking the next write to interrupt halfway, as a crash would. */
+const interrupt = vi.hoisted(() => ({ writeContaining: undefined as string | undefined }));
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const writeFile: typeof actual.writeFile = async (file, data, options) => {
+    const marker = interrupt.writeContaining;
+    if (marker !== undefined && typeof data === "string" && data.includes(marker)) {
+      interrupt.writeContaining = undefined;
+      await actual.writeFile(file, data.slice(0, data.length / 2), options);
+      throw new Error("interrupted");
+    }
+    return actual.writeFile(file, data, options);
+  };
+  return { ...actual, writeFile };
+});
 
 function run(overrides: Partial<MigrationRun> = {}): MigrationRun {
   return {
@@ -108,6 +125,7 @@ describe("localJournal on disk", () => {
     await mkdir(path.join(migrations, "12345"), { recursive: true });
     await writeFile(path.join(migrations, "12345", "0001-rename.ts"), "");
     await writeFile(path.join(migrations, "12345", "rollbacks", "hero.1767225600000.jsonl"), "");
+    await writeFile(path.join(migrations, "12345", "rollbacks", `${run().id}.json.tmp`), "");
 
     const untracked = execFileSync("git", ["ls-files", "--others", "--exclude-standard"], {
       cwd: project,
@@ -155,6 +173,16 @@ describe("localJournal safeguards", () => {
       /Invalid space/,
     );
     expect(await journal.read("../../escape")).toBeUndefined();
+  });
+
+  it("should keep listing a space's runs after recording one was interrupted", async () => {
+    const journal = localJournal(await mkdtemp(path.join(tmpdir(), "schema-journal-")));
+    await journal.record(run({ id: "run-a" }), inverse);
+
+    interrupt.writeContaining = '"run-b"';
+    await expect(journal.record(run({ id: "run-b" }), inverse)).rejects.toThrow("interrupted");
+
+    expect((await journal.list("12345")).map((entry) => entry.id)).toEqual(["run-a"]);
   });
 
   it("should name the run whose patches file is missing", async () => {

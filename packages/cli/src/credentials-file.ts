@@ -169,8 +169,7 @@ export const updateCredentialsFile = async (
     await writeCredentialsFile(mutate(await readCredentialsFile(filePath)), filePath);
   }, filePath);
 
-// Only safe while the lock is held; callers outside this module use
-// `updateCredentialsFile`.
+// Only safe inside `withCredentialsLock`. `updateCredentialsFile` takes the lock itself.
 export const writeCredentialsFile = async (
   credentials: CredentialsFile,
   filePath: string,

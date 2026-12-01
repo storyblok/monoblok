@@ -85,6 +85,51 @@ describe("oauth store", () => {
     });
   });
 
+  it("should keep what it does not recognize in a file of its version when a session is written", async () => {
+    const usEntry = { tokens: "written by hand" };
+    const futureEntry = { tokens };
+    vol.fromJSON({
+      [oauthPath]: JSON.stringify({
+        version: 1,
+        addedLater: { a: 1 },
+        regions: { us: usEntry, mars: futureEntry },
+      }),
+    });
+
+    await updateOAuthEntry("eu", { tokens });
+
+    expect(JSON.parse(vol.readFileSync(oauthPath, "utf8") as string)).toEqual({
+      version: 1,
+      addedLater: { a: 1 },
+      regions: { us: usEntry, mars: futureEntry, eu: { tokens } },
+    });
+  });
+
+  describe("with a file written by a newer CLI", () => {
+    const newerFile = JSON.stringify({ version: 2, regions: { eu: { tokens } } });
+
+    it.each([
+      ["writing a session", () => updateOAuthEntry("eu", { tokens })],
+      ["clearing a session", () => clearOAuthTokens("eu")],
+    ])("should refuse %s and leave the file as it is", async (_, write) => {
+      vol.fromJSON({ [oauthPath]: newerFile });
+
+      await expect(write()).rejects.toThrow(
+        `${oauthPath} was written by a newer version of the Storyblok CLI. Upgrade the CLI to use it.`,
+      );
+      expect(vol.readFileSync(oauthPath, "utf8")).toBe(newerFile);
+    });
+  });
+
+  it("should name the file and how to recover when it cannot read it", async () => {
+    // A directory in the file's place makes every read fail.
+    vol.fromJSON({ [`${oauthPath}/entry`]: "" });
+
+    await expect(getOAuthEntry("eu")).rejects.toThrow(
+      `Cannot read ${oauthPath}. Make it readable for your user, or delete it to remove the OAuth login.`,
+    );
+  });
+
   it("should leave a stored PAT untouched when an oauth session is written", async () => {
     const credentials = `${process.env.HOME}/.storyblok/credentials.json`;
     const pat = { "api.storyblok.com": { login: "me@example.com", password: "pat", region: "eu" } };

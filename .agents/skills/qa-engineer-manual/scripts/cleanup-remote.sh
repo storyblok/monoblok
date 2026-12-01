@@ -24,13 +24,14 @@ load_env
 # Parse arguments
 # ---------------------------------------------------------------------------
 space_id=""
+space_id_given=false
 shared_mode=false
 library_id=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --space)
-      space_id="$2"
+      space_id="$2"; space_id_given=true
       shift 2
       ;;
     --shared)

@@ -19,12 +19,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 load_env
 
 space_id=""
+space_id_given=false
 domain=""
 confirm=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --space)   space_id="$2"; shift 2 ;;
+    --space)   space_id="$2"; space_id_given=true; shift 2 ;;
     --domain)  domain="$2"; shift 2 ;;
     --confirm) confirm=true; shift 1 ;;
     *)         printf "warning: unknown argument '%s'\n" "$1" >&2; shift 1 ;;

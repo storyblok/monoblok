@@ -46,7 +46,7 @@ const ERROR_PAGE = page(
 
 const FOREIGN_STATE_PAGE = page(
   "Storyblok CLI",
-  "This page does not belong to the login the CLI is waiting for. Return to the terminal.",
+  "This authorization is not for the login the CLI is waiting for, so the CLI ignored it. Authorize again from the link in your terminal.",
 );
 
 export interface CallbackListener {
@@ -58,7 +58,7 @@ export interface CallbackListener {
 
 /**
  * Binds the loopback callback server and resolves once it is listening, so a port conflict
- * fails before the user is sent to the consent screen. `callback` settles with the code of the
+ * fails before the user is sent to the consent page. `callback` settles with the code of the
  * first callback carrying `expectedState`; callbacks for any other state are turned away
  * without ending the wait, so another page cannot abort the login.
  */
@@ -108,8 +108,13 @@ export const startCallbackServer = async (
 
       const error = url.searchParams.get("error");
       if (error) {
-        const description = url.searchParams.get("error_description") ?? "no description";
-        fail(new CommandError(toPrintable(`Authorization failed: ${error} — ${description}`)));
+        const description = url.searchParams.get("error_description");
+        const reason = toPrintable(description ? `${error}: ${description}` : error);
+        fail(
+          new CommandError(
+            `The authorization in the browser failed (${reason}). Run \`storyblok login --oauth\` again.`,
+          ),
+        );
         return;
       }
       const code = url.searchParams.get("code");

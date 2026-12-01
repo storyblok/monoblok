@@ -19,7 +19,7 @@ const describeRemainingLogins = async (envLogin: boolean): Promise<string | unde
   const remaining: string[] = [];
   const steps: string[] = [];
   if (envLogin) {
-    remaining.push("the STORYBLOK_LOGIN/STORYBLOK_TOKEN environment variables");
+    remaining.push("the `STORYBLOK_LOGIN`/`STORYBLOK_TOKEN` environment variables");
     steps.push("unset those variables");
   }
   const hasPat = Boolean(await getCredentials());
@@ -28,8 +28,8 @@ const describeRemainingLogins = async (envLogin: boolean): Promise<string | unde
   }
   const oauthRegions = await getOAuthSessionRegions();
   if (oauthRegions.length > 0) {
-    const sessions = oauthRegions.length === 1 ? "an OAuth session" : "OAuth sessions";
-    remaining.push(`${sessions} (${oauthRegions.join(", ")})`);
+    const logins = oauthRegions.length === 1 ? "an OAuth login" : "OAuth logins";
+    remaining.push(`${logins} (${oauthRegions.join(", ")})`);
   }
   if (hasPat || oauthRegions.length > 0) {
     steps.push("run `storyblok logout` again");
@@ -53,7 +53,7 @@ const revokeOAuthSession = async (region: RegionCode): Promise<void> => {
   try {
     await revokeToken(region, tokenToRevoke, resolveOAuthClient());
   } catch (error) {
-    getUI().warn(`Could not revoke the OAuth session server-side: ${(error as Error).message}`);
+    getUI().warn(`Could not revoke the OAuth login in Storyblok: ${(error as Error).message}`);
   }
 };
 
@@ -77,7 +77,7 @@ export const logoutCommand = program
   .description("Logout from the Storyblok CLI")
   .option(
     "-r, --region <region>",
-    `Log out of the login in this region only, keeping OAuth sessions in other regions. You can use the values: ${Object.values(regions).join(",")}.`,
+    `Log out of the login in this region only, keeping OAuth logins in other regions. You can use the values: ${Object.values(regions).join(",")}.`,
   )
   .action(async (options: { region?: string }) => {
     const ui = getUI();

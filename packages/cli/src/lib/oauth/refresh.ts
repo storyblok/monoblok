@@ -24,8 +24,8 @@ export class OAuthSessionExpiredError extends CommandError {}
 /** The login was authorized without `offline_access`, so it ends with its access token. */
 export const noRefreshTokenError = (region: RegionCode): OAuthSessionExpiredError =>
   new OAuthSessionExpiredError(
-    "Your OAuth login has ended and cannot be renewed, because it was authorized without “Stay connected”. " +
-      `Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\` and keep “Stay connected” selected.`,
+    'Your OAuth login has ended and cannot be renewed, because it was authorized without "Stay connected". ' +
+      `Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`, and keep "Stay connected" selected.`,
   );
 
 interface RefreshOptions {
@@ -78,7 +78,7 @@ const doRefresh = async (
       // The refresh token rotates and is single-use; an invalid grant means the session is dead.
       if (error instanceof CommandError && /invalid_grant/.test(error.message)) {
         throw new OAuthSessionExpiredError(
-          `Your OAuth session has expired. Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`.`,
+          `Your OAuth login has expired or was revoked. Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`.`,
         );
       }
       throw error;

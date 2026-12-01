@@ -98,7 +98,7 @@ describe("OAuth token provider", () => {
   it("should report a failed refresh to the user, once, as well as throwing", async () => {
     refreshOAuthTokens.mockRejectedValue(
       new OAuthSessionExpiredError(
-        "Your OAuth session has expired. Run `storyblok logout`, then `storyblok login --oauth`.",
+        "Your OAuth login has expired or was revoked. Run `storyblok logout`, then `storyblok login --oauth`.",
       ),
     );
     const { getUI } = await import("../ui");
@@ -117,7 +117,7 @@ describe("OAuth token provider", () => {
   it("should surface a session that can no longer be refreshed before the token expires", async () => {
     refreshOAuthTokens.mockRejectedValue(
       new OAuthSessionExpiredError(
-        "Your OAuth session has expired. Run `storyblok logout`, then `storyblok login --oauth`.",
+        "Your OAuth login has expired or was revoked. Run `storyblok logout`, then `storyblok login --oauth`.",
       ),
     );
     const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(10) };

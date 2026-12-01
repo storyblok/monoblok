@@ -481,6 +481,49 @@ describe("validateSchema", () => {
     expect(result.issues[1].path).toEqual(["blocks", "page", "aside", "restrict_components"]);
   });
 
+  it("accepts raw tag lists beside a block name or folder restriction", () => {
+    // Bypass defineField, whose signature rejects the raw tag lists.
+    const block = {
+      name: "page",
+      fields: [
+        {
+          name: "body",
+          type: "bloks",
+          allow: ["teaser"],
+          component_tag_whitelist: [5],
+          component_tag_denylist: [7],
+        },
+      ],
+    } as SchemaBlockLike;
+    const result = validateSchema({ blocks: [block, teaser] });
+    expect(codesFor(result)).not.toContain("conflicting_restriction");
+  });
+
+  it("flags raw tag lists beside a tag restriction, which derives them", () => {
+    const block = {
+      name: "page",
+      fields: [
+        { name: "body", type: "bloks", allow: [{ tag: "Marketing" }], component_tag_denylist: [7] },
+      ],
+    } as SchemaBlockLike;
+    const result = validateSchema({ blocks: [block] });
+    expect(codesFor(result)).toContain("conflicting_restriction");
+  });
+
+  it.each([
+    { key: "allow", entry: null },
+    { key: "deny", entry: 1 },
+  ])("reports the other issues of a schema whose $key holds $entry", ({ key, entry }) => {
+    // Bypass defineField, whose signature rejects the entry.
+    const block = {
+      name: "page",
+      fields: [{ name: "body", type: "bloks", [key]: [entry], component_whitelist: ["teaser"] }],
+    } as SchemaBlockLike;
+    const result = validateSchema({ blocks: [block, teaser] });
+    expect(result.ok).toBe(false);
+    expect(codesFor(result)).toContain("conflicting_restriction");
+  });
+
   it("flags a field whose allow mixes reference dimensions", () => {
     // Bypass defineField, which throws on the same combination.
     const block = {

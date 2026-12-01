@@ -238,7 +238,7 @@ export async function resolveOAuthLoginRegion(region?: RegionCode): Promise<Regi
 }
 
 /**
- * Runs the OAuth Authorization Code login flow and reports the granted scopes and spaces.
+ * Runs the OAuth Authorization Code login flow and reports the granted permissions and spaces.
  * @returns the login result, or null when the flow was cancelled or failed.
  */
 export async function performOAuthLoginStrategy(options: {
@@ -254,16 +254,16 @@ export async function performOAuthLoginStrategy(options: {
       : "none (grant is not space-scoped)";
     ui.ok(
       `Successfully logged in with OAuth in region ${chalk.hex(colorPalette.PRIMARY)(`${regionNames[region]} (${region})`)}.\n` +
-        `Granted scopes: ${result.scopes.join(", ")}\n` +
+        `Granted permissions: ${result.scopes.join(", ")}\n` +
         `Authorized spaces: ${spaceList}`,
       true,
     );
-    // Without offline access the grant carries no refresh token, so the session dies with
+    // Without offline access the grant carries no refresh token, so the login ends with
     // its first access token.
     if (!result.scopes.includes("offline_access")) {
       ui.warn(
-        "The authorization did not include “Stay connected”, so this OAuth session ends in about 15 minutes. " +
-          `To stay logged in, run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\` again and keep “Stay connected” selected.`,
+        'The authorization did not include "Stay connected", so this OAuth login ends in about 15 minutes. ' +
+          `To stay logged in, run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`, and keep "Stay connected" selected.`,
       );
     }
     return result;

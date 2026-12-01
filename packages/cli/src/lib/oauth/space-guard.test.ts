@@ -18,7 +18,7 @@ describe("assertSpaceAllowed", () => {
 
   it("should name logout before a login in the same region, since login refuses to run over an existing session", () => {
     expect(() => assertSpaceAllowed(999, [{ id: 123 }], "us")).toThrow(
-      "Run `storyblok logout`, then `storyblok login --oauth --region us` and select this space at the consent screen.",
+      "Run `storyblok logout`, then `storyblok login --oauth --region us` and select this space on the consent page.",
     );
   });
 
@@ -39,7 +39,7 @@ describe("assertSpaceAllowed", () => {
 
     expect(check).toThrow(/China \(cn\)/);
     expect(check).toThrow("storyblok login --token <token> --region cn");
-    expect(check).not.toThrow(/consent screen/);
+    expect(check).not.toThrow(/consent page/);
   });
 
   it("should name the space's region for a space outside China under a China login", () => {

@@ -253,7 +253,7 @@ describe("program preAction OAuth refresh", () => {
       expect(logWarn).not.toHaveBeenCalled();
     });
 
-    it("should name the missing “Stay connected” and the remedy once the token expires", async () => {
+    it('should name the missing "Stay connected" and the remedy once the token expires', async () => {
       seedExpiringOAuthSession(inSeconds(-1), { refreshToken: "" });
 
       await runCommand("oauth-test-no-refresh-token-expired");

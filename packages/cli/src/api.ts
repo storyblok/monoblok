@@ -5,6 +5,7 @@ import {
 } from "@storyblok/management-api-client";
 
 import { getActiveConfig } from "./lib/config";
+import { routeToSpaceRegion } from "./lib/oauth/space-region";
 
 let instance: ManagementApiClient | null = null;
 let storedConfig: ManagementApiClientConfig | null = null;
@@ -28,10 +29,15 @@ function configsAreEqual(
 
 export function createMapiClient(options: ManagementApiClientConfig) {
   const { api } = getActiveConfig();
-  return createManagementApiClient({
+  const client = createManagementApiClient({
     ...options,
     rateLimit: options.rateLimit ?? (api.rateLimit > 0 ? api.rateLimit : false),
   });
+  // One OAuth grant can cover spaces in several regions.
+  if (options.oauthToken && options.region && !options.baseUrl) {
+    client.interceptors.request.use(routeToSpaceRegion(options.region));
+  }
+  return client;
 }
 
 export function getMapiClient(options?: ManagementApiClientConfig) {

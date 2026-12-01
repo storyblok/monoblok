@@ -13,7 +13,7 @@ import type {
   RetryOptions,
 } from "ky";
 import type { Block } from "./generated/types/block";
-import { ClientError } from "./error";
+import { ClientError, rejectsCredential } from "./error";
 import type { RateLimitConfig } from "./utils/rate-limit";
 import { createThrottleManager } from "./utils/rate-limit";
 import { querySerializer } from "./utils/query-serializer";
@@ -96,11 +96,9 @@ export interface MapiResourceDeps<DefaultThrowOnError extends boolean = false> {
 
 export interface TokenProviderContext {
   /**
-   * Set when the API rejected this token: it answered a request carrying it with
-   * `401` and the bare message `Unauthorized`. A 401 that names another cause, such as
-   * a space requiring 2FA, is returned to the caller without asking the provider.
-   * Return a different token to retry that request once with it, e.g. after renewing
-   * an expired or rotated token, or return the same one to fail the request.
+   * Set when the API rejected this token (see `ClientError.credentialRejected`). Return a
+   * different token to retry that request once with it, e.g. after renewing an expired or
+   * rotated token, or return the same one to fail the request.
    */
   rejectedToken?: string;
 }
@@ -182,20 +180,9 @@ export type ManagementApiClientConfig<ThrowOnError extends boolean = false> = To
 // Client factory
 // ---------------------------------------------------------------------------
 
-// The API answers every token it cannot accept (unknown, expired, revoked) with this exact
-// message. Other 401s name a cause the token does not fix, e.g. a space that requires 2FA
-// or a pending password reset, and renewing for them would rotate the token for nothing.
-const REJECTED_CREDENTIAL_MESSAGE = "Unauthorized";
-
-const rejectsCredential = async (response: Response): Promise<boolean> => {
+const isCredentialRejection = async (response: Response): Promise<boolean> => {
   try {
-    const body: unknown = await response.json();
-    return (
-      typeof body === "object" &&
-      body !== null &&
-      "error" in body &&
-      body.error === REJECTED_CREDENTIAL_MESSAGE
-    );
+    return rejectsCredential(response.status, await response.json());
   } catch {
     return false;
   }
@@ -309,7 +296,7 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
         response.status !== 401 ||
         !rejectedToken ||
         state.askedForRenewal ||
-        !(await rejectsCredential(response))
+        !(await isCredentialRejection(response))
       ) {
         return;
       }

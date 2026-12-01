@@ -1139,6 +1139,57 @@ describe("createManagementApiClient - throwOnError", () => {
   });
 });
 
+describe("createManagementApiClient - rejected credentials", () => {
+  const respondWith = (status: number, body: Record<string, string> | string) =>
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.json(body, { status })),
+    );
+  const client = () =>
+    createManagementApiClient({
+      personalAccessToken: "token",
+      region: "eu",
+      rateLimit: false,
+      retry: { limit: 0 },
+    });
+
+  it("should flag a 401 that rejects the credential", async () => {
+    respondWith(401, { error: "Unauthorized" });
+
+    const result = await client().spaces.list();
+
+    expect(result.error?.credentialRejected).toBe(true);
+  });
+
+  it("should flag the thrown error as well", async () => {
+    respondWith(401, { error: "Unauthorized" });
+
+    await expect(client().spaces.list({ throwOnError: true })).rejects.toMatchObject({
+      credentialRejected: true,
+    });
+  });
+
+  it.each([
+    [401, { error: "Unauthorized. Your user must have 2FA activated for the current space." }],
+    [401, { error: "Password reset required." }],
+    [401, "Unauthorized"],
+    [403, { error: "Unauthorized" }],
+  ])("should not flag a %i with %j", async (status, body) => {
+    respondWith(status, body);
+
+    const result = await client().spaces.list();
+
+    expect(result.error?.credentialRejected).toBe(false);
+  });
+
+  it("should not flag a transport failure", async () => {
+    server.use(http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.error()));
+
+    const result = await client().spaces.list();
+
+    expect(result.error?.credentialRejected).toBe(false);
+  });
+});
+
 describe("createManagementApiClient rate limiting", () => {
   it("should not spend the request timeout on time queued behind the rate limit", async () => {
     server.use(

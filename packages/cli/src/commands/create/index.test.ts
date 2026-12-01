@@ -2032,6 +2032,44 @@ describe("createCommand", () => {
       expect(createSpace).not.toHaveBeenCalled();
     });
 
+    it("should name the OAuth login's region and how to change it when --region differs from it", async () => {
+      preconditions.hasSessionState({
+        authType: "oauth",
+        password: undefined,
+        oauthAccessToken: "oauth-access-token",
+        oauthExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      });
+      vi.mocked(fetchBlueprintRepositories).mockResolvedValue([
+        {
+          name: "React",
+          value: "react",
+          template: "",
+          location: "https://localhost:5173/",
+          description: "",
+          updated_at: "",
+        },
+      ]);
+
+      await createCommand.parseAsync([
+        "node",
+        "test",
+        "my-project",
+        "--template",
+        "react",
+        "--region",
+        "us",
+      ]);
+
+      expect(handleError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'Cannot create a space in region "us": with an OAuth login, the CLI creates new spaces in the region you logged in to, Europe (eu). ' +
+            "To create it in United States (us), run `storyblok logout`, then `storyblok login --oauth --region us`. Or drop `--region` to create it in Europe (eu).",
+        }),
+      );
+      expect(createSpace).not.toHaveBeenCalled();
+    });
+
     it("should allow region flag when it matches user account region during space creation", async () => {
       const mockSpace = createMockSpace({ id: 12345, first_token: "space-token-123" });
 

@@ -295,19 +295,27 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
     return state;
   };
 
+  const toCredentialHeader = (token: string): string => {
+    if (typeof token !== "string") {
+      const error = new TypeError("The token provider must return a string.");
+      credentialFailures.add(error);
+      throw error;
+    }
+    return credential ? credential.toHeader(token) : token;
+  };
+
   const applyResolvedToken: BeforeRequestHook = async (request, options) => {
     const state = getCallState(options);
-    let token: string | undefined;
     try {
-      token = state.renewedToken ?? (await callTokenProvider({}));
+      const token = state.renewedToken ?? (await callTokenProvider({}));
+      state.renewedToken = undefined;
+      if (token && credential) {
+        request.headers.set("Authorization", toCredentialHeader(token));
+        state.sentToken = token;
+      }
     } catch (error) {
       await throttleManager.abandon(request);
       throw error;
-    }
-    state.renewedToken = undefined;
-    if (token && credential) {
-      request.headers.set("Authorization", credential.toHeader(token));
-      state.sentToken = token;
     }
   };
 

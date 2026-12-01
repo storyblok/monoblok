@@ -17,6 +17,7 @@ export type {
   MapiResourceDeps,
   RequestConfigOverrides,
   TokenProvider,
+  TokenProviderContext,
 } from "./client";
 export { ClientError } from "./error";
 export type { ApiErrorBody } from "./error";

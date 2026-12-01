@@ -362,6 +362,142 @@ describe("createManagementApiClient - HTTP requests", () => {
     expect(capturedAuth).toBe("pat-from-provider");
   });
 
+  describe("when the API rejects a token from a provider", () => {
+    const acceptOnly = (validToken: string, seen: string[]) =>
+      http.all("https://mapi.storyblok.com/v1/*", async ({ request }) => {
+        const auth = request.headers.get("authorization") ?? "";
+        seen.push(`${auth} ${await request.text()}`.trim());
+        return auth === `Bearer ${validToken}`
+          ? HttpResponse.json({ spaces: [], story: {} })
+          : HttpResponse.json({ error: "Unauthorized" }, { status: 401 });
+      });
+
+    it("should retry once with the token the provider renews it to", async () => {
+      const seen: string[] = [];
+      server.use(acceptOnly("renewed-token", seen));
+      let current = "rejected-token";
+      const client = createManagementApiClient({
+        oauthToken: ({ rejectedToken } = {}) => {
+          if (rejectedToken === current) {
+            current = "renewed-token";
+          }
+          return current;
+        },
+        spaceId: 123,
+        rateLimit: false,
+      });
+
+      const result = await client.spaces.list();
+
+      expect(result.error).toBeUndefined();
+      expect(seen).toEqual(["Bearer rejected-token", "Bearer renewed-token"]);
+    });
+
+    it("should send the request body again on the retry", async () => {
+      const seen: string[] = [];
+      server.use(acceptOnly("renewed-token", seen));
+      let current = "rejected-token";
+      const client = createManagementApiClient({
+        oauthToken: ({ rejectedToken } = {}) => {
+          if (rejectedToken === current) {
+            current = "renewed-token";
+          }
+          return current;
+        },
+        spaceId: 123,
+        rateLimit: false,
+      });
+
+      await client.post("/v1/spaces/123/stories", { body: { story: { name: "Home" } } });
+
+      expect(seen).toEqual([
+        'Bearer rejected-token {"story":{"name":"Home"}}',
+        'Bearer renewed-token {"story":{"name":"Home"}}',
+      ]);
+    });
+
+    it("should return the 401 when the provider has no other token", async () => {
+      const seen: string[] = [];
+      server.use(acceptOnly("valid-token", seen));
+      const client = createManagementApiClient({
+        oauthToken: () => "rejected-token",
+        spaceId: 123,
+        rateLimit: false,
+      });
+
+      const result = await client.spaces.list();
+
+      expect(result.error?.response.status).toBe(401);
+      expect(seen).toEqual(["Bearer rejected-token"]);
+    });
+
+    it("should retry only once when the renewed token is rejected as well", async () => {
+      const seen: string[] = [];
+      server.use(acceptOnly("valid-token", seen));
+      let renewals = 0;
+      const client = createManagementApiClient({
+        oauthToken: ({ rejectedToken } = {}) =>
+          rejectedToken ? `renewed-token-${++renewals}` : "rejected-token",
+        spaceId: 123,
+        rateLimit: false,
+      });
+
+      const result = await client.spaces.list();
+
+      expect(result.error?.response.status).toBe(401);
+      expect(seen).toEqual(["Bearer rejected-token", "Bearer renewed-token-1"]);
+    });
+
+    it("should fail with the provider's error when it cannot renew the token", async () => {
+      const seen: string[] = [];
+      server.use(acceptOnly("valid-token", seen));
+      const client = createManagementApiClient({
+        oauthToken: ({ rejectedToken } = {}) => {
+          if (rejectedToken) {
+            throw new Error("Your OAuth session has expired.");
+          }
+          return "rejected-token";
+        },
+        spaceId: 123,
+        rateLimit: false,
+        throwOnError: true,
+      });
+
+      await expect(client.spaces.list()).rejects.toThrow("Your OAuth session has expired.");
+      expect(seen).toEqual(["Bearer rejected-token"]);
+    });
+
+    it("should admit the retry through the rate limiter", async () => {
+      server.use(acceptOnly("renewed-token", []));
+      let acquired = 0;
+      let released = 0;
+      const limiter: RateLimiter = {
+        acquire: async () => {
+          acquired++;
+        },
+        release: () => {
+          released++;
+        },
+      };
+      let current = "rejected-token";
+      const client = createManagementApiClient({
+        oauthToken: ({ rejectedToken } = {}) => {
+          if (rejectedToken === current) {
+            current = "renewed-token";
+          }
+          return current;
+        },
+        spaceId: 123,
+        rateLimit: { limiter },
+      });
+
+      await client.spaces.list();
+
+      expect(acquired).toBe(2);
+      expect(released).toBe(2);
+    });
+  });
+
   it("should not double-prefix Bearer when oauthToken already includes it", async () => {
     let capturedAuth = "";
     server.use(

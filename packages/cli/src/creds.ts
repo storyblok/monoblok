@@ -4,15 +4,25 @@ import { credentialsPath, readCredentialsFile, updateCredentialsFile } from "./c
 import { getStoryblokGlobalPath } from "./utils/filesystem";
 import type { StoryblokCredentials } from "./types";
 
+const isPatEntry = (entry: unknown): entry is StoryblokCredentials =>
+  typeof entry === "object" &&
+  entry !== null &&
+  "login" in entry &&
+  typeof entry.login === "string" &&
+  "password" in entry &&
+  typeof entry.password === "string";
+
 /**
- * Reads the credentials file: one entry per machine name. OAuth sessions live in their own
- * file (see `oauthPath`). Returns null when nothing is stored yet.
+ * Reads the personal access token entries of the credentials file, keyed by machine name.
+ * OAuth sessions live in their own file (see `oauthPath`). Returns null when none is stored.
  */
 export const getCredentials = async (
   filePath = credentialsPath(),
 ): Promise<Record<string, StoryblokCredentials> | null> => {
-  const credentials = await readCredentialsFile<Record<string, StoryblokCredentials>>(filePath);
-  return Object.keys(credentials).length === 0 ? null : credentials;
+  const entries = Object.entries(await readCredentialsFile(filePath)).filter(
+    (entry): entry is [string, StoryblokCredentials] => isPatEntry(entry[1]),
+  );
+  return entries.length === 0 ? null : Object.fromEntries(entries);
 };
 
 export const addCredentials = async ({

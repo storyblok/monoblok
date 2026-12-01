@@ -125,17 +125,19 @@ const acquireLock = async (filePath: string): Promise<() => Promise<void>> => {
 
 export type CredentialsFile = Record<string, unknown>;
 
+const isCredentialsFile = (value: unknown): value is CredentialsFile =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /**
- * Reads the credentials file. Returns an empty object when it does not exist yet or
- * cannot be parsed, so a corrupt file never crashes an unrelated command.
+ * Reads the credentials file. Returns an empty object when it does not exist yet, cannot be
+ * parsed, or holds anything but an object, so a corrupt file never crashes a command.
  */
-export const readCredentialsFile = async <T extends CredentialsFile = CredentialsFile>(
-  filePath: string,
-): Promise<T> => {
+export const readCredentialsFile = async (filePath: string): Promise<CredentialsFile> => {
   try {
-    return JSON.parse(await readFile(filePath));
+    const parsed: unknown = JSON.parse(await readFile(filePath));
+    return isCredentialsFile(parsed) ? parsed : {};
   } catch {
-    return {} as T;
+    return {};
   }
 };
 

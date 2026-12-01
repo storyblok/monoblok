@@ -23,7 +23,7 @@ beforeAll(() => server.listen());
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-const seedExpiringOAuthSession = () => {
+const seedExpiringOAuthSession = (expiresAt = "2020-01-01T00:00:00.000Z") => {
   vol.fromJSON({
     [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
       oauth: {
@@ -32,8 +32,7 @@ const seedExpiringOAuthSession = () => {
             auth_type: "oauth",
             access_token: "sb_oat_old",
             refresh_token: "sb_ort_old",
-            // Well in the past, so isExpiringSoon() is true.
-            expires_at: "2020-01-01T00:00:00.000Z",
+            expires_at: expiresAt,
           },
           spaces: [{ id: 5, region: "eu" }],
         },
@@ -101,6 +100,24 @@ describe("program preAction OAuth refresh", () => {
     const entry = await getOAuthEntry("eu");
     expect(entry.tokens?.access_token).toBe("sb_oat_new");
     expect(entry.tokens?.refresh_token).toBe("sb_ort_new");
+  });
+
+  it("should keep using the current token while the token endpoint is unavailable", async () => {
+    seedExpiringOAuthSession(new Date(Date.now() + 30_000).toISOString());
+    server.use(
+      http.post("https://mapi.storyblok.com/oauth/token", () =>
+        HttpResponse.json({ error: "server_error" }, { status: 503 }),
+      ),
+    );
+
+    const { getMapiClient } = await import("./api");
+    const { getProgram } = await import("./program");
+    const program = getProgram();
+    program.command("oauth-test-refresh-unavailable").action(() => {});
+
+    await program.parseAsync(["node", "test", "oauth-test-refresh-unavailable"]);
+
+    await expect(resolveProvidedToken(getMapiClient)).resolves.toBe("sb_oat_old");
   });
 
   it("should not refresh for a command that never resolves the credential", async () => {

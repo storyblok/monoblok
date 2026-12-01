@@ -16,6 +16,9 @@ export const computeExpiresAt = (expiresInSeconds: number, nowMs: number = Date.
   return new Date(nowMs + expiresInSeconds * 1000).toISOString();
 };
 
+/** The session cannot be refreshed any more; only a new login recovers it. */
+export class OAuthSessionExpiredError extends CommandError {}
+
 // In-process single-flight, keyed by region: concurrent callers for the same
 // region within one CLI process share one refresh, but different regions don't.
 const inFlight = new Map<RegionCode, Promise<OAuthTokens>>();
@@ -34,7 +37,7 @@ const doRefresh = async (region: RegionCode): Promise<OAuthTokens> =>
 
     const refreshToken = entry.tokens?.refresh_token;
     if (!refreshToken) {
-      throw new CommandError(
+      throw new OAuthSessionExpiredError(
         "No OAuth refresh token stored. Run `storyblok login` to authenticate.",
       );
     }
@@ -52,7 +55,7 @@ const doRefresh = async (region: RegionCode): Promise<OAuthTokens> =>
     } catch (error) {
       // The refresh token rotates and is single-use; an invalid grant means the session is dead.
       if (error instanceof CommandError && /invalid_grant/.test(error.message)) {
-        throw new CommandError(
+        throw new OAuthSessionExpiredError(
           "Your OAuth session has expired. Please run `storyblok login` again.",
         );
       }

@@ -10,6 +10,12 @@ describe("assertSpaceAllowed", () => {
     expect(() => assertSpaceAllowed(999, [{ id: 123 }])).toThrow(/not covered by your OAuth login/);
   });
 
+  it("should name logout before login, since login refuses to run over an existing session", () => {
+    expect(() => assertSpaceAllowed(999, [{ id: 123 }])).toThrow(
+      "Run `storyblok logout`, then `storyblok login --oauth` and select this space at the consent screen.",
+    );
+  });
+
   it("should pass when the grant has no space restriction", () => {
     expect(() => assertSpaceAllowed(999, [])).not.toThrow();
     expect(() => assertSpaceAllowed(999, undefined)).not.toThrow();

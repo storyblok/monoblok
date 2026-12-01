@@ -6,11 +6,7 @@ import type { RegionCode } from "../../constants";
 
 export type { User } from "../../types";
 
-/**
- * Fetch the current user.
- * @param credential - A PAT string (back-compat) or an {@link ApiCredential} (PAT or OAuth token).
- * @param region - The region to authenticate against.
- */
+// A bare string credential is a PAT.
 export const getUser = async (credential: string | ApiCredential, region: RegionCode) => {
   const config: ApiCredential =
     typeof credential === "string" ? { personalAccessToken: credential } : credential;

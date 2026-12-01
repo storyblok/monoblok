@@ -3,23 +3,13 @@ export const OAUTH_CALLBACK_PATH = "/oauth/callback";
 export const OAUTH_REDIRECT_URI = `http://localhost:${OAUTH_CALLBACK_PORT}${OAUTH_CALLBACK_PATH}`;
 export const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60_000;
 
-// Credentials of the first-party "Storyblok CLI" integration app, baked into the CLI so that
-// `login --oauth` needs no configuration. One app covers every region.
+// Credentials of the first-party "Storyblok CLI" app, shipped so that `login --oauth` needs no
+// configuration (ADR-0036). One app covers every region.
 //
-// `OAUTH_CLIENT_SECRET` IS NOT A SECRET. The CLI is a public OAuth client (RFC 8252): it is
-// installed on end-user machines, so anything shipped in it is readable by anyone who has it.
-// Treating this value as confidential would be security theater. What actually protects the
-// authorization code exchange is PKCE (see pkce.ts) — the code_verifier is generated per login
-// and never leaves the machine, so possessing this value alone mints nothing. The redirect URI
-// is pinned to loopback, which keeps a code from being delivered anywhere else.
-//
-// Consequences worth knowing before touching these lines:
-// - Do not move them to a build-time inject, a vault, or an env var to "protect" them. The same
-//   value would still ship in the published bundle; the only result is a broken install.
-// - Do rotate the app's credentials (and release a patched CLI) if the app itself is
-//   compromised or misconfigured — rotation, not concealment, is the mitigation here.
-// - The app must stay registered as a public client with PKCE required. If it is ever switched
-//   to a confidential client, this comment stops being true and the flow needs rethinking.
+// The client secret is public by design: anything in the package is readable by whoever installs
+// it. The token endpoint requires a secret from every app, but PKCE (see pkce.ts) and the loopback
+// redirect URI are what protect a login. Moving the values to a build-time inject or an env var
+// would still ship them. If the app is compromised, rotate its credentials and release the CLI.
 export const OAUTH_CLIENT_ID = "2SiP2iS5Bef9iFNuIqnd3Q==";
 export const OAUTH_CLIENT_SECRET =
   "ggtmjH1yp0/0F7Nrk7fGS7T86QjwDiXd9LES8ki4rOgOY51bnGVZdcVoLROcb3oma4TiXXWiQ1aOkk6zKFYsfQ==";

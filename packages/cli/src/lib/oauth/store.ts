@@ -110,12 +110,7 @@ export const getOAuthClientFromEnv = (): OAuthClientCredentials | null => {
   return null;
 };
 
-/**
- * Updates one region's OAuth entry.
- * @param region - The region whose entry is patched.
- * @param patch - Fields to merge into the entry; `activeRegion` also repoints the
- * active-region marker, in the same write.
- */
+// `activeRegion: true` also makes `region` the active region, in the same write.
 export const updateOAuthEntry = async (
   region: RegionCode,
   patch: OAuthRegionEntry & { activeRegion?: boolean },

@@ -70,13 +70,15 @@ function describeError(maybeError: unknown): string {
 }
 
 /**
- * The blocks among `names` the space now holds as the local schema defines
- * them, or `undefined` when the space cannot be read.
+ * The blocks among `names` the push updated, or the space now holds as the
+ * local schema defines them; `undefined` when the space cannot be read. An
+ * editor may change a block between the push and this read.
  */
 async function pushedBlocks(
   space: string,
   local: SchemaData,
   names: string[],
+  updated: ReadonlySet<string>,
 ): Promise<Set<string> | undefined> {
   try {
     const { remote } = await fetchRemoteSchema(space);
@@ -88,7 +90,7 @@ async function pushedBlocks(
         .filter((d) => d.type === "component" && d.action !== "unchanged")
         .map((d) => d.name),
     );
-    return new Set(names.filter((name) => !pending.has(name)));
+    return new Set(names.filter((name) => updated.has(name) || !pending.has(name)));
   } catch {
     return undefined;
   }
@@ -686,6 +688,7 @@ schemaCommand
               space,
               local,
               generatedMigrations.changes.map((comp) => comp.componentName),
+              pushedComponents,
             );
             keptMigrations = await keepMigrationsForPushedBlocks(generatedMigrations, pushed);
           }

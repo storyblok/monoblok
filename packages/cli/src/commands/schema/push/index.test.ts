@@ -151,8 +151,12 @@ const preconditions = {
       ),
     );
   },
-  /** Updates `updated` and rejects every other component, as a partially failing push does. */
-  updatesOnlyComponent(updated: MockComponent, remote: MockComponent[]) {
+  /**
+   * Updates `updated` and rejects every other component, as a partially failing
+   * push does. Later reads return `readBack`, such as the block as an editor
+   * changed it after the update.
+   */
+  updatesOnlyComponent(updated: MockComponent, remote: MockComponent[], readBack = updated) {
     let components = remote;
     server.use(
       http.get(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/components`, () =>
@@ -164,7 +168,7 @@ const preconditions = {
           if (Number(params.id) !== updated.id) {
             return HttpResponse.json({ error: "Unprocessable" }, { status: 422 });
           }
-          components = components.map((c) => (c.id === updated.id ? updated : c));
+          components = components.map((c) => (c.id === updated.id ? readBack : c));
           return HttpResponse.json({ component: updated });
         },
       ),
@@ -2812,6 +2816,51 @@ describe("schema push command", () => {
       expect.stringContaining(
         "The push failed, but it updated article. The migration for it was kept:",
       ),
+    );
+  });
+
+  it("should keep the migration for a block a failed push updated that an editor changed since", async () => {
+    const remoteArticle = makeMockComponent({
+      name: "article",
+      schema: { slug_override: { type: "text", pos: 0 } },
+    });
+    const remoteTeaser = makeMockComponent({
+      name: "teaser",
+      schema: { link: { type: "text", pos: 0 }, title: { type: "text", pos: 1 } },
+    });
+    const localArticle = { ...remoteArticle, schema: { slug_custom: { type: "text", pos: 0 } } };
+    const localTeaser = { ...remoteTeaser, schema: { title: { type: "text", pos: 0 } } };
+    const editedArticle = {
+      ...localArticle,
+      schema: { ...localArticle.schema, intro: { type: "text", pos: 1 } },
+    };
+    preconditions.hasLocalSchema({
+      components: [localArticle, localTeaser] as any,
+      datasources: [],
+    });
+    preconditions.hasRemoteFolders([]);
+    preconditions.hasRemoteDatasources([]);
+    preconditions.hasRemoteTags([]);
+    preconditions.updatesOnlyComponent(localArticle, [remoteArticle, remoteTeaser], editedArticle);
+
+    await schemaCommand.parseAsync([
+      "node",
+      "test",
+      "push",
+      "schema.ts",
+      "--space",
+      DEFAULT_SPACE,
+      "--migrations",
+      "--migration-format",
+      "typed",
+    ]);
+
+    expect(migrationFiles()).toEqual([
+      expect.stringMatching(/\d{14}-update-article\.before\.ts$/),
+      expect.stringMatching(/\d{14}-update-article\.ts$/),
+    ]);
+    expect(writtenFile("-update-article.ts")).toContain(
+      "renameField({ block: 'article', field: 'slug_override', to: 'slug_custom' })",
     );
   });
 

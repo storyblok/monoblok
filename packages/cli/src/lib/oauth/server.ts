@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { stripVTControlCharacters } from "node:util";
 import { CommandError } from "../../utils";
 import { describePortConflict } from "./port";
 
@@ -16,9 +17,20 @@ const ERROR_PAGE = page(
   "Authorization failed. You can close this tab and return to the terminal.",
 );
 
+const FOREIGN_STATE_PAGE = page(
+  "Storyblok CLI",
+  "This page does not belong to the login the CLI is waiting for. Return to the terminal.",
+);
+
+/**
+ * Resolves with the authorization code of the first callback that carries `expectedState`.
+ * Callbacks for any other state are turned away without ending the wait, so another page
+ * cannot abort the login.
+ */
 export const waitForCallback = (
   port: number,
   path: string,
+  expectedState: string,
   timeoutMs = 300_000,
 ): Promise<{ code: string; state: string }> => {
   return new Promise((resolve, reject) => {
@@ -29,6 +41,13 @@ export const waitForCallback = (
       if (url.pathname !== path) {
         res.writeHead(404);
         res.end();
+        return;
+      }
+
+      const state = url.searchParams.get("state");
+      if (state !== expectedState) {
+        res.writeHead(400, { "Content-Type": "text/html" });
+        res.end(FOREIGN_STATE_PAGE);
         return;
       }
 
@@ -43,16 +62,16 @@ export const waitForCallback = (
 
       const error = url.searchParams.get("error");
       if (error) {
+        const description = url.searchParams.get("error_description") ?? "no description";
         fail(
           new CommandError(
-            `Authorization failed: ${error} — ${url.searchParams.get("error_description") ?? "no description"}`,
+            stripVTControlCharacters(`Authorization failed: ${error} — ${description}`),
           ),
         );
         return;
       }
       const code = url.searchParams.get("code");
-      const state = url.searchParams.get("state");
-      if (!code || !state) {
+      if (!code) {
         fail(
           new CommandError(
             "The browser returned to the CLI without an authorization code. Run `storyblok login --oauth` again.",

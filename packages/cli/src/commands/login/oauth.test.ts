@@ -17,11 +17,6 @@ vi.mock("open", () => ({ default: vi.fn(async () => undefined) }));
 vi.mock("../../lib/oauth/server", () => ({
   waitForCallback: vi.fn(async () => ({ code: "auth-code", state: "ignored" })),
 }));
-// Force the state check to pass by returning the same state generatePkce/generateState produced.
-vi.mock("../../lib/oauth/pkce", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../lib/oauth/pkce")>();
-  return { ...actual, generateState: () => "ignored" };
-});
 
 const server = setupServer();
 beforeAll(() => server.listen());

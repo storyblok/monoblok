@@ -1,7 +1,6 @@
 import open from "open";
 import type { RegionCode } from "../../constants";
 import { managementApiRegions } from "../../constants";
-import { CommandError } from "../../utils";
 import { getUI } from "../ui";
 import { resolveOAuthClient } from "./client";
 import {
@@ -57,7 +56,7 @@ export const performOAuthLogin = async (options: {
   const state = generateState();
 
   // Start listening before opening the browser so no callback is missed.
-  const callbackPromise = waitForCallback(OAUTH_CALLBACK_PORT, OAUTH_CALLBACK_PATH);
+  const callbackPromise = waitForCallback(OAUTH_CALLBACK_PORT, OAUTH_CALLBACK_PATH, state);
 
   const authorizeUrl = buildAuthorizeUrl({
     region,
@@ -74,12 +73,7 @@ export const performOAuthLogin = async (options: {
     ui.warn("Could not open your browser. Visit the URL above to continue.");
   });
 
-  const { code, state: returnedState } = await callbackPromise;
-  if (returnedState !== state) {
-    throw new CommandError(
-      "OAuth state mismatch; aborting for your safety. Please try `storyblok login` again.",
-    );
-  }
+  const { code } = await callbackPromise;
 
   const token = await exchangeToken(region, {
     grant_type: "authorization_code",

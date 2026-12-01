@@ -244,6 +244,7 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
       if (error instanceof Error) {
         credentialFailures.add(error);
       }
+      await throttleManager.abandon(request);
       throw error;
     }
     if (token && credential) {

@@ -109,10 +109,8 @@ export const createCommand = program
 
     const { state, initializeSession } = session();
 
-    // Declare region outside to be used throughout the function.
-    // The API credential (PAT or OAuth token) is resolved from the session via
-    // sessionCredential() at each call site; the shared MAPI client is already
-    // configured by the program preAction hook.
+    // Requests read their credential from the session (`sessionCredential()`), so only the
+    // region is tracked here.
     let region: RegionCode | undefined;
 
     // Get region from session for fallback (even when using --token)
@@ -133,7 +131,6 @@ export const createCommand = program
         configureMapiClientForSession(session().state);
       }
 
-      // After authentication check, region is guaranteed to be defined.
       region = state.region ?? region;
 
       // Validate that user-provided region matches their account region when creating a space

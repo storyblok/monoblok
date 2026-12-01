@@ -395,7 +395,9 @@ schemaCommand
           if (d.type !== "component" || d.action !== "stale") continue;
           let count: number;
           try {
-            count = await storiesUsing(d.name);
+            // Not the count the rename prompt showed: a story may have started
+            // using the block while the prompt was open.
+            count = await countStoriesUsing(space, d.name);
           } catch (maybeError) {
             refuse(
               `Could not check whether stories use ${d.name}, which --delete would delete (${describeError(maybeError)}). Pass --force to delete it without checking.`,

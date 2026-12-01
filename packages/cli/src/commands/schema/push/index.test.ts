@@ -2091,6 +2091,27 @@ describe("schema push command", () => {
       );
     });
 
+    it("should refuse to delete a block a story started using while the rename prompt was open", async () => {
+      preconditions.hasLocalSchema({ components: [hero()] as any, datasources: [] });
+      preconditions.hasRemoteComponents([banner()]);
+      const usage = { banner: 0 };
+      preconditions.hasStories(usage);
+      const writes = componentWrites();
+      vi.mocked(confirm).mockImplementation(() => {
+        usage.banner = 1;
+        return Object.assign(Promise.resolve(false), { cancel: () => {} });
+      });
+
+      await push("--no-migrations", "--delete");
+
+      expect(writes).toEqual([]);
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "Stories still use this block, which --delete would delete: banner (1 story).",
+        ),
+      );
+    });
+
     it("should refuse to delete blocks stories still use without offering a rename", async () => {
       const page = makeMockComponent({ name: "page" });
       preconditions.hasLocalSchema({ components: [page] as any, datasources: [] });

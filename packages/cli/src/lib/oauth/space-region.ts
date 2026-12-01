@@ -34,3 +34,13 @@ export const routeToSpaceRegion =
       signal: request.signal,
     });
   };
+
+/**
+ * The region that hosts a space, for a credential scoped to that space such as a Content
+ * Delivery API token. The login region decides between Europe and China, which share the
+ * range of older space IDs.
+ */
+export const regionOfSpace = (
+  spaceId: string | number,
+  loginRegion: RegionCode | undefined,
+): RegionCode => getRegion(spaceId, loginRegion) ?? loginRegion ?? "eu";

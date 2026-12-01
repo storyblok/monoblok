@@ -18,12 +18,12 @@ const OAUTH_FILE = `${process.env.HOME}/.storyblok/oauth.json`;
 const inMinutes = (minutes: number): string =>
   new Date(Date.now() + minutes * 60_000).toISOString();
 
-const storeTokens = (accessToken: string, refreshToken: string): void => {
+const storeTokens = (accessToken: string, refreshToken: string, region = "eu"): void => {
   vol.fromJSON({
     [OAUTH_FILE]: JSON.stringify({
       oauth: {
-        activeRegion: "eu",
-        eu: {
+        activeRegion: region,
+        [region]: {
           tokens: {
             auth_type: "oauth",
             access_token: accessToken,
@@ -125,6 +125,77 @@ describe("OAuth session client", () => {
       await expect(
         client.spaces.get({ path: { space_id: 5 }, throwOnError: true }),
       ).rejects.toThrow("Please run `storyblok login` again");
+    });
+  });
+
+  describe("when a request targets a space", () => {
+    // Space IDs encode their region: 2 in the top bits marks the US, 3 Canada.
+    const US_SPACE_ID = 2 * 2 ** 48 + 5;
+    const CA_SPACE_ID = 3 * 2 ** 48 + 5;
+
+    it("should send it to the API of the space's region", async () => {
+      storeTokens("sb_oat_current", "sb_ort_current");
+      const client = await connectSessionClient();
+      let authorization: string | null = null;
+      server.use(
+        http.get(`https://api-us.storyblok.com/v1/spaces/${US_SPACE_ID}`, ({ request }) => {
+          authorization = request.headers.get("authorization");
+          return HttpResponse.json({ space: { id: US_SPACE_ID } });
+        }),
+      );
+
+      const result = await client.spaces.get({ path: { space_id: US_SPACE_ID } });
+
+      expect(result.error).toBeUndefined();
+      expect(authorization).toBe("Bearer sb_oat_current");
+    });
+
+    it("should send the request body along to the space's region", async () => {
+      storeTokens("sb_oat_current", "sb_ort_current");
+      const client = await connectSessionClient();
+      let body: unknown;
+      server.use(
+        http.post(
+          `https://api-ca.storyblok.com/v1/spaces/${CA_SPACE_ID}/stories`,
+          async ({ request }) => {
+            body = await request.json();
+            return HttpResponse.json({ story: { id: 1 } });
+          },
+        ),
+      );
+
+      const result = await client.post(`/v1/spaces/${CA_SPACE_ID}/stories`, {
+        body: { story: { name: "Home" } },
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(body).toEqual({ story: { name: "Home" } });
+    });
+
+    it("should keep requests that target no space in the login region", async () => {
+      storeTokens("sb_oat_current", "sb_ort_current");
+      const client = await connectSessionClient();
+      server.use(
+        http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.json({ spaces: [] })),
+      );
+
+      const result = await client.spaces.list();
+
+      expect(result.error).toBeUndefined();
+    });
+
+    it("should keep a China session on the China API, which does not share grants", async () => {
+      storeTokens("sb_oat_current", "sb_ort_current", "cn");
+      const client = await connectSessionClient();
+      server.use(
+        http.get(`https://app.storyblokchina.cn/v1/spaces/${US_SPACE_ID}`, () =>
+          HttpResponse.json({ space: { id: US_SPACE_ID } }),
+        ),
+      );
+
+      const result = await client.spaces.get({ path: { space_id: US_SPACE_ID } });
+
+      expect(result.error).toBeUndefined();
     });
   });
 });

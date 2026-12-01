@@ -15,6 +15,12 @@ This command:
   revokes the session and removes it from `~/.storyblok/oauth.json`
 - Shows a success message once nothing logs the CLI in anymore
 
+## Options
+
+| Option                  | Description                                                      |
+| ----------------------- | ---------------------------------------------------------------- |
+| `-r, --region <region>` | Log out of the login in this region only; fails if there is none |
+
 ## Notes
 
 - The command shows a warning if you're already logged out
@@ -30,4 +36,10 @@ This command:
 
 ```bash
 storyblok logout
+```
+
+2. Log out of the OAuth session in the US region and keep the others:
+
+```bash
+storyblok logout --region us
 ```

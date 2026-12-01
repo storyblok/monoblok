@@ -4,7 +4,18 @@ import { waitForCallback } from "./server";
 
 const PATH = "/oauth/callback";
 const STATE = "state-abc";
-const callback = (port: number, query: string) => fetch(`http://127.0.0.1:${port}${PATH}${query}`);
+// Like a browser arriving after consent, retry until the callback server listens.
+const callback = async (port: number, query: string, retries = 50): Promise<Response> => {
+  try {
+    return await fetch(`http://127.0.0.1:${port}${PATH}${query}`);
+  } catch (error) {
+    if (retries === 0) {
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return callback(port, query, retries - 1);
+  }
+};
 
 describe("waitForCallback", () => {
   it("should resolve with code and state and serve a 200 success page", async () => {
@@ -52,6 +63,33 @@ describe("waitForCallback", () => {
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
     }
   });
+
+  it.for([
+    ["every address", undefined],
+    ["the IPv6 loopback address", "::1"],
+  ])(
+    "should explain which process blocks the callback port when it listens on %s",
+    async ([, host], context) => {
+      const blocker = createServer();
+      const listening = await new Promise<boolean>((resolve) => {
+        blocker.once("error", () => resolve(false));
+        blocker.listen(4927, host, () => resolve(true));
+      });
+      if (!listening) {
+        context.skip("this host has no IPv6 loopback address");
+      }
+
+      try {
+        // A browser resolving localhost to ::1 would reach the blocker, so the login would
+        // wait for a callback that never arrives.
+        await expect(waitForCallback(4927, PATH, STATE, 1000)).rejects.toThrow(
+          /Port 4927 is already in use/,
+        );
+      } finally {
+        await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      }
+    },
+  );
 
   it("should serve a non-200 page and reject when code or state is missing", async () => {
     const rejected = expect(waitForCallback(4919, PATH, STATE)).rejects.toThrow(

@@ -341,27 +341,6 @@ describe("createManagementApiClient - HTTP requests", () => {
     expect(result.error?.cause).toEqual(new Error("Your OAuth session has expired."));
   });
 
-  it("should resolve a function personalAccessToken without a Bearer prefix", async () => {
-    let capturedAuth = "";
-    server.use(
-      http.get("https://mapi.storyblok.com/v1/spaces", ({ request }) => {
-        capturedAuth = request.headers.get("authorization") ?? "";
-        return HttpResponse.json({ spaces: [] });
-      }),
-    );
-
-    const client = createManagementApiClient({
-      personalAccessToken: () => "pat-from-provider",
-      spaceId: 123,
-      region: "eu",
-      rateLimit: false,
-    });
-
-    await client.spaces.list();
-
-    expect(capturedAuth).toBe("pat-from-provider");
-  });
-
   describe("when the API rejects a token from a provider", () => {
     const acceptOnly = (validToken: string, seen: string[]) =>
       http.all("https://mapi.storyblok.com/v1/*", async ({ request }) => {

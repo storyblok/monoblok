@@ -54,7 +54,7 @@ storyblok login --oauth
 ```
 
 One OAuth login covers the authorized spaces in every region except China: the CLI sends each
-request to the region the space belongs to. OAuth login is not available in China yet; log in there
+request to the region the space belongs to. OAuth login is not available in China; log in there
 with `storyblok login --token <token> --region cn`. Without `--region`, `login --oauth` asks for the
 region in an interactive terminal and logs in to `eu` otherwise. `storyblok create` creates new
 spaces in the region you logged in to.

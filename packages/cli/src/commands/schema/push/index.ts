@@ -474,24 +474,21 @@ schemaCommand
           );
         }
       }
-      // Possible renames of blocks no --rename-block names, for --delete to point to.
-      const detectedBlockRenames = detectBlockRenames(diffResult, local, remote).filter(
-        (rename) =>
-          !declaredBlockRenames.some(
-            (declared) => declared.from === rename.from || declared.to === rename.to,
-          ),
-      );
-      const offeredBlockRenames = options.renames ? detectedBlockRenames : [];
       const remoteBeforeRenames = remote;
       const applyBlockRenames = (renames: readonly BlockRename[]) => {
         remote = withBlockRenames(remoteBeforeRenames, renames);
         diffResult = diff();
       };
+      // Declared renames go first, so detection only pairs the blocks they leave.
+      if (declaredBlockRenames.length > 0) applyBlockRenames(declaredBlockRenames);
+      // Possible renames of blocks no --rename-block names, for --delete to point to.
+      const detectedBlockRenames = detectBlockRenames(diffResult, local, remote);
+      const offeredBlockRenames = options.renames ? detectedBlockRenames : [];
 
       // 5. Display diffs, with every offered block rename taken as confirmed,
       // before asking about them.
       const blockRenames: BlockRename[] = [...declaredBlockRenames, ...offeredBlockRenames];
-      if (blockRenames.length > 0) applyBlockRenames(blockRenames);
+      if (offeredBlockRenames.length > 0) applyBlockRenames(blockRenames);
       ui.br();
       ui.log(formatDiffOutput(diffResult, { delete: options.delete }));
 

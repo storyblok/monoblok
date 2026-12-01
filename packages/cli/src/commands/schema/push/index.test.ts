@@ -2386,6 +2386,51 @@ describe("schema push command", () => {
       );
     });
 
+    it("should pair a removed block with a new one when a declared rename takes the block it fits best", async () => {
+      const remoteTeaser = makeMockComponent({
+        name: "teaser",
+        schema: { title: { type: "text", pos: 0 }, image: { type: "asset", pos: 1 } },
+      });
+      const remoteWidget = makeMockComponent({
+        name: "widget",
+        schema: { label: { type: "text", pos: 0 } },
+      });
+      preconditions.hasLocalSchema({
+        components: [
+          makeMockComponent({
+            name: "hero",
+            schema: {
+              title: { type: "text", pos: 0 },
+              image: { type: "asset", pos: 1 },
+              cta: { type: "text", pos: 2 },
+            },
+          }),
+          makeMockComponent({
+            name: "promo",
+            schema: {
+              title: { type: "text", pos: 0 },
+              image: { type: "asset", pos: 1 },
+              link: { type: "text", pos: 2 },
+              kicker: { type: "text", pos: 3 },
+            },
+          }),
+        ] as any,
+        datasources: [],
+      });
+      preconditions.hasRemoteComponents([remoteTeaser, remoteWidget]);
+      const writes = componentWrites([remoteTeaser, remoteWidget], { teaser: 2, widget: 1 });
+
+      await push("--no-migrations", "--yes", "--rename-block", "widget:hero");
+
+      expect(writes).toEqual(
+        expect.arrayContaining([
+          { method: "PUT", id: String(remoteWidget.id), name: "hero", updateContent: true },
+          { method: "PUT", id: String(remoteTeaser.id), name: "promo", updateContent: true },
+        ]),
+      );
+      expect(writes).toHaveLength(2);
+    });
+
     it("should default the block rename prompt to creating a new block", async () => {
       const remoteBanner = banner();
       preconditions.hasLocalSchema({ components: [hero()] as any, datasources: [] });

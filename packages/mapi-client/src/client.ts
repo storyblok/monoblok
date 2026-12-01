@@ -86,23 +86,33 @@ export interface MapiResourceDeps<DefaultThrowOnError extends boolean = false> {
   ) => Promise<ApiResponse<TData, ThrowOnError>>;
 }
 
+export interface TokenProviderContext {
+  /**
+   * Set when the API answered `401 Unauthorized` to a request carrying this token.
+   * Return a different token to retry that request once with it, e.g. after renewing
+   * an expired or rotated token, or return the same one to fail the request.
+   */
+  rejectedToken?: string;
+}
+
 /**
  * A credential, or a function resolving one per request.
  *
  * Pass a function for credentials that expire: it is called before every request,
- * so a token refreshed mid-run is picked up without recreating the client.
+ * so a token refreshed mid-run is picked up without recreating the client. It is
+ * called again with the rejected token when the API answers `401 Unauthorized`.
  */
-export type TokenProvider = string | (() => string | Promise<string>);
+export type TokenProvider = string | ((context: TokenProviderContext) => string | Promise<string>);
 
 type TokenConfig =
   | {
-      /** Personal access token for authentication. */
+      /** Personal access token for authentication, or a function resolving one. */
       personalAccessToken: TokenProvider;
       oauthToken?: never;
     }
   | {
       personalAccessToken?: never;
-      /** OAuth bearer token for authentication. */
+      /** OAuth bearer token for authentication, or a function resolving one. */
       oauthToken: TokenProvider;
     }
   | {
@@ -236,21 +246,59 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
   // The hook runs inside the HTTP layer's retry loop, which would otherwise retry a failed
   // credential resolution, e.g. a dead OAuth session, as if it were a network error.
   const credentialFailures = new WeakSet<object>();
-  const applyResolvedToken = async (request: Request): Promise<void> => {
-    let token: string | undefined;
+  const callTokenProvider = async (context: TokenProviderContext): Promise<string | undefined> => {
     try {
-      token = await resolveToken?.();
+      return await resolveToken?.(context);
     } catch (error) {
       if (error instanceof Error) {
         credentialFailures.add(error);
       }
+      throw error;
+    }
+  };
+
+  const sentTokens = new WeakMap<Request, string>();
+  const applyResolvedToken = async (request: Request): Promise<void> => {
+    let token: string | undefined;
+    try {
+      token = await callTokenProvider({});
+    } catch (error) {
       await throttleManager.abandon(request);
       throw error;
     }
     if (token && credential) {
       request.headers.set("Authorization", credential.toHeader(token));
+      sentTokens.set(request, token);
     }
   };
+
+  // A token can be revoked before it expires, e.g. when another process rotates it, so
+  // a 401 gives the provider one chance to hand out a different token. The retry happens
+  // below the HTTP layer's retry loop, so each attempt is retried at most once.
+  const retryWithRenewedToken =
+    (fetchFn: typeof globalThis.fetch): typeof globalThis.fetch =>
+    async (input, init) => {
+      const rejectedToken = input instanceof Request ? sentTokens.get(input) : undefined;
+      if (!rejectedToken || !credential || !(input instanceof Request)) {
+        return fetchFn(input, init);
+      }
+
+      const retry = input.clone();
+      const response = await fetchFn(input, init);
+      if (response.status !== 401) {
+        void retry.body?.cancel();
+        return response;
+      }
+
+      const renewedToken = await callTokenProvider({ rejectedToken });
+      if (!renewedToken || renewedToken === rejectedToken) {
+        void retry.body?.cancel();
+        return response;
+      }
+      void response.body?.cancel();
+      retry.headers.set("Authorization", credential.toHeader(renewedToken));
+      return fetchFn(retry, init);
+    };
 
   const client: Client = createClient(
     createConfig({
@@ -280,7 +328,9 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
         },
         // `globalThis.fetch` is read per call so a fetch swapped in after the
         // client was created still applies.
-        fetch: throttleManager.wrapFetch((input, init) => globalThis.fetch(input, init)),
+        fetch: retryWithRenewedToken(
+          throttleManager.wrapFetch((input, init) => globalThis.fetch(input, init)),
+        ),
       },
     }),
   );

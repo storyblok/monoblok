@@ -17,6 +17,7 @@ export type {
   MapiResourceDeps,
   RequestConfigOverrides,
   TokenProvider,
+  TokenProviderContext,
 } from "./client";
 export { ClientError, PaginationError } from "./error";
 export type { PageResult } from "./utils/paginate";

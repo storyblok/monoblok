@@ -523,8 +523,9 @@ schemaCommand
                     stderrPromptContext,
                   );
                   if (!renameConfirmed) {
+                    const declined = new Set(renames.map((r) => r.field));
                     // Convert renames to separate removals
-                    comp.changes = comp.changes.map((c) => {
+                    comp.changes = comp.changes.flatMap((c) => {
                       if (c.kind === "rename") {
                         return {
                           kind: "removed" as const,
@@ -532,6 +533,8 @@ schemaCommand
                           renameHint: { newFields: [c.field] },
                         };
                       }
+                      // Without the rename, the new field holds no values to map.
+                      if (c.kind === "options_removed" && declined.has(c.field)) return [];
                       return c;
                     });
                   }

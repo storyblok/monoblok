@@ -1563,6 +1563,69 @@ describe("schema push command", () => {
     ).toContain("value: ' '");
   });
 
+  describe("when a renamed option field no longer offers some values", () => {
+    const options = (...values: string[]) => values.map((value) => ({ name: value, value }));
+
+    beforeEach(() => {
+      const remoteComp = makeMockComponent({
+        name: "hero",
+        schema: { cta_style: { type: "option", pos: 0, options: options("primary", "legacy") } },
+      });
+      preconditions.hasLocalSchema({
+        components: [
+          {
+            ...remoteComp,
+            schema: { button_style: { type: "option", pos: 0, options: options("primary") } },
+          },
+        ] as any,
+        datasources: [],
+      });
+      preconditions.hasRemoteComponents([remoteComp]);
+      preconditions.hasRemoteFolders([]);
+      preconditions.hasRemoteDatasources([]);
+      preconditions.hasRemoteTags([]);
+      preconditions.canUpdateComponents();
+    });
+    const push = (...args: string[]) =>
+      schemaCommand.parseAsync([
+        "node",
+        "test",
+        "push",
+        "schema.ts",
+        "--space",
+        DEFAULT_SPACE,
+        ...args,
+      ]);
+
+    it("should map the removed values under the new name in a typed migration", async () => {
+      await push("--migration-format", "typed", "--migrations");
+
+      const migration = writtenFile("20261016090503-update-hero.ts");
+      expect(migration).toContain(
+        "renameField({ block: 'hero', field: 'cta_style', to: 'button_style' })",
+      );
+      expect(migration).toContain("alterField({ block: 'hero', field: 'button_style' }");
+      expect(migration).toContain("if (value === 'legacy') {");
+    });
+
+    it("should map the removed values under the new name in a .js migration", async () => {
+      await push("--migrations");
+
+      const [file] = migrationFiles();
+      expect(writtenFile(file)).toContain("Options no longer offered by button_style: 'legacy'");
+    });
+
+    it("should not map the values of a new field when the rename is declined", async () => {
+      vi.mocked(confirm).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+      await push("--migration-format", "typed");
+
+      const migration = writtenFile("20261016090503-update-hero.ts");
+      expect(migration).toContain("removeField({ block: 'hero', field: 'cta_style' }");
+      expect(migration).not.toContain("alterField");
+    });
+  });
+
   describe("when a block is renamed", () => {
     const banner = () =>
       makeMockComponent({

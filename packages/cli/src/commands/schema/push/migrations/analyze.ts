@@ -212,13 +212,18 @@ function ownOptionValues(field: Record<string, unknown>): Set<string> | undefine
   );
 }
 
-/** Option fields of the same type on both sides whose local options drop values the space offers. */
+/**
+ * Option fields of the same type on both sides whose local options drop values
+ * the space offers. A renamed field is compared with the field it renames.
+ */
 function removedOptionValues(
   remoteSchema: Record<string, Record<string, unknown>>,
   localSchema: Record<string, Record<string, unknown>>,
+  renames: readonly RenameMatch[],
 ): BreakingChange[] {
+  const renamedFrom = new Map(renames.map(({ oldField, newField }) => [newField, oldField]));
   return Object.entries(localSchema).flatMap(([field, localField]): BreakingChange[] => {
-    const remoteField = remoteSchema[field];
+    const remoteField = remoteSchema[renamedFrom.get(field) ?? field];
     if (!remoteField || remoteField.type !== localField.type) return [];
     const before = ownOptionValues(remoteField);
     const after = ownOptionValues(localField);
@@ -307,7 +312,7 @@ export function analyzeBreakingChanges(
       changes.push({ kind: "required_changed", field: rc.field, fieldType: rc.type });
     }
 
-    changes.push(...removedOptionValues(remoteComp.schema, localComp.schema));
+    changes.push(...removedOptionValues(remoteComp.schema, localComp.schema, renames));
 
     if (changes.length > 0) {
       results.push({ componentName: diff.name, changes });

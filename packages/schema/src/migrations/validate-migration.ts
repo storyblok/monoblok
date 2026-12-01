@@ -24,13 +24,32 @@ export type ValidateMigrationOptions = {
   nameOnlyBlocks?: Iterable<string>;
 };
 
+type BlockFields = { name: string; fields?: { name: string; type?: string }[] }[];
+
+function blocksOf(schema: SchemaLike): BlockFields {
+  return (
+    Array.isArray(schema.blocks) ? schema.blocks : Object.values(schema.blocks ?? {})
+  ) as BlockFields;
+}
+
 function fieldsByBlock(schema: SchemaLike): Map<string, Set<string>> {
-  const blocks = Array.isArray(schema.blocks) ? schema.blocks : Object.values(schema.blocks ?? {});
   const map = new Map<string, Set<string>>();
-  for (const block of blocks as { name: string; fields?: { name: string }[] }[]) {
+  for (const block of blocksOf(schema)) {
     map.set(block.name, new Set((block.fields ?? []).map((field) => field.name)));
   }
   return map;
+}
+
+/** The type the schema declares for a field, `undefined` when it declares none. */
+function fieldTypeIn(schema: SchemaLike, block: string, field: string): string | undefined {
+  return blocksOf(schema)
+    .find((candidate) => candidate.name === block)
+    ?.fields?.find((candidate) => candidate.name === field)?.type;
+}
+
+function notBloksField(schema: SchemaLike, block: string, field: string): string | undefined {
+  const type = fieldTypeIn(schema, block, field);
+  return type === undefined || type === "bloks" ? undefined : type;
 }
 
 /** The fields an op reads, which must exist by the time it runs. */
@@ -176,6 +195,13 @@ export function validateMigration(
         issue(
           `Block "${op.into.block}" already exists and has no field "${op.into.field}"; wrapping into it would leave the children under a field its schema does not define.`,
         );
+      } else if (container) {
+        const type = notBloksField(schema, op.into.block, op.into.field);
+        if (type) {
+          issue(
+            `Field "${op.into.field}" of block "${op.into.block}" is a ${type} field, not a bloks field; wrapping children into it would leave blocks in a field that cannot hold them.`,
+          );
+        }
       }
     }
     if (op.kind === "fieldsToBlock") {
@@ -205,6 +231,13 @@ export function validateMigration(
         issue(`Unknown block "${op.from.block}" to unwrap. Known blocks: ${knownNames()}.`);
       } else if (!container.has(op.from.field)) {
         issue(`Block "${op.from.block}" has no field "${op.from.field}" to unwrap children from.`);
+      } else {
+        const type = notBloksField(schema, op.from.block, op.from.field);
+        if (type) {
+          issue(
+            `Field "${op.from.field}" of block "${op.from.block}" is a ${type} field, not a bloks field; unwrapping the block would drop its value.`,
+          );
+        }
       }
     }
 

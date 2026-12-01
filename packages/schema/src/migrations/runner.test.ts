@@ -362,6 +362,19 @@ describe("schema-aware validation", () => {
     expect(validateMigration(migration, schemaLike)).toEqual([]);
   });
 
+  it("should reject wrapping children into an existing block's field that is not a bloks field", () => {
+    const migration = defineMigration<TestSchema>([
+      wrapChildren({ block: "page", field: "body", into: { block: "section", field: "heading" } }),
+    ]);
+    expect(validateMigration(migration, schemaLike)).toMatchObject([
+      {
+        op: 0,
+        severity: "error",
+        message: expect.stringContaining('"heading" of block "section" is a text field'),
+      },
+    ]);
+  });
+
   it("should accept wrapping children into a block the schema does not define yet", () => {
     const migration = defineMigration<TestSchema>([
       wrapChildren({ block: "page", field: "body", into: { block: "grid", field: "columns" } }),
@@ -2548,6 +2561,49 @@ describe("unwrapChildren", () => {
 
     expect(result.changed).toBe(false);
     expect(result.content).toEqual({ _uid: "root", component: "page", body: null });
+  });
+
+  it("should drop a container whose field is null", () => {
+    const result = runMigrationOnStory(migration, {
+      _uid: "root",
+      component: "page",
+      body: [{ _uid: "s", component: "section", items: null }],
+    });
+
+    expect(result.refusedOps).toEqual([]);
+    expect(result.content).toEqual({ _uid: "root", component: "page", body: [] });
+  });
+
+  it("should refuse a block whose container holds something other than blocks in the field", () => {
+    const original = {
+      _uid: "root",
+      component: "page",
+      body: [{ _uid: "s", component: "section", items: "legacy text" }],
+    };
+    const result = runMigrationOnStory(migration, original);
+
+    expect(result.refusedOps).toEqual([
+      { uid: "root", op: 0, reason: expect.stringContaining('"items" of block s holds') },
+    ]);
+    expect(result.content).toEqual(original);
+  });
+
+  it("should be rejected by validateMigration when the field it unwraps from is not a bloks field", () => {
+    const unwrapHeading = defineMigration<TestSchema>([
+      unwrapChildren({
+        block: "page",
+        field: "body",
+        from: { block: "section", field: "heading" },
+      }),
+    ]);
+
+    expect(validateMigration(unwrapHeading, schemaLike)).toMatchObject([
+      {
+        op: 0,
+        severity: "error",
+        message: expect.stringContaining('"heading" of block "section" is a text field'),
+      },
+    ]);
   });
 });
 

@@ -450,12 +450,17 @@ function applyOp(
       const children = block[op.field];
       if (!Array.isArray(children)) break;
       let matchedAny = false;
+      let notBlocks: AnyBlock | undefined;
       const flattened = children.flatMap((child) => {
         if (!isBlock(child) || child.component !== op.from.block) return [child];
         matchedAny = true;
         const inner = child[op.from.field];
+        if (inner !== null && inner !== undefined && !Array.isArray(inner)) notBlocks ??= child;
         return Array.isArray(inner) ? inner : [];
       });
+      if (notBlocks) {
+        return `field "${op.from.field}" of block ${notBlocks._uid} holds ${preview(notBlocks[op.from.field])}, not blocks, and unwrapping the block would drop it.`;
+      }
       if (!matchedAny) break;
       block[op.field] = flattened;
       break;

@@ -19,7 +19,7 @@ export type {
   TokenProvider,
   TokenProviderContext,
 } from "./client";
-export { ClientError, PaginationError } from "./error";
+export { ClientError, PaginationError, rejectsCredential } from "./error";
 export type { PageResult } from "./utils/paginate";
 export type { ApiErrorBody, PaginationFailureReason } from "./error";
 

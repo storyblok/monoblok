@@ -1172,6 +1172,31 @@ describe("createManagementApiClient rate limiting", () => {
     expect(released).toBe(1);
   });
 
+  it("should fail without retrying and release the slot when a token provider returns no string", async () => {
+    let acquired = 0;
+    let released = 0;
+    const limiter: RateLimiter = {
+      acquire: async () => {
+        acquired++;
+      },
+      release: () => {
+        released++;
+      },
+    };
+    const client = createManagementApiClient({
+      // A corrupt credentials file can hand a provider a non-string token.
+      oauthToken: () => 42 as unknown as string,
+      spaceId: 123,
+      rateLimit: { limiter },
+    });
+
+    const result = await client.stories.list();
+
+    expect(result.error).toBeInstanceOf(ClientError);
+    expect(acquired).toBe(1);
+    expect(released).toBe(1);
+  });
+
   it("should report a throttled response to the limiter even when a retry succeeds", async () => {
     let attempt = 0;
     server.use(

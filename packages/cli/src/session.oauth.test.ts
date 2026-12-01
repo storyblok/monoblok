@@ -40,6 +40,14 @@ describe("session OAuth support", () => {
     expect(s.state.region).toBe("eu");
   });
 
+  it("should treat an oauth.json holding null as no session", async () => {
+    vol.fromJSON({ [`${process.env.HOME}/.storyblok/oauth.json`]: "null" });
+    const { session } = await import("./session");
+    const s = session();
+    await s.initializeSession();
+    expect(s.state.isLoggedIn).toBe(false);
+  });
+
   it("should prefer a stored PAT over oauth tokens", async () => {
     vol.fromJSON({
       [`${process.env.HOME}/.storyblok/credentials.json`]: JSON.stringify({

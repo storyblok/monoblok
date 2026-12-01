@@ -42,7 +42,7 @@ const inFlight = new Map<string, Promise<OAuthTokens>>();
 
 // A refresh token is single-use and rotates, so the whole read-exchange-persist cycle
 // runs under the credentials lock: two processes refreshing at once would each present
-// the same token, and the loser's `invalid_grant` ends the session for good.
+// the same token, and the loser would take its `invalid_grant` for a dead login.
 const doRefresh = async (
   region: RegionCode,
   { refreshWithinMs = DEFAULT_REFRESH_WITHIN_MS, rejectedAccessToken }: RefreshOptions,

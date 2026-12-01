@@ -65,7 +65,7 @@ export const performOAuthLogin = async (options: {
   const state = generateState();
 
   // Bind the callback port before opening the browser: no callback can be missed, and a port
-  // conflict fails here rather than after sending the user through a consent screen whose
+  // conflict fails here rather than after sending the user through a consent page whose
   // redirect the CLI could never have received.
   const listener = await startCallbackServer(OAUTH_CALLBACK_PORT, OAUTH_CALLBACK_PATH, state);
 

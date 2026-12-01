@@ -61,9 +61,8 @@ export const createOAuthTokenProvider = (
     }
   };
 
-  // A token can be revoked before it expires: refreshing rotates the refresh token and
-  // revokes the access token it replaces, so another CLI process sharing the session can
-  // invalidate the one this process holds.
+  // Another CLI process sharing the login can rotate the tokens, revoking the one this
+  // process holds (ADR-0037).
   const renewRejectedToken = async (rejectedToken: string): Promise<string> => {
     try {
       const tokens = await refreshOAuthTokens(region, {
@@ -78,8 +77,7 @@ export const createOAuthTokenProvider = (
     }
   };
 
-  // A login authorized without “Stay connected” has no refresh token. Its token is served
-  // until it expires, without attempts at a refresh that cannot succeed.
+  // A login authorized without "Stay connected" has no refresh token to refresh with.
   let hasRefreshToken: boolean | undefined;
   const canRefresh = async (): Promise<boolean> => {
     hasRefreshToken ??= Boolean((await getOAuthEntry(region)).tokens?.refresh_token);

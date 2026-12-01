@@ -63,3 +63,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   and rich text stays a standalone component.
 - `adr-0032.md`: `@storyblok/react` has one `StoryblokPreview` API with a client and a Server
   Component implementation, and the root import resolves to the Server Component one in RSC.
+- `adr-0033.md`: `migrations run` and `rollback` handle both migration functions and content
+  migrations.

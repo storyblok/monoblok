@@ -4,7 +4,7 @@ import { managementApiRegions } from "../../constants";
 
 // An OAuth token is accepted by the API of every region except China, which runs its own
 // authorization server, but each regional API only serves the spaces it hosts.
-const REGIONS_SHARING_GRANTS: ReadonlySet<RegionCode> = new Set(["eu", "us", "ca", "ap"]);
+export const REGIONS_SHARING_GRANTS: ReadonlySet<RegionCode> = new Set(["eu", "us", "ca", "ap"]);
 const SPACE_PATH = /^\/v1\/spaces\/(\d+)(?:\/|$)/;
 
 /**

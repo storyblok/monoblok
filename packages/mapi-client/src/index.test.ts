@@ -824,6 +824,31 @@ describe("createManagementApiClient rate limiting", () => {
     expect(capturedAuth).toBe("Bearer token-after-admission");
   });
 
+  it("should release the admitted slot when the token provider fails", async () => {
+    let acquired = 0;
+    let released = 0;
+    const limiter: RateLimiter = {
+      acquire: async () => {
+        acquired++;
+      },
+      release: () => {
+        released++;
+      },
+    };
+
+    const client = createManagementApiClient({
+      oauthToken: () => {
+        throw new Error("Your OAuth session has expired.");
+      },
+      spaceId: 123,
+      rateLimit: { limiter },
+    });
+    await client.stories.list();
+
+    expect(acquired).toBe(1);
+    expect(released).toBe(1);
+  });
+
   it("should report a throttled response to the limiter even when a retry succeeds", async () => {
     let attempt = 0;
     server.use(

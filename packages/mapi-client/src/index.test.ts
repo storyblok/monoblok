@@ -643,6 +643,119 @@ describe("createManagementApiClient - HTTP requests", () => {
       expect(result.error).toBeUndefined();
       expect(seen).toEqual(["Bearer rejected-token", "Bearer renewed-token"]);
     });
+
+    it("should leave every configured retry to failures after renewing the token", async () => {
+      const seen: string[] = [];
+      let throttled = 0;
+      server.use(
+        http.get("https://mapi.storyblok.com/v1/spaces", ({ request }) => {
+          const auth = request.headers.get("authorization") ?? "";
+          seen.push(auth);
+          if (auth !== "Bearer renewed-token") {
+            return HttpResponse.json({ error: "Unauthorized" }, { status: 401 });
+          }
+          return ++throttled <= 2
+            ? new HttpResponse(null, { status: 429 })
+            : HttpResponse.json({ spaces: [] });
+        }),
+      );
+      let current = "rejected-token";
+      const client = createManagementApiClient({
+        oauthToken: ({ rejectedToken } = {}) => {
+          if (rejectedToken === current) {
+            current = "renewed-token";
+          }
+          return current;
+        },
+        spaceId: 123,
+        rateLimit: false,
+        retry: { limit: 2, statusCodes: [429], methods: ["get"], backoffLimit: 0 },
+      });
+
+      const result = await client.spaces.list();
+
+      expect(result.error).toBeUndefined();
+      expect(seen).toEqual([
+        "Bearer rejected-token",
+        "Bearer renewed-token",
+        "Bearer renewed-token",
+        "Bearer renewed-token",
+      ]);
+    });
+
+    describe("with retry options passed for one request", () => {
+      const callRetry = { limit: 2, methods: ["get"], statusCodes: [429], backoffLimit: 0 };
+
+      it("should still renew the token", async () => {
+        const seen: string[] = [];
+        server.use(acceptOnly("renewed-token", seen));
+        let current = "rejected-token";
+        const client = createManagementApiClient({
+          oauthToken: ({ rejectedToken } = {}) => {
+            if (rejectedToken === current) {
+              current = "renewed-token";
+            }
+            return current;
+          },
+          spaceId: 123,
+          rateLimit: false,
+        });
+
+        const result = await client.get("/v1/spaces", {
+          fetchOptions: { retry: { ...callRetry, limit: 0 } },
+        });
+
+        expect(result.error).toBeUndefined();
+        expect(seen).toEqual(["Bearer rejected-token", "Bearer renewed-token"]);
+      });
+
+      it("should not retry a request whose token provider failed", async () => {
+        const seen: string[] = [];
+        server.use(acceptOnly("valid-token", seen));
+        let providerCalls = 0;
+        const client = createManagementApiClient({
+          oauthToken: ({ rejectedToken } = {}) => {
+            providerCalls++;
+            if (rejectedToken) {
+              throw new Error("Your OAuth session has expired.");
+            }
+            return "rejected-token";
+          },
+          spaceId: 123,
+          rateLimit: false,
+          throwOnError: true,
+        });
+
+        await expect(
+          client.get("/v1/spaces", {
+            fetchOptions: { retry: { ...callRetry, shouldRetry: () => undefined } },
+          }),
+        ).rejects.toThrow("Your OAuth session has expired.");
+        expect(providerCalls).toBe(2);
+        expect(seen).toEqual(["Bearer rejected-token"]);
+      });
+
+      it("should keep the request's own retry decision", async () => {
+        let attempts = 0;
+        server.use(
+          http.get("https://mapi.storyblok.com/v1/spaces", () => {
+            attempts++;
+            return new HttpResponse(null, { status: 429 });
+          }),
+        );
+        const client = createManagementApiClient({
+          oauthToken: () => "valid-token",
+          spaceId: 123,
+          rateLimit: false,
+        });
+
+        await client.get("/v1/spaces", {
+          fetchOptions: { retry: { ...callRetry, shouldRetry: () => false } },
+        });
+
+        expect(attempts).toBe(1);
+      });
+    });
   });
 
   it("should not double-prefix Bearer when oauthToken already includes it", async () => {

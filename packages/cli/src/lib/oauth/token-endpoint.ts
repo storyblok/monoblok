@@ -57,6 +57,9 @@ export const exchangeToken = async (
 // Uses a raw fetch rather than `customFetch`: a successful revocation returns `200` with
 // an empty body (RFC 7009 §2.2), which `customFetch` would reject
 // as a non-JSON response.
+// Revocation is best effort, so a stalled endpoint must not hold up the local logout.
+const REVOKE_TIMEOUT_MS = 10_000;
+
 export const revokeToken = async (
   region: RegionCode,
   token: string,
@@ -70,6 +73,7 @@ export const revokeToken = async (
       client_id: client.client_id,
       client_secret: client.client_secret,
     }).toString(),
+    signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
   });
   if (!response.ok) {
     throw new CommandError(

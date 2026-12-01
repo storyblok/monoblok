@@ -100,7 +100,7 @@ describe("exchangeToken", () => {
       exchangeToken("eu", { grant_type: "authorization_code", code: "abc" }),
     );
     expect(error?.message).toMatch(/refused .*invalid_grant: The code has expired\./);
-    expect(error?.message).toContain("storyblok login --oauth");
+    expect(error?.message).toContain("storyblok login --oauth --region eu");
     expect(error?.message).not.toContain("{");
   });
 });

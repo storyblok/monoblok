@@ -78,7 +78,7 @@ const doRefresh = async (
       // The refresh token rotates and is single-use; an invalid grant means the session is dead.
       if (error instanceof CommandError && /invalid_grant/.test(error.message)) {
         throw new OAuthSessionExpiredError(
-          "Your OAuth session has expired. Run `storyblok logout`, then `storyblok login --oauth`.",
+          `Your OAuth session has expired. Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`.`,
         );
       }
       throw error;

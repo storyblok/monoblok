@@ -60,7 +60,7 @@ describe("introspectGrant", () => {
       ),
     );
     await expect(introspectGrant("eu", "bad")).rejects.toThrow(
-      /refused .*Run `storyblok login --oauth` again/,
+      /refused .*Run `storyblok login --oauth --region eu` again/,
     );
   });
 

@@ -1,7 +1,9 @@
+import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
 import { toPrintable } from "./printable";
 
-export const LOG_IN_AGAIN = "Run `storyblok login --oauth` again.";
+export const logInAgain = (region: RegionCode): string =>
+  `Run \`storyblok login --oauth --region ${region}\` again.`;
 
 export interface FailedOAuthRequest {
   // Completes "could not …" and "refused to …", e.g. "complete the login".

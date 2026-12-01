@@ -196,7 +196,9 @@ describe("program preAction OAuth refresh", () => {
     ).resolves.not.toThrow();
     expect(actionRan).toBe(true);
 
-    await expect(resolveProvidedToken()).rejects.toThrow(/storyblok login --oauth/);
+    await expect(resolveProvidedToken()).rejects.toThrow(
+      /`storyblok logout`, then `storyblok login --oauth --region eu`/,
+    );
   });
 
   describe("when the login has no refresh token", () => {

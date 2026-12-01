@@ -58,6 +58,22 @@ describe("oauth store", () => {
     expect(await hasAnyOAuthSession()).toBe(false);
   });
 
+  it.each([
+    ["a space list that is not a list", { tokens, spaces: "x" }],
+    ["a space without a numeric id", { tokens, spaces: [{ id: "1", region: "eu" }] }],
+    ["a non-string access token", { tokens: { ...tokens, access_token: 42 } }],
+    ["a non-string refresh token", { tokens: { ...tokens, refresh_token: 42 } }],
+    ["a non-string expiry", { tokens: { ...tokens, expires_at: null } }],
+    ["tokens that are not an object", { tokens: "a" }],
+  ])("should read a region entry with %s as holding no session", async (_, entry) => {
+    vol.fromJSON({
+      [oauthPath]: JSON.stringify({ version: 1, activeRegion: "eu", regions: { eu: entry } }),
+    });
+
+    expect(await getOAuthEntry("eu")).toEqual({});
+    expect(await hasAnyOAuthSession()).toBe(false);
+  });
+
   it("should replace a file it does not recognize when a session is written", async () => {
     vol.fromJSON({ [oauthPath]: JSON.stringify({ oauth: { us: { tokens } } }) });
 

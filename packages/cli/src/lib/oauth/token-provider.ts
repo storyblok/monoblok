@@ -39,7 +39,7 @@ export const createOAuthTokenProvider = (
     if (backgroundRefresh) {
       return;
     }
-    backgroundRefresh = refreshOAuthTokens(region)
+    backgroundRefresh = refreshOAuthTokens(region, { refreshWithinMs: BACKGROUND_REFRESH_SKEW_MS })
       .then(apply)
       .catch((error: Error) => {
         // Nothing to surface yet: the token still works. Once it enters the blocking
@@ -54,7 +54,7 @@ export const createOAuthTokenProvider = (
   return async (): Promise<string> => {
     if (isExpiringSoon(state.oauthExpiresAt, BLOCKING_REFRESH_SKEW_MS)) {
       try {
-        apply(await refreshOAuthTokens(region));
+        apply(await refreshOAuthTokens(region, { refreshWithinMs: BLOCKING_REFRESH_SKEW_MS }));
       } catch (error) {
         // A transient failure, e.g. a 5xx from the token endpoint, must not fail requests
         // the current token can still serve. The next request tries the refresh again.

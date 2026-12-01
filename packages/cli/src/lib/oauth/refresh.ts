@@ -16,6 +16,8 @@ export const computeExpiresAt = (expiresInSeconds: number, nowMs: number = Date.
   return new Date(nowMs + expiresInSeconds * 1000).toISOString();
 };
 
+const DEFAULT_REFRESH_WITHIN_MS = 120_000;
+
 /** The session cannot be refreshed any more; only a new login recovers it. */
 export class OAuthSessionExpiredError extends CommandError {}
 
@@ -26,12 +28,12 @@ const inFlight = new Map<RegionCode, Promise<OAuthTokens>>();
 // A refresh token is single-use and rotates, so the whole read-exchange-persist cycle
 // runs under the credentials lock: two processes refreshing at once would each present
 // the same token, and the loser's `invalid_grant` ends the session for good.
-const doRefresh = async (region: RegionCode): Promise<OAuthTokens> =>
+const doRefresh = async (region: RegionCode, refreshWithinMs: number): Promise<OAuthTokens> =>
   withCredentialsLock(async () => {
     const entry = readOAuthEntry(await readCredentialsFile(oauthPath()), region);
 
     // Another process may have refreshed while this one waited for the lock.
-    if (entry.tokens && !isExpiringSoon(entry.tokens.expires_at)) {
+    if (entry.tokens && !isExpiringSoon(entry.tokens.expires_at, refreshWithinMs)) {
       return entry.tokens;
     }
 
@@ -78,11 +80,18 @@ const doRefresh = async (region: RegionCode): Promise<OAuthTokens> =>
     return tokens;
   }, oauthPath());
 
-export const refreshOAuthTokens = async (region: RegionCode): Promise<OAuthTokens> => {
+/**
+ * Refreshes the region's OAuth tokens unless the stored ones are still valid for longer
+ * than `refreshWithinMs`, e.g. because another process already refreshed them.
+ */
+export const refreshOAuthTokens = async (
+  region: RegionCode,
+  { refreshWithinMs = DEFAULT_REFRESH_WITHIN_MS }: { refreshWithinMs?: number } = {},
+): Promise<OAuthTokens> => {
   if (inFlight.has(region)) {
     return inFlight.get(region)!;
   }
-  const promise = doRefresh(region).finally(() => {
+  const promise = doRefresh(region, refreshWithinMs).finally(() => {
     inFlight.delete(region);
   });
   inFlight.set(region, promise);

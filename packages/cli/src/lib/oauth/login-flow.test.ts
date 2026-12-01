@@ -103,6 +103,40 @@ describe("performOAuthLogin", () => {
     expect(params.get("scope")).toBe(OAUTH_LOGIN_SCOPES.join(" "));
   });
 
+  it("should still complete the login when the browser cannot be opened", async () => {
+    vi.mocked(introspectGrant).mockResolvedValueOnce({
+      scopes: ["stories:read"],
+      app: { client_id: "cid", name: "Storyblok CLI" },
+      spaces: [],
+    });
+
+    await performOAuthLogin({
+      region: "eu",
+      openBrowser: async () => {
+        throw new Error("no browser available");
+      },
+    });
+
+    expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("at");
+  });
+
+  it("should date the token expiry from the token exchange, not from introspection", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const exchangedAt = new Date("2026-12-01T10:00:00.000Z");
+    vi.setSystemTime(exchangedAt);
+    vi.mocked(introspectGrant).mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date(exchangedAt.getTime() + 120_000));
+      return { scopes: [], app: { client_id: "cid", name: "Storyblok CLI" }, spaces: [] };
+    });
+
+    await performOAuthLogin({ region: "eu", openBrowser: async () => {} });
+    vi.useRealTimers();
+
+    expect((await getOAuthEntry("eu")).tokens?.expires_at).toBe(
+      new Date(exchangedAt.getTime() + 900_000).toISOString(),
+    );
+  });
+
   it("should not persist tokens when introspection fails", async () => {
     vi.mocked(introspectGrant).mockRejectedValueOnce(new Error("introspection failed"));
 

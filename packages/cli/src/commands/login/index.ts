@@ -26,7 +26,7 @@ export const loginCommand = program
   )
   .option(
     "-r, --region <region>",
-    `The region you would like to work in. Please keep in mind that the region must match the region of your space. This region flag will be used for the other cli's commands. You can use the values: ${allRegionsText}.`,
+    `The region to log in to, also the default for other commands. A token login must match the region of your spaces; an OAuth login covers spaces in every region except China, which needs its own login. You can use the values: ${allRegionsText}.`,
   )
   .option("--oauth", "Login with OAuth (opens your browser for consent)")
   .action(async (options: { token: string; region: RegionCode; oauth?: boolean }) => {

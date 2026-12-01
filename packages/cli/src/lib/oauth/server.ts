@@ -1,8 +1,33 @@
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { stripVTControlCharacters } from "node:util";
 import { CommandError } from "../../utils";
 import { OAUTH_CALLBACK_TIMEOUT_MS } from "./constants";
 import { describePortConflict } from "./port";
+
+const LOOPBACK_HOSTS = ["127.0.0.1", "::1"];
+const PROBE_TIMEOUT_MS = 1000;
+
+// Refused, unreachable (a host without IPv6) and timed-out connections all mean nobody listens.
+const acceptsConnections = (host: string, port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const socket = connect({ host, port });
+    const settle = (accepted: boolean): void => {
+      socket.destroy();
+      resolve(accepted);
+    };
+    socket.setTimeout(PROBE_TIMEOUT_MS, () => settle(false));
+    socket.once("connect", () => settle(true));
+    socket.once("error", () => settle(false));
+  });
+
+// Binding 127.0.0.1 succeeds next to a server listening on every address (the default for
+// a Node or Python dev server), yet a browser resolving localhost to ::1 reaches that server
+// instead of the CLI. So ask both loopback addresses whether anything already answers.
+const isPortTaken = async (port: number): Promise<boolean> => {
+  const results = await Promise.all(LOOPBACK_HOSTS.map((host) => acceptsConnections(host, port)));
+  return results.includes(true);
+};
 
 const page = (heading: string, message: string): string =>
   `<!doctype html><html><body style="font-family: sans-serif; text-align: center; padding-top: 4rem;">
@@ -29,12 +54,16 @@ const FOREIGN_STATE_PAGE = page(
  * Callbacks for any other state are turned away without ending the wait, so another page
  * cannot abort the login.
  */
-export const waitForCallback = (
+export const waitForCallback = async (
   port: number,
   path: string,
   expectedState: string,
   timeoutMs = OAUTH_CALLBACK_TIMEOUT_MS,
 ): Promise<{ code: string; state: string }> => {
+  if (await isPortTaken(port)) {
+    throw new CommandError(await describePortConflict(port));
+  }
+
   return new Promise((resolve, reject) => {
     let timer: NodeJS.Timeout;
 

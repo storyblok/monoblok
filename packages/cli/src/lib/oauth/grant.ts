@@ -2,7 +2,7 @@ import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
 import { customFetch, FetchError } from "../../utils/fetch";
 import { getStoryblokUrl } from "../../utils/api-routes";
-import { LOG_IN_AGAIN, oauthRequestError } from "./request-error";
+import { logInAgain, oauthRequestError } from "./request-error";
 import type { OAuthGrantSpace } from "./store";
 
 const GRANT_ACTION = "report which spaces the login covers";
@@ -35,7 +35,7 @@ export const introspectGrant = async (
         action: GRANT_ACTION,
         status: error.response.status,
         cause: error.message,
-        remedy: LOG_IN_AGAIN,
+        remedy: logInAgain(region),
       });
     }
     throw error;
@@ -45,7 +45,7 @@ export const introspectGrant = async (
   // An empty `spaces` list means unrestricted, so a missing one must not be read as empty.
   if (!data || !Array.isArray(data.spaces)) {
     throw new CommandError(
-      `Storyblok did not say which spaces the login covers, so the CLI did not save it. ${LOG_IN_AGAIN}`,
+      `Storyblok did not say which spaces the login covers, so the CLI did not save it. ${logInAgain(region)}`,
     );
   }
   return {

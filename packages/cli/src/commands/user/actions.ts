@@ -29,7 +29,7 @@ export const getUser = async (credential: string | ApiCredential, region: Region
       status === 401
         ? isOauth
           ? `Your OAuth session has expired or been revoked.
-        Please run \`storyblok login --oauth\` to authenticate again.`
+        Please run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\` to authenticate again.`
           : `The token provided ${chalk.bold(maskToken("personalAccessToken" in config ? config.personalAccessToken : ""))} is invalid.
         Please make sure you are using the correct token and try again.`
         : undefined;

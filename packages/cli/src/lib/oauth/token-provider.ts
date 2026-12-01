@@ -124,7 +124,7 @@ export const createOAuthTokenProvider = (
 
     if (!state.oauthAccessToken) {
       throw new CommandError(
-        "No OAuth access token available. Run `storyblok logout`, then `storyblok login --oauth`.",
+        `No OAuth access token available. Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`.`,
       );
     }
     return state.oauthAccessToken;

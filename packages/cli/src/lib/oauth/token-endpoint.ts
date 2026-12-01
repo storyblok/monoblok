@@ -2,7 +2,7 @@ import type { RegionCode } from "../../constants";
 import { managementApiRegions } from "../../constants";
 import { CommandError } from "../../utils";
 import { customFetch, FetchError } from "../../utils/fetch";
-import { LOG_IN_AGAIN, oauthRequestError } from "./request-error";
+import { logInAgain, oauthRequestError } from "./request-error";
 
 export interface TokenResponse {
   access_token: string;
@@ -50,7 +50,7 @@ export const exchangeToken = async (
         status: error.response.status,
         cause: error.message,
         reason: describeOAuthError(error.response.data),
-        remedy: LOG_IN_AGAIN,
+        remedy: logInAgain(region),
       });
     }
     throw error;
@@ -58,7 +58,7 @@ export const exchangeToken = async (
 
   if (typeof raw.access_token !== "string" || typeof raw.expires_in !== "number") {
     throw new CommandError(
-      `Storyblok sent a response without the expected tokens when asked to ${action}. ${LOG_IN_AGAIN}`,
+      `Storyblok sent a response without the expected tokens when asked to ${action}. ${logInAgain(region)}`,
     );
   }
 

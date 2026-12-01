@@ -286,7 +286,25 @@ describe("createManagementApiClient - HTTP requests", () => {
     expect(capturedAuth).toBe("Bearer refreshed-token");
   });
 
-  it("should surface a token provider failure to the caller", async () => {
+  it("should reject with a token provider failure when throwOnError is true", async () => {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.json({ spaces: [] })),
+    );
+
+    const client = createManagementApiClient({
+      oauthToken: () => {
+        throw new Error("Your OAuth session has expired.");
+      },
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+      throwOnError: true,
+    });
+
+    await expect(client.spaces.list()).rejects.toThrow("Your OAuth session has expired.");
+  });
+
+  it("should return a token provider failure as the error cause when throwOnError is false", async () => {
     server.use(
       http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.json({ spaces: [] })),
     );
@@ -300,7 +318,10 @@ describe("createManagementApiClient - HTTP requests", () => {
       rateLimit: false,
     });
 
-    await expect(client.spaces.list()).rejects.toThrow("Your OAuth session has expired.");
+    const result = await client.spaces.list();
+
+    expect(result.error).toBeInstanceOf(ClientError);
+    expect(result.error?.cause).toEqual(new Error("Your OAuth session has expired."));
   });
 
   it("should resolve a function personalAccessToken without a Bearer prefix", async () => {

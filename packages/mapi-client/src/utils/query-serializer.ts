@@ -19,8 +19,8 @@ const encodeName = (name: string) =>
  * MAPI requires `filter_query` as a nested hash and rejects flat strings. This
  * mirrors the bracket serialization used by `storyblok-js-client`.
  *
- * Names are percent-encoded, so a name such as `x&cv` stays one parameter instead of
- * adding a `cv`. Brackets stay raw, both the ones added here and any in a flat name
+ * Names are percent-encoded, so a name such as `x&page` stays one parameter instead of
+ * adding a `page`. Brackets stay raw, both the ones added here and any in a flat name
  * like `filter_query[component][in]`, so existing URLs stay byte-identical.
  * `name` arrives encoded.
  */

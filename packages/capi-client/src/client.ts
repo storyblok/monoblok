@@ -792,7 +792,6 @@ export const createApiClientBase = <
       callerCv !== undefined &&
       callerCv === versions?.knownCv &&
       unpinnedEntry?.cv === callerCv;
-    // A pinned request lives under its own key.
     const isPinnedRequest = pinnedKey !== undefined && !sharesUnpinnedEntry;
     const key = isPinnedRequest ? pinnedKey : unpinnedKey;
     const cacheableQuery = isPinnedRequest ? rawQuery : unpinnedQuery;

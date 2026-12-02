@@ -973,6 +973,27 @@ describe("createApiClient cv refresh window", () => {
     expect(datasourceRequests).toBe(1);
   });
 
+  it("should serve the cached story when a check's relations fail with a network error under throwOnError", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({
+      accessToken: "check-relations-network-error",
+      throwOnError: true,
+      inlineRelations: true,
+      circularRelations: false,
+      retry: { limit: 0 },
+      cache: { ttlMs: LONG_TTL_MS },
+    });
+    const query = { resolve_relations: "page.author" };
+    await client.stories.get("home", { query });
+
+    cdn.publish();
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    server.use(http.get("https://api.storyblok.com/v2/cdn/stories", () => HttpResponse.error()));
+    const story = await client.stories.get("home", { query });
+
+    expect(story.data.story.name).toBe(BEFORE_PUBLISH);
+  });
+
   it("should serve the cached story when a check's relations fail transiently", async () => {
     const cdn = createCdn();
     const client = createApiClient({

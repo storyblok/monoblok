@@ -50,7 +50,7 @@ const addDrift = (
  * (traverses the AST, recursing into `type: 'blok'` nodes).
  */
 export const validateStoryAgainstSchemas = (
-  story: Story,
+  story: { content: unknown },
   schemas: ComponentSchemas,
 ): SchemaIssues => {
   const driftByComponent = new Map<string, Set<string>>();

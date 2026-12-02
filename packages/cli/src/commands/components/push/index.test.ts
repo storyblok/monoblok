@@ -751,25 +751,40 @@ describe("push", () => {
         });
         vi.mocked(upsertComponent).mockResolvedValue({ ...ctaComponent, id: 100 });
       },
-      /** Answers `by_uuids` and `by_slugs` queries like the API does, from the given stories. */
+      /** Answers `by_uuids`, `by_ids`, and `by_slugs` queries like the API does, from the given stories. */
       hasStories({ source, target }: { source: StubStory[]; target: StubStory[] }) {
-        const normalize = (slug: string) => slug.replace(/\/$/, "");
         server.use(
           http.get(
             "https://mapi.storyblok.com/v1/spaces/:spaceId/stories",
             ({ params, request }) => {
               const query = new URL(request.url).searchParams;
               const uuids = query.get("by_uuids")?.split(",") ?? [];
-              const slugs = (query.get("by_slugs")?.split(",") ?? []).map(normalize);
+              const ids = query.get("by_ids")?.split(",").map(Number) ?? [];
+              // `by_slugs` matches `full_slug` exactly, trailing slash included.
+              const slugs = query.get("by_slugs")?.split(",") ?? [];
               const stories = (params.spaceId === SOURCE ? source : target).filter(
-                (story) => uuids.includes(story.uuid) || slugs.includes(normalize(story.full_slug)),
+                (story) =>
+                  uuids.includes(story.uuid) ||
+                  ids.includes(story.id) ||
+                  slugs.includes(story.full_slug),
               );
               return HttpResponse.json({ stories });
             },
           ),
         );
       },
+      failsToReadTargetStories() {
+        server.use(
+          http.get(
+            `https://mapi.storyblok.com/v1/spaces/${TARGET}/stories`,
+            () => new HttpResponse(null, { status: 500 }),
+          ),
+        );
+      },
     };
+    const presetsFile = (preset: object) => ({
+      [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([{ ...ctaPreset, preset }]),
+    });
 
     const expectPushedPreset = (preset: object) =>
       expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
@@ -834,9 +849,12 @@ describe("push", () => {
       expect(ui.warn).not.toHaveBeenCalled();
     });
 
-    it("should warn and match by full slug when the manifest can't be read", async () => {
+    it.each([
+      ["is cut off", '{"old_id": "half-written'],
+      ["holds a null entry", "null\n"],
+    ])("should warn and match by full slug when the manifest %s", async (_, manifest) => {
       preconditions.hasLocalCtaWithPreset({
-        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: '{"old_id": "half-written',
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: manifest,
       });
       preconditions.hasStories({
         source: [contactStory(SOURCE_UUID)],
@@ -847,6 +865,96 @@ describe("push", () => {
 
       expectPushedPreset(expectedPreset(TARGET_UUID));
       expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("Couldn't read"));
+    });
+
+    it("should match by full slug when the manifest maps the story to a folder", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: storiesManifest("target-folder-uuid"),
+      });
+      preconditions.hasStories({
+        source: [{ ...contactStory(SOURCE_UUID), full_slug: "contact/" }],
+        target: [
+          { ...contactStory("target-folder-uuid", 3), is_folder: true },
+          { ...contactStory(TARGET_UUID, 2), full_slug: "contact/" },
+        ],
+      });
+
+      await pushCta();
+
+      expectPushedPreset(expectedPreset(TARGET_UUID));
+      expect(ui.warn).not.toHaveBeenCalled();
+    });
+
+    it("should replace a numeric story id from the stories manifest", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        ...presetsFile({ component: "cta", related: [7] }),
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: `${JSON.stringify({ old_id: 7, new_id: 70 })}\n`,
+      });
+      preconditions.hasStories({ source: [], target: [contactStory(TARGET_UUID, 70)] });
+
+      await pushCta();
+
+      expectPushedPreset({ component: "cta", related: [70] });
+      expect(ui.warn).not.toHaveBeenCalled();
+    });
+
+    it("should warn and keep a numeric story id when the manifest points to a story missing in the target space", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        ...presetsFile({ component: "cta", related: [7] }),
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: `${JSON.stringify({ old_id: 7, new_id: 70 })}\n`,
+      });
+      preconditions.hasStories({ source: [], target: [] });
+
+      await pushCta();
+
+      expectPushedPreset({ component: "cta", related: [7] });
+      expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("references stories 7"));
+    });
+
+    it("should warn and not use the manifest when the target space can't be read", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: storiesManifest("other-space-uuid"),
+      });
+      preconditions.hasStories({ source: [contactStory(SOURCE_UUID)], target: [] });
+      preconditions.failsToReadTargetStories();
+
+      await pushCta();
+
+      expectPushedPreset(expectedPreset(SOURCE_UUID));
+      expect(ui.warn).toHaveBeenCalledWith(
+        expect.stringContaining("Couldn't check the stories manifest"),
+      );
+    });
+
+    it("should warn about nested components that aren't in the local files", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/components/${SOURCE}/components.json`]: JSON.stringify([ctaComponent]),
+      });
+      preconditions.hasStories({
+        source: [contactStory(SOURCE_UUID)],
+        target: [contactStory(TARGET_UUID, 2)],
+      });
+
+      await pushCta();
+
+      expect(ui.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Preset "cta:Contact CTA" nests the components link_item'),
+      );
+    });
+
+    it("should warn about custom plugin values", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/components/${SOURCE}/components.json`]: JSON.stringify([
+          { ...ctaComponent, schema: { picker: { type: "custom", field_type: "story-picker" } } },
+        ]),
+        ...presetsFile({ component: "cta", picker: { story: SOURCE_UUID } }),
+      });
+
+      await pushCta();
+
+      expect(ui.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Preset "cta:Contact CTA" uses the custom plugin "story-picker"'),
+      );
     });
 
     describe("asset references", () => {
@@ -882,11 +990,22 @@ describe("push", () => {
             ),
           );
         },
-        targetLacksAsset() {
+        targetLacksAsset(status = 404) {
           server.use(
             http.get(
               `https://mapi.storyblok.com/v1/spaces/${TARGET}/assets/50`,
-              () => new HttpResponse(null, { status: 404 }),
+              () => new HttpResponse(null, { status }),
+            ),
+          );
+        },
+        sharedLibraryHasAsset(id: number) {
+          server.use(
+            http.get(
+              `https://mapi.storyblok.com/v1/spaces/${TARGET}/shared_assets/:id`,
+              ({ params }) =>
+                Number(params.id) === id
+                  ? HttpResponse.json({ id })
+                  : new HttpResponse(null, { status: 404 }),
             ),
           );
         },
@@ -905,11 +1024,40 @@ describe("push", () => {
       it("should warn and keep the reference when the manifest points to an asset missing in the target space", async () => {
         assetPreconditions.hasLocalImagePresetWithAssetsManifest();
         assetPreconditions.targetLacksAsset();
+        assetPreconditions.sharedLibraryHasAsset(-1);
 
         await pushCta();
 
         expectPushedPreset(imagePreset(5, SOURCE_FILENAME));
         expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("references assets 5"));
+      });
+
+      it("should warn about the assets manifest only and keep the reference when an asset can't be checked", async () => {
+        assetPreconditions.hasLocalImagePresetWithAssetsManifest();
+        assetPreconditions.targetLacksAsset(500);
+        assetPreconditions.sharedLibraryHasAsset(-1);
+
+        await pushCta();
+
+        expectPushedPreset(imagePreset(5, SOURCE_FILENAME));
+        expect(ui.warn).toHaveBeenCalledWith(
+          expect.stringContaining("Couldn't check the assets manifest"),
+        );
+        expect(ui.warn).not.toHaveBeenCalledWith(expect.stringContaining("stories manifest"));
+      });
+
+      it("should keep shared asset library references without a warning", async () => {
+        assetPreconditions.hasLocalImagePresetWithAssetsManifest();
+        vol.writeFileSync(
+          `.storyblok/components/${SOURCE}/presets.json`,
+          JSON.stringify([{ ...ctaPreset, preset: imagePreset(7, SOURCE_FILENAME) }]),
+        );
+        assetPreconditions.sharedLibraryHasAsset(7);
+
+        await pushCta();
+
+        expectPushedPreset(imagePreset(7, SOURCE_FILENAME));
+        expect(ui.warn).not.toHaveBeenCalled();
       });
     });
 

@@ -14,7 +14,7 @@ import { Aside, Badge } from "@astrojs/starlight/components";
 
 ## Story and asset references in presets
 
-<Badge text="4.28.1" variant="note" /> _Updated in_
+_Updated in_ <Badge text="4.28.1" variant="note" />
 
 A component preset can reference stories and assets, for example in a link field. Stories and assets
 have different IDs in each space, so when `--from` names another space, `components push` replaces
@@ -26,6 +26,16 @@ in this order:
 2. A story with the same full slug in the target space. This step reads the referenced stories from
    the source space, so it only runs when `--from` is a space ID.
 
+Assets from the shared asset library keep their IDs, because the target space can access the same
+library.
+
 When a reference has no match, the command keeps the reference unchanged and shows a warning. To fix
 the reference, push the missing stories and assets to the target space, then run `components push`
 again.
+
+The command also shows a warning when it can't check references:
+
+- A preset nests a component that isn't in the local component files. Pull the component with
+  `components pull`, then run `components push` again.
+- A preset holds a value of a custom field plugin. Check its references in the target space and
+  update them by hand.

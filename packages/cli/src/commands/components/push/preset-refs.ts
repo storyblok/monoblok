@@ -1,14 +1,17 @@
 import { join } from "pathe";
 import type { Component, Preset } from "../constants";
 import { directories } from "../../../constants";
+import { getMapiClient } from "../../../api";
 import { loadManifest, resolveCommandPath } from "../../../utils/filesystem";
 import { toError } from "../../../utils";
 import { makeGetAssetAPITransport } from "../../assets/streams";
 import { loadAssetMap } from "../../assets/utils";
 import { prefetchTargetStoriesByKeys } from "../../stories/actions";
 import { normalizeFullSlug } from "../../stories/constants";
+import { findCustomPluginNames } from "../../stories/content-fields";
 import { resolveReferenceTargets } from "../../stories/find/actions";
 import { contentRefMapper } from "../../stories/ref-mapper";
+import { validateStoryAgainstSchemas } from "../../stories/validate-story";
 
 /**
  * A map that records every key looked up with `get`. The reference mappers only
@@ -49,37 +52,77 @@ const loadOrWarn = async <T>(
 };
 
 /**
- * Removes mappings that point to stories or assets that don't exist in the
- * target space, e.g. from a manifest written by a push to another space.
+ * Removes story mappings whose target isn't a story in the target space, e.g.
+ * from a manifest written by a push to another space.
  */
-const dropStaleMappings = async (
+const dropStaleStoryMappings = async (
   stories: TrackingMap<unknown, string | number>,
-  assets: TrackingMap<number, { new: { id: number } }>,
   space: string,
 ): Promise<void> => {
-  const mappedStoryUuids = [...stories.lookups]
-    .map((key) => [key, stories.get(key)] as const)
-    // shortcut: numeric story ids (option fields with `use_uuid` off) aren't verified; verify them via `by_ids` if they turn up in presets.
-    .filter((entry): entry is readonly [unknown, string] => typeof entry[1] === "string");
-  if (mappedStoryUuids.length > 0) {
-    const existing = await resolveReferenceTargets({
-      spaceId: space,
-      uuids: new Set(mappedStoryUuids.map(([, uuid]) => uuid)),
-    });
-    for (const [key, uuid] of mappedStoryUuids) {
-      if (!existing.has(uuid)) {
-        stories.delete(key);
-      }
+  const mapped = [...stories.lookups].flatMap((key) => {
+    const target = stories.get(key);
+    return target === undefined ? [] : [{ key, target }];
+  });
+  const uuids = mapped.flatMap(({ target }) => (typeof target === "string" ? [target] : []));
+  const ids = mapped.flatMap(({ target }) => (typeof target === "number" ? [target] : []));
+  const [byUuid, byId] = await Promise.all([
+    resolveReferenceTargets({ spaceId: space, uuids }),
+    // Option fields with `use_uuid` off hold numeric story ids.
+    ids.length > 0
+      ? prefetchTargetStoriesByKeys(space, { slugs: [], ids }).then((result) => result.byId)
+      : new Map<number, { is_folder?: boolean }>(),
+  ]);
+  for (const { key, target } of mapped) {
+    const story = typeof target === "string" ? byUuid.get(target) : byId.get(target);
+    // Link and option fields can't select a folder, but `stories push` maps a story to a folder with the same slug.
+    if (!story || story.is_folder) {
+      stories.delete(key);
     }
   }
+};
 
+/**
+ * Removes asset mappings whose target doesn't exist in the target space. A
+ * mapping that couldn't be checked is removed too, and the first error returned.
+ */
+const dropStaleAssetMappings = async (
+  assets: TrackingMap<number, { new: { id: number } }>,
+  space: string,
+): Promise<Error | undefined> => {
   const getAsset = makeGetAssetAPITransport({ spaceId: space });
+  let failure: Error | undefined;
   for (const key of assets.lookups) {
     const mapped = assets.get(key);
-    if (mapped && !(await getAsset(mapped.new.id))) {
+    if (!mapped) {
+      continue;
+    }
+    try {
+      if (!(await getAsset(mapped.new.id))) {
+        assets.delete(key);
+      }
+    } catch (error) {
       assets.delete(key);
+      failure ??= toError(error);
     }
   }
+  return failure;
+};
+
+/**
+ * Returns the asset ids that belong to the shared asset library. They are valid
+ * in every space that can access the library, so they need no mapping.
+ */
+const findSharedAssetIds = async (ids: number[], space: string): Promise<Set<number>> => {
+  const shared = new Set<number>();
+  for (const id of ids) {
+    const { data, response } = await getMapiClient().sharedAssets.get(id, {
+      path: { space_id: Number(space) },
+    });
+    if (response.ok && data && !data.deleted_at) {
+      shared.add(id);
+    }
+  }
+  return shared;
 };
 
 /**
@@ -143,14 +186,16 @@ export const remapPresetReferences = async ({
     resolveCommandPath(directories.assets, fromSpace, basePath),
     "manifest.jsonl",
   );
-  const storiesManifest = await loadOrWarn(
-    () => loadManifest(storiesManifestFile),
-    [],
-    storiesManifestFile,
-    warnings,
-  );
-  const stories = new TrackingMap<unknown, string | number>(
-    storiesManifest.map((e) => [e.old_id, e.new_id]),
+  const stories = new TrackingMap(
+    await loadOrWarn(
+      async () =>
+        new Map<unknown, string | number>(
+          (await loadManifest(storiesManifestFile)).map((e) => [e.old_id, e.new_id]),
+        ),
+      new Map(),
+      storiesManifestFile,
+      warnings,
+    ),
   );
   const assets = new TrackingMap(
     await loadOrWarn(
@@ -173,11 +218,21 @@ export const remapPresetReferences = async ({
     }
   }
 
+  // An unchecked mapping can point to another space, so it's dropped like a stale one.
   try {
-    await dropStaleMappings(stories, assets, space);
+    await dropStaleStoryMappings(stories, space);
   } catch (error) {
+    for (const key of stories.lookups) {
+      stories.delete(key);
+    }
     warnings.push(
-      `Couldn't check the manifests against space ${space}, so they are used as they are: ${toError(error).message}`,
+      `Couldn't check the stories manifest against space ${space}, so preset story references are matched without it: ${toError(error).message}`,
+    );
+  }
+  const assetCheckFailure = await dropStaleAssetMappings(assets, space);
+  if (assetCheckFailure) {
+    warnings.push(
+      `Couldn't check the assets manifest against space ${space}, so preset asset references are matched without it: ${assetCheckFailure.message}`,
     );
   }
 
@@ -196,6 +251,13 @@ export const remapPresetReferences = async ({
     }
   }
 
+  let sharedAssetIds = new Set<number>();
+  try {
+    sharedAssetIds = await findSharedAssetIds(assets.misses(), space);
+  } catch {
+    // Unchecked assets are reported as unresolved below.
+  }
+
   for (const preset of presetsWithContent) {
     const presetName = `${componentNames.get(preset.component_id) ?? preset.component_id}:${preset.name}`;
     stories.lookups.clear();
@@ -209,7 +271,7 @@ export const remapPresetReferences = async ({
       continue;
     }
     const missingStories = stories.misses();
-    const missingAssets = assets.misses();
+    const missingAssets = assets.misses().filter((id) => !sharedAssetIds.has(id));
     if (missingStories.length > 0 || missingAssets.length > 0) {
       const missing = [
         missingStories.length > 0 && `stories ${missingStories.join(", ")}`,
@@ -219,6 +281,18 @@ export const remapPresetReferences = async ({
         .join(" and ");
       warnings.push(
         `Preset "${presetName}" references ${missing} from space ${fromSpace}, which have no match in space ${space}, so they stay as they are. To fix them, push the stories and assets with "storyblok stories push" and "storyblok assets push", then run this command again.`,
+      );
+    }
+
+    const { missingSchemas } = validateStoryAgainstSchemas({ content: preset.preset }, schemas);
+    if (missingSchemas.size > 0) {
+      warnings.push(
+        `Preset "${presetName}" nests the components ${[...missingSchemas].join(", ")}, which aren't in the local component files, so references inside them stay as they are. To fix them, pull these components with "storyblok components pull", then run this command again.`,
+      );
+    }
+    for (const pluginName of findCustomPluginNames(preset.preset, schemas)) {
+      warnings.push(
+        `Preset "${presetName}" uses the custom plugin "${pluginName}", which may contain references that require manual updates.`,
       );
     }
   }

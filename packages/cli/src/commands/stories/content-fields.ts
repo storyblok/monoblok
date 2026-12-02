@@ -1,4 +1,5 @@
 import type { Component } from "../components/constants";
+import { isRecord } from "../../utils/object";
 
 /** A single field definition within a component's wire `schema` record. */
 export type SchemaFieldDefinition = NonNullable<Component["schema"]>[string];
@@ -45,4 +46,45 @@ export const isStoryRelationField = (field: SchemaFieldDefinition | undefined): 
     return false;
   }
   return (field.type === "option" || field.type === "options") && isInternalStoriesSource(field);
+};
+
+/**
+ * Returns the plugin names of the custom fields that hold a value in a blok
+ * tree. References inside a plugin's opaque JSON can't be remapped. Custom
+ * fields are found through the component schema, because most field plugins
+ * store no `plugin` key.
+ */
+export const findCustomPluginNames = (
+  content: unknown,
+  schemas: Record<Component["name"], Component["schema"]>,
+): Set<string> => {
+  const names = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        visit(item);
+      }
+      return;
+    }
+    if (!isRecord(node)) {
+      return;
+    }
+    const schema = typeof node.component === "string" ? schemas[node.component] : undefined;
+    if (schema) {
+      for (const [fieldName, value] of Object.entries(node)) {
+        const field = schema[baseFieldName(fieldName)];
+        if (field?.type !== "custom") {
+          visit(value);
+        } else if (value !== null && value !== undefined && value !== "") {
+          names.add(typeof field.field_type === "string" ? field.field_type : fieldName);
+        }
+      }
+      return;
+    }
+    for (const value of Object.values(node)) {
+      visit(value);
+    }
+  };
+  visit(content);
+  return names;
 };

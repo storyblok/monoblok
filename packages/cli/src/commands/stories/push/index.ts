@@ -14,7 +14,6 @@ import {
 import { session } from "../../../session";
 import { storiesCommand } from "../command";
 import { loadManifest, resolveCommandPath } from "../../../utils/filesystem";
-import { isRecord } from "../../../utils/object";
 import { getUI } from "../../../lib/ui";
 import { getLogger } from "../../../lib/logger/logger";
 import { getReporter } from "../../../lib/reporter/reporter";
@@ -30,7 +29,7 @@ import {
   writeStoryStream,
 } from "../streams";
 import { findComponentSchemas } from "../utils";
-import { baseFieldName } from "../content-fields";
+import { findCustomPluginNames } from "../content-fields";
 import { loadAssetMap } from "../../assets/utils";
 import { prefetchTargetStoriesByKeys } from "../actions";
 import { collectSchemaIssues, formatSchemaIssues, hasSchemaIssues } from "../validate-story";
@@ -152,49 +151,14 @@ pushCmd.action(async (options, command) => {
       }
     }
 
-    // Warn when story content includes custom plugin values. References
-    // embedded inside a plugin's opaque JSON can't be auto-remapped, so the
-    // user may need to update them manually. Custom fields are found through
-    // the component schema, because most field plugins store no `plugin` key.
-    // Emitted once per plugin name per story during Pass 2.
+    // Warn when story content includes custom plugin values, whose references
+    // can't be remapped, so the user may need to update them manually.
     const warnAboutCustomPlugins = (story: Story) => {
-      const warned = new Set<string>();
-      const warnOnce = (pluginName: string) => {
-        if (warned.has(pluginName)) {
-          return;
-        }
-        warned.add(pluginName);
+      for (const pluginName of findCustomPluginNames(story.content, schemas)) {
         const message = `The custom plugin "${pluginName}" may contain references that require manual updates.`;
         pendingWarnings.push(message);
         logger.warn(message, { storyId: story.uuid });
-      };
-      const visit = (node: unknown): void => {
-        if (Array.isArray(node)) {
-          for (const item of node) {
-            visit(item);
-          }
-          return;
-        }
-        if (!isRecord(node)) {
-          return;
-        }
-        const schema = typeof node.component === "string" ? schemas[node.component] : undefined;
-        if (schema) {
-          for (const [fieldName, value] of Object.entries(node)) {
-            const field = schema[baseFieldName(fieldName)];
-            if (field?.type !== "custom") {
-              visit(value);
-            } else if (value !== null && value !== undefined && value !== "") {
-              warnOnce(typeof field.field_type === "string" ? field.field_type : fieldName);
-            }
-          }
-          return;
-        }
-        for (const value of Object.values(node)) {
-          visit(value);
-        }
-      };
-      visit(story.content);
+      }
     };
 
     /**

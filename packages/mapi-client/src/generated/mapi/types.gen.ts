@@ -13,6 +13,14 @@ export type ActivityIndexResponse = {
      * Details about the trackable resource. The structure varies based on trackable_type (Story, Comment, Component, Asset, WorkflowStage, AiLog)
      */
     trackable: {
+        /**
+         * AiLog only. Display name of the AI provider that used the credits. An unknown provider returns the stored provider value.
+         */
+        provider_label?: string;
+        /**
+         * AiLog only. Current display name of the AI model that used the credits. A model that is not in the catalogue returns its identifier; null when no model was stored (AI usage saved before November 2025).
+         */
+        model_label?: string | null;
         [key: string]: unknown;
     };
     /**
@@ -697,7 +705,7 @@ export type ApiTrafficStatisticsResponse = {
      */
     yearly_traffic_limit: number;
     /**
-     * Traffic used by all spaces of the org within `usage_period`, in bytes
+     * Traffic used by the org's spaces in this region within `usage_period`, in bytes. Unlike `yearly_usage`, it does not count other regions
      */
     traffic_used_this_year: number;
     /**
@@ -975,6 +983,10 @@ export type AssetsTrafficStatisticsResponse = {
          * Total bytes transferred for this asset
          */
         total_bytes: number;
+        /**
+         * Last update timestamp
+         */
+        updated_at: string;
     }>;
 };
 
@@ -1017,6 +1029,16 @@ export type Backup = {
      * The timestamp when the backup was last modified
      */
     last_modified: string;
+};
+
+/**
+ * Returned when the backup or restore request is refused. `error` is a human-readable message. Its wording can change, so do not match on it. Use the HTTP status.
+ */
+export type BackupErrorResponse = {
+    /**
+     * Why the request was refused.
+     */
+    error: string;
 };
 
 /**
@@ -1307,6 +1329,81 @@ export type ComponentGroupRequest = {
     };
 };
 
+export type ComponentReferenceCountsErrorResponse = {
+    error: {
+        /**
+         * Human-readable description of the error.
+         */
+        message: string;
+        /**
+         * `invalid_ids`: `ids` is empty or has more than 100 values.
+         */
+        code: 'invalid_ids';
+        details: null;
+        /**
+         * When the error happened, in ISO 8601 format.
+         */
+        timestamp: string;
+    };
+};
+
+export type ComponentReferenceCountsResponse = {
+    /**
+     * One entry per requested block found in the space, ordered by `component_id`. Ids that are not in the space are left out.
+     */
+    reference_counts: Array<{
+        component_id: number;
+        /**
+         * Technical name of the block.
+         */
+        name: string;
+        /**
+         * Stories whose draft content uses the block as content type or nested block. Counts all stories on the default branch, also those the user cannot read. No folders. Equal to `published_count` + `draft_count`.
+         */
+        stories_count: number;
+        /**
+         * Counted stories that are published.
+         */
+        published_count: number;
+        /**
+         * Counted stories that are not published.
+         */
+        draft_count: number;
+    }>;
+};
+
+export type ComponentReferencesResponse = {
+    /**
+     * One entry per story whose draft content uses the block and that the user may see, newest `updated_at` first.
+     */
+    references: Array<{
+        story: {
+            id: number;
+            /**
+             * The space of the story: this space, its parent space or a child space of the parent.
+             */
+            space_id: number;
+            name: string;
+            full_slug: string;
+            published: boolean;
+            unpublished_changes: boolean;
+            updated_at: string;
+            last_author: {
+                id: number;
+                friendly_name: string;
+            } | null;
+            /**
+             * `true` when the role shows the story in lists but does not allow opening it.
+             */
+            can_not_view: boolean;
+        };
+    }>;
+    /**
+     * Stories that use the block but are hidden from the user. Nothing else is shown about them.
+     */
+    hidden_count: number;
+};
+
 /**
  * Error returned by the component update when `enforce_version_validation` is true. Check `code` to detect the error type. Do not match on `message`: its wording can change.
  */
@@ -1595,7 +1692,7 @@ export type CreateAgentEventTriggerRequest = {
         /**
          * The dispatched webhook event that fires this trigger. Any action the webhook dispatcher emits is accepted. `story.saved` additionally requires the `save_stories_webhook` plan feature.
          */
-        event_action: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted';
+        event_action: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted' | 'publication.completed';
         /**
          * The trigger's own instructions, appended to the Custom Agent's prompt for every run. The two composed must stay under 16000 bytes.
          */
@@ -1680,7 +1777,7 @@ export type CreateBackupRequest = {
      */
     restore_file?: string;
     /**
-     * Whether to overwrite existing space data during restore. Only used when action_type is 'restore'.
+     * Whether to restore into this space (true) or into a new space (false or omitted). Text values such as "false" or "0" are read as booleans. Only used when action_type is 'restore'.
      */
     overwrite_space?: boolean;
     /**
@@ -2345,6 +2442,10 @@ export type CreateOrganizationRequest = {
          */
         disable_private_spaces?: boolean;
         /**
+         * Block access through the Storyblok MCP server
+         */
+        mcp_disabled?: boolean;
+        /**
          * Enable AI translation in the Content Distribution app
          */
         enable_content_distributions_ai_translation?: boolean;
@@ -2922,16 +3023,6 @@ export type CreateTemplateDeletionRequest = {
          */
         env: 'dev' | 'live';
     };
-};
-
-/**
- * JWT token for Upvoty SSO authentication
- */
-export type CreateUpvotyTokenResponse = {
-    /**
-     * JWT token containing user data for Upvoty SSO
-     */
-    token: string;
 };
 
 export type CreateVercelProjectRequest = {
@@ -3586,6 +3677,59 @@ export type InvoicesIndexResponse = {
 };
 
 /**
+ * Check `code` to detect the error type. Do not match on `message`: its wording can change.
+ */
+export type LanguageRenameErrorResponse = {
+    error: {
+        message: string;
+        /**
+         * `invalid_parameters` (422): `details` lists the messages per field. This includes a `from` (in a rename or a recovery) that shares its content key with a space language other than its `to`. `invalid_target_code` (422): a `to` is not valid for its pair: a rename `to` that is already a space language, is not a BCP 47 code or shares its content key with a space language other than its `from`, or a recovery `to` that is not a space language; `details` lists the message per `renames.<index>.to`. `rename_collision` (422): `on_conflict` is `abort` and stories already have data under a `to`; `details` has, per `renames.<index>`, the `count` of colliding stories and the first 100 `story_ids`. `background_task_running` (422): another background task runs on the space. `publication_pending` (422): a publication of the space still has pending items. `enqueue_failed` (503): the background job could not be queued; no content was changed and the space is not locked, so the same request can be sent again. `feature_not_available` (403): renaming language codes is not turned on for the space.
+         */
+        code: 'invalid_parameters' | 'invalid_target_code' | 'rename_collision' | 'background_task_running' | 'publication_pending' | 'enqueue_failed' | 'feature_not_available';
+        /**
+         * Messages per field. For `rename_collision`: the colliding stories per pair. `null` for `background_task_running`, `publication_pending` and `enqueue_failed`.
+         */
+        details: {
+            [key: string]: Array<string> | {
+                /**
+                 * Number of stories that have data under both codes.
+                 */
+                count: number;
+                /**
+                 * The first 100 story IDs in ascending order.
+                 */
+                story_ids: Array<number>;
+            };
+        } | null;
+        timestamp: string;
+    };
+};
+
+export type LanguageRenameRequest = {
+    /**
+     * Pairs of codes. No `from` or `to` may appear twice, and no `to` may also be a `from` (no swaps or chains). Codes that share a content key count as the same code here: content keys use `_` where a code has `-`, so `pt-br` and `pt_br` share the key `pt_br`. Only the `from` and `to` of one pair may share a content key. Each pair is a rename (`from` is a space language, `to` is not) or a recovery (`from` is a code that is not a space language but still has data, `to` is a space language). The request does not check that the `from` of a recovery has data: when it has none, the background task fails with `language_not_found`. Both kinds can be in one request; the whole request is accepted or rejected.
+     */
+    renames: Array<{
+        /**
+         * The code whose data is moved. Not `default` or `[default]`.
+         */
+        from: string;
+        /**
+         * The target code. Not `default` or `[default]`. For a rename it must be a BCP 47 code that is not a space language yet. For a recovery it must be an existing space language.
+         */
+        to: string;
+        /**
+         * Optional. The new display name of the language `to`. It is saved together with the code. Spaces around it are removed. When it is not sent, the current name is kept.
+         */
+        name?: string;
+    }>;
+    /**
+     * What happens when a story already has data under both `from` and `to` (a colliding story). The examples rename `en-au` to `en-AU` in a story that has a title under both codes. `abort`: the rename stops and nothing is changed, in this story or in any other. Collisions in story rows, such as the publish state per language and translated slugs, are rejected by the request with 422 `rename_collision`. Collisions in story or asset content are found by the background task before it writes anything: the task ends as `failed` with `rename_collision` and with details per pair. `keep_new`: the story keeps the `en-AU` title, and its `en-au` title is deleted. This deletes the content under `from` for the colliding stories. `keep_old`: the `en-au` title replaces the `en-AU` title, so the content under `to` is deleted for the colliding stories. For a rename, `keep_old` also deletes content that exists only under `to`, so a field that was empty under `from` stays empty. This content is deleted during the copy, before any code is switched, so it stays deleted also when the rename fails later. The removal of the copies after a failed rename does not restore it. An older story version can bring it back. Also, when a field has different values under `from` and `to`, `keep_old` replaces the value under `to` during the copy. If the rename fails before any code is switched, the replaced value is not restored. An older story version can bring it back. Stories that do not collide are renamed the same way in `keep_new` and `keep_old`.
+     */
+    on_conflict?: 'abort' | 'keep_new' | 'keep_old';
+};
+
+/**
  * Array of message strings. Returned for an unknown path.
  */
 export type LegacyArrayErrorResponse = Array<string>;
@@ -3662,15 +3806,27 @@ export type OrgActivitiesIndexResponse = {
 };
 
 /**
+ * AI credits the organization's spaces used in this region in a period (internal endpoint)
+ */
+export type OrgAiCreditsUsageResponse = {
+    ai_credits_usage: {
+        /**
+         * AI credits used from `from` until before `to`
+         */
+        used: number;
+    };
+};
+
+/**
  * Check `code` to detect the error type; do not match on `message`.
  */
 export type OrgApiUsageErrorResponse = {
     error: {
         message: string;
         /**
-         * `invalid_input`: a parameter is not valid. `too_large`: use a shorter range or a larger interval. `unavailable`: traffic data is not available right now (ClickHouse down, too slow or off).
+         * `invalid_input`: a parameter is not valid. `too_large`: use a shorter range or a larger interval. `unavailable`: traffic data is not available right now (ClickHouse down or too slow): trying again may work. `disabled`: this deployment has no ClickHouse, so there is no traffic data (HTTP 501): do not retry, hide the dashboard.
          */
-        code: 'invalid_input' | 'too_large' | 'unavailable';
+        code: 'invalid_input' | 'too_large' | 'unavailable' | 'disabled';
         details: {
             [key: string]: unknown;
         } | null;
@@ -3758,6 +3914,26 @@ export type OrgApiUsageTotals = {
 };
 
 /**
+ * The usage of the organization's spaces in this region in a period, for every yearly quota (internal endpoint)
+ */
+export type OrgRegionUsageResponse = {
+    region_usage: {
+        /**
+         * API traffic in bytes, by whole UTC days: the UTC day of `from` is included, the UTC day of `to` is not
+         */
+        traffic_bytes: number;
+        /**
+         * API requests, by whole UTC days: the UTC day of `from` is included, the UTC day of `to` is not
+         */
+        api_requests: number;
+        /**
+         * AI credits used from `from` until before `to`, to the exact time, deleted spaces included
+         */
+        ai_credits: number;
+    };
+};
+
+/**
  * Organization settings stored as JSONB. All keys are optional.
  */
 export type OrgSettings = {
@@ -3772,6 +3948,11 @@ export type OrgSettings = {
     ai_translation_enabled?: boolean | null;
     allow_dynamic_registration?: boolean | null;
     allow_space_ai_styles?: boolean | null;
+    /**
+     * No longer read. Kept because orgs that had it set still store it.
+     *
+     * @deprecated
+     */
     azure_ad_custom_service?: boolean | null;
     /**
      * No longer read. Kept because orgs that had it set still store it.
@@ -3795,6 +3976,7 @@ export type OrgSettings = {
     ideation_room_enabled?: boolean | null;
     is_saml_sso_using_path?: boolean | null;
     logo?: string | null;
+    mcp_disabled?: boolean | null;
     merge_users?: boolean | null;
     new_merge_enabled?: boolean | null;
     password_rule_min_length?: number | null;
@@ -3830,6 +4012,8 @@ export type OrgSettings = {
     users_info?: {
         [key: string]: unknown;
     } | null;
+    yearly_ai_credits_counted_at?: string | null;
+    yearly_ai_credits_resets_on?: string | null;
     yearly_ai_credits_used?: number | null;
 };
 
@@ -3864,6 +4048,22 @@ export type OrgSpace = {
      * Creation timestamp (format is ISO 8601 standard in UTC).
      */
     created_at: string;
+};
+
+/**
+ * Traffic and API requests of the organization's spaces in this region in a period (internal endpoint)
+ */
+export type OrgTrafficUsageResponse = {
+    traffic_usage: {
+        /**
+         * Traffic from `from` until before `to`, in bytes
+         */
+        traffic_bytes: number;
+        /**
+         * API requests from `from` until before `to`
+         */
+        api_requests: number;
+    };
 };
 
 export type OrgUserCreateResponse = {
@@ -4019,6 +4219,54 @@ export type Plan = {
     subscriber?: string | null;
 };
 
+export type PlanFeatureLimit = {
+    key: string;
+    /**
+     * Where the limit comes from. Always SubscriptionPlan here, or null when the plan has no row for this feature
+     */
+    origin: string | null;
+    /**
+     * Limit value as text. Read it with limit_type
+     */
+    limit: string | null;
+    limit_type: string | null;
+    is_available: boolean | null;
+    terms: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+export type PlanPrice = {
+    interval: 'month' | 'year';
+    currency: 'usd' | 'eur';
+    /**
+     * Stripe price ID for the Stripe mode of this environment
+     */
+    price_id: string;
+    /**
+     * Price amount in cents
+     */
+    amount_in_cents: number;
+};
+
+/**
+ * The plans a customer can buy without sales
+ */
+export type PlansIndexResponse = {
+    plans: Array<SelfServicePlan>;
+};
+
+export type PlansUnavailableResponse = {
+    error: {
+        message: string;
+        code: 'plans_unavailable';
+        details?: {
+            [key: string]: unknown;
+        } | null;
+        timestamp: string;
+    };
+};
+
 export type PresetFilterShowResponse = {
     preset_filter: PresetFilter;
 };
@@ -4063,9 +4311,9 @@ export type PublicationRequest = {
              */
             include_scheduled?: boolean;
             /**
-             * Languages to publish. Use `[default]` for the default language. Languages the user cannot publish are left out.
+             * Languages to publish: a list of language codes, or `all`. Use `[default]` or `default` for the default language. `all` means every language of the space the user can publish. Languages the user cannot publish are left out. A space that does not publish translations separately accepts only the default language or `all`, and publishes every language at once.
              */
-            languages?: Array<string>;
+            languages?: Array<string> | 'all';
         };
     };
 };
@@ -4341,6 +4589,32 @@ export type ScopedPersonalAccessTokensIndexResponse = {
     personal_access_tokens: Array<ScopedPersonalAccessToken>;
 };
 
+/**
+ * One self-service plan with its prices and limits
+ */
+export type SelfServicePlan = {
+    /**
+     * Plan key. Use plan_level to match the plan of a space
+     */
+    name: string;
+    /**
+     * Plan level, the same value as plan_level on a space
+     */
+    plan_level: number;
+    /**
+     * Plan price for each interval and currency
+     */
+    prices: Array<PlanPrice>;
+    /**
+     * Price of one additional seat for each interval and currency. Check can_add_extra_users in feature_limits before offering extra seats
+     */
+    seat_prices: Array<PlanPrice>;
+    /**
+     * Default limits of the plan, in the same format as feature_limits on a space
+     */
+    feature_limits: Array<PlanFeatureLimit>;
+};
+
 export type SharedAssetsTrafficStatisticsResponse = {
     /**
      * List of org-level shared assets with traffic statistics
@@ -4386,6 +4660,10 @@ export type SharedAssetsTrafficStatisticsResponse = {
          * Total bytes transferred for this asset
          */
         total_bytes: number;
+        /**
+         * Last update timestamp
+         */
+        updated_at: string;
     }>;
 };
 
@@ -4734,7 +5012,7 @@ export type StatisticsAllTrafficResponse = {
      */
     yearly_traffic_limit?: number;
     /**
-     * Traffic used by all spaces of the org within `usage_period`, in bytes. Only for spaces in an org
+     * Traffic used by the org's spaces in this region within `usage_period`, in bytes. Only for spaces in an org. Unlike `yearly_usage`, it does not count other regions
      */
     traffic_used_this_year?: number;
     /**
@@ -5028,11 +5306,11 @@ export type StorySchedulingBulkUpsertErrorResponse = {
          */
         message: string;
         /**
-         * Error type. `details` is set only for `languages_not_schedulable` (a reason per language) and `invalid_parameters` (messages per field); otherwise it is `null`. `conflict` (409): a parallel request changed the same schedules; send the request again.
+         * Error type. `details` is set only for `languages_not_schedulable` (a reason per language), `required_fields_blank` (the blank required fields per language) and `invalid_parameters` (messages per field); otherwise it is `null`. `conflict` (409): a parallel request changed the same schedules; send the request again.
          */
-        code: 'languages_not_schedulable' | 'invalid_parameters' | 'translated_stories_disabled' | 'feature_not_available' | 'not_found' | 'forbidden' | 'story_locked' | 'taxonomy_required' | 'feature_limit_reached' | 'conflict';
+        code: 'languages_not_schedulable' | 'invalid_parameters' | 'translated_stories_disabled' | 'feature_not_available' | 'not_found' | 'forbidden' | 'story_locked' | 'taxonomy_required' | 'required_fields_blank' | 'feature_limit_reached' | 'conflict';
         /**
-         * For `languages_not_schedulable`: an object keyed by language code, each value a readable reason to show to the user (do not match on its wording). Every failed language is listed, so the client can fix all of them in one pass. For `invalid_parameters`: an object keyed by field name, each value a list of messages. For other codes: `null`.
+         * For `languages_not_schedulable`: an object keyed by language code, each value a readable reason to show to the user (do not match on its wording). Every failed language is listed, so the client can fix all of them in one pass. For `required_fields_blank`: an object keyed by language code (an empty string for the default language), each value a list of messages, one per blank required field. The default language is also checked when only other languages are requested, so its key can appear in that case too. For `invalid_parameters`: an object keyed by field name, each value a list of messages. For other codes: `null`.
          */
         details: {
             [key: string]: string | Array<string>;
@@ -5129,7 +5407,7 @@ export type StrataSearchResults = Array<StrataSearchHit>;
 export type TagBulkAssociationRequest = {
     tags: {
         /**
-         * UUID to identify the job by pusher
+         * Identifies the job in the realtime event that tells the editor the job is done, e.g. a UUID. Letters, digits, - and _, at most 64 characters.
          */
         tag_job_id?: string | null;
         /**
@@ -5384,7 +5662,7 @@ export type UpdateAgentEventTriggerRequest = {
         /**
          * The dispatched webhook event that fires this trigger. Any action the webhook dispatcher emits is accepted. `story.saved` additionally requires the `save_stories_webhook` plan feature.
          */
-        event_action?: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted';
+        event_action?: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted' | 'publication.completed';
         /**
          * The trigger's own instructions, appended to the Custom Agent's prompt for every run. The two composed must stay under 16000 bytes.
          */
@@ -5921,6 +6199,10 @@ export type UpdateOrganizationRequest = {
          */
         disable_private_spaces?: boolean;
         /**
+         * Block access through the Storyblok MCP server (OAuth clients and personal access tokens it sends). Only organization owners and admins can change it.
+         */
+        mcp_disabled?: boolean;
+        /**
          * Enable AI translation in the Content Distribution
          */
         enable_content_distributions_ai_translation?: boolean;
@@ -6105,7 +6387,7 @@ export type UpdateSpaceRequest = {
          */
         story_published_hook?: string | null;
         /**
-         * Unique domain for the space
+         * Custom domain for the legacy rendering service (storyrender). Adding a new domain or changing it returns 422 once storyrender takes no new usage. Sending the same domain, an empty string or null still works.
          */
         uniq_domain?: string | null;
         /**
@@ -6730,6 +7012,10 @@ export type UsageQuotas = {
      * API requests
      */
     api_requests: UsageQuota;
+    /**
+     * AI credits of the org in all regions. Always current: it is the number the AI credits block uses, not the cached traffic count
+     */
+    ai_credits: UsageQuota;
 };
 
 export type UserAvatarUploadRequest = {
@@ -7008,7 +7294,7 @@ export type WorkflowStageAttributes = {
 };
 
 /**
- * The org's yearly quotas and the usage period they are measured in. Usage counts the org's spaces in this region; deleted spaces are not counted. Can be up to one hour old.
+ * The org's yearly quotas and the usage period they are measured in. Usage counts the org's spaces in all regions, so every region returns the same value; deleted spaces are not counted. Can be up to one hour old. When a region does not answer, its usage is left out for up to five minutes.
  */
 export type YearlyUsage = {
     period: UsagePeriod;
@@ -7354,6 +7640,14 @@ export type Activity = {
      * Additional parameters associated with the activity
      */
     parameters: {
+        /**
+         * Set when the activity was not done directly by the user. 'agent' for activities created by an AI agent, including AI Usage (AiLog) activities.
+         */
+        via?: string;
+        /**
+         * ID of the agent conversation that caused the activity. Present only when via is 'agent'; absent for manual actions.
+         */
+        conversation_id?: number;
         [key: string]: unknown;
     };
 };
@@ -7399,9 +7693,83 @@ export type BackgroundTask = {
      */
     updated_at: string;
     /**
+     * Status of the task. Only language renaming tasks return it. A task with the status running blocks the space while it was created less than 2 hours ago or updated in the last 30 minutes
+     */
+    status?: 'running' | 'succeeded' | 'failed' | null;
+    /**
+     * Result of a task. Only language renaming tasks return it. A language renaming task holds renames, the pairs of the rename, while it runs and after it ends. A language renaming task that succeeded also holds copy and clean_up, each an object with the number of changed records per kind (stories, translated_stories, scheduled_contents, assets, versions), or null when the rename changes no content key. A language renaming task that failed holds error with one of these codes: language_rename_failed (the rename failed after all retries, or its job could not be enqueued and the start returned 503 enqueue_failed), language_rename_superseded (another task took over the space before this one ran), language_rename_stale (the task stopped without an end, and a check that runs every 30 minutes marked it as failed), language_rename_target_exists (a target code became a language of the space before the switch, nothing was switched), language_rename_stopped (an operator stopped the task; when it stopped before the switch, copies of stories and assets created during the copy are removed in the background), language_not_found (a recovery from code has no rows and no content in the stories and assets of the space, nothing was switched; details lists the pair as renames.<index>.from), rename_collision (on_conflict is abort and rows of the same stories exist under the old and the new code at the switch, nothing was switched; or stories or assets have other content under from and to, or for a rename content only under to: the rename stopped before the switch and the codes of the space are not changed; it is found before any content is written, and copies of stories created during the copy are removed in the background). For a rename_collision found in the content, the result also holds details: per renames.<index> the count of colliding stories and the first 100 story_ids in ascending order, and when assets collide also asset_count and the first 100 asset_ids. Start the rename again with on_conflict keep_new or keep_old
+     */
+    result?: {
+        /**
+         * Number of changed records per kind in the copy phase. null when the rename changes no content key
+         */
+        copy?: {
+            [key: string]: number;
+        } | null;
+        /**
+         * Number of changed records per kind in the clean up phase. null when the rename changes no content key
+         */
+        clean_up?: {
+            [key: string]: number;
+        } | null;
+        /**
+         * Only for a language renaming task: the pairs of the rename, in the order of the request. Present while the task runs and after it ends, succeeded or failed. Tasks started before this field existed do not have it
+         */
+        renames?: Array<{
+            /**
+             * The old language code
+             */
+            from: string;
+            /**
+             * The new language code
+             */
+            to: string;
+            /**
+             * The new name of the language. Only when the request sent a name
+             */
+            name?: string;
+        }>;
+        /**
+         * Error code of a failed task
+         */
+        error?: 'language_rename_failed' | 'language_rename_superseded' | 'language_rename_stale' | 'language_rename_target_exists' | 'rename_collision' | 'language_not_found' | 'language_rename_stopped';
+        /**
+         * Only for a language renaming task that failed, with any error code: the step where the task stopped. copy is before the codes of the space are switched, clean_up after it. A task can stop in the switch step after the switch was saved, so read switched to know if the codes of the space are already switched
+         */
+        phase?: 'copy' | 'switch' | 'clean_up';
+        /**
+         * Only for a language renaming task that failed, with any error code: true when the codes of the space were switched before the task stopped, so the space already uses the new codes; false when the codes of the space are not changed
+         */
+        switched?: boolean;
+        /**
+         * Only for a language renaming task that failed with rename_collision found in the content, or with language_not_found
+         */
+        details?: {
+            [key: string]: {
+                /**
+                 * Number of colliding stories
+                 */
+                count: number;
+                /**
+                 * The first 100 colliding story IDs in ascending order
+                 */
+                story_ids: Array<number>;
+                /**
+                 * Number of colliding assets. Only when assets collide
+                 */
+                asset_count?: number;
+                /**
+                 * The first 100 colliding asset IDs in ascending order. Only when assets collide
+                 */
+                asset_ids?: Array<number>;
+            } | Array<string>;
+        };
+        [key: string]: unknown;
+    } | null;
+    /**
      * The type of background task
      */
-    task_type: 'story_duplication' | 'backup_restore' | 'backup' | 'branch_deployment' | 'component_attribute_renaming' | 'tags_association' | 'asset_tags_association' | 'release_follow_up_operations' | 'component_renaming' | 'story_schema_fields_deletion';
+    task_type: 'story_duplication' | 'backup_restore' | 'backup' | 'branch_deployment' | 'component_attribute_renaming' | 'tags_association' | 'asset_tags_association' | 'release_follow_up_operations' | 'component_renaming' | 'story_schema_fields_deletion' | 'component_schema_propagation' | 'language_renaming';
 };
 
 export type Branch = {
@@ -7864,7 +8232,7 @@ export type AgentEventTrigger = {
     /**
      * The dispatched webhook event that fires this trigger. Any action the webhook dispatcher emits is accepted. `story.saved` additionally requires the `save_stories_webhook` plan feature.
      */
-    event_action: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted';
+    event_action: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted' | 'publication.completed';
     /**
      * The trigger's own instructions, appended to the Custom Agent's prompt for every run. Plain text, no placeholder interpolation.
      */
@@ -7910,7 +8278,7 @@ export type AgentEventTriggerListItem = {
     /**
      * The dispatched webhook event that fires this trigger. Any action the webhook dispatcher emits is accepted. `story.saved` additionally requires the `save_stories_webhook` plan feature.
      */
-    event_action: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted';
+    event_action: 'asset.created' | 'asset.replaced' | 'asset.deleted' | 'asset.restored' | 'story.published' | 'story.unpublished' | 'story.saved' | 'story.deleted' | 'user.added' | 'user.removed' | 'user.roles_updated' | 'story.moved' | 'datasource.entries_updated' | 'datasource.entries_deleted' | 'release.merged' | 'pipeline.deployed' | 'stage.changed' | 'discussion.created' | 'discussion.resolved' | 'discussion.comment_created' | 'discussion.comment_deleted' | 'discussion.comment_updated' | 'experiment.created' | 'experiment.started' | 'experiment.paused' | 'experiment.resumed' | 'experiment.completed' | 'experiment.winner_selected' | 'experiment.deleted' | 'publication.completed';
     /**
      * The trigger's own instructions, appended to the Custom Agent's prompt for every run. Plain text, no placeholder interpolation.
      */
@@ -8473,7 +8841,7 @@ export type Alternate = {
      * URL-friendly identifier for the app category.
      */
     slug: string;
-    published: boolean | null;
+    published: boolean;
     full_slug: string;
     /**
      * true if the instance constitutes a folder.
@@ -8836,7 +9204,7 @@ export type AppRating = {
     /**
      * Whether to notify about updates
      */
-    notify: boolean | null;
+    notify: boolean;
 };
 
 export type AppSetting = {
@@ -10394,7 +10762,7 @@ export type Invoice = {
      */
     currency: string;
     /**
-     * Subtotal amount before tax
+     * Subtotal amount before invoice-level discounts and exclusive tax. Line-item discounts are already included. Invoices created before the tax calculator was removed and without a Stripe tax rate store the total minus tax instead, which reflects all discounts.
      */
     subtotal?: string | null;
     /**
@@ -10402,7 +10770,7 @@ export type Invoice = {
      */
     order_number?: string | null;
     /**
-     * Tax rate percentage
+     * Tax rate percentage. Null when the invoice has no single tax rate (no tax rate or more than one). Invoices created before the tax calculator was removed may contain a derived rate instead: 0, or the country VAT rate.
      */
     tax_percent?: string | null;
     /**
@@ -10602,6 +10970,10 @@ export type MemberRoleOrg = {
      * Whether private spaces are disabled
      */
     disable_private_spaces: boolean | null;
+    /**
+     * Whether access through the Storyblok MCP server is blocked
+     */
+    mcp_disabled?: boolean;
     /**
      * Whether to force organization AI styles
      */
@@ -10850,6 +11222,10 @@ export type Org = {
     strata_enabled?: boolean;
     token_timeout_in?: number | null;
     disable_private_spaces?: boolean | null;
+    /**
+     * Blocks access through the Storyblok MCP server for spaces of this organization.
+     */
+    mcp_disabled?: boolean;
     enable_content_distributions_ai_translation?: boolean;
     storyblok_lab: {
         allowed_apps?: Array<PublicApp>;
@@ -11402,13 +11778,17 @@ export type Publication = {
      * Counts per story and language pair. Folders are not counted.
      */
     counts: {
+        /**
+         * Number of story and language items, not stories (see `stories.total` for stories). Sum of the other counts. Null while the publication is a draft, because its items are not built yet.
+         */
+        total: number | null;
         pending: number;
         success: number;
         failure: number;
         skipped: number;
     };
     /**
-     * True when any item of the publication, folder or story, failed or was skipped. Use it to show a warning, for every status.
+     * True when any story item of the publication failed or was skipped. A failed folder does not count. Use it to show a warning, for every status.
      */
     has_issues: boolean;
     /**
@@ -11416,6 +11796,10 @@ export type Publication = {
      */
     created_at: string;
     finished_at: string | null;
+    /**
+     * When a user hid the content list notification of this publication, for the whole space. Null while it is visible. Set by `PUT /publications/{publication_id}/hide_notification`.
+     */
+    notification_hidden_at: string | null;
 };
 
 /**
@@ -11493,6 +11877,9 @@ export type PublicationItemFailureReason = {
 export type PublicationOptions = {
     recursive: boolean;
     include_scheduled: boolean;
+    /**
+     * The languages of the publication. A request with `all` stores the languages it means at that time.
+     */
     languages: Array<string>;
 };
 
@@ -11531,14 +11918,26 @@ export type PublicationRoot = {
      */
     subfolders: number | null;
     /**
-     * True when an item under this root failed or was skipped.
+     * True when a story item under this root failed or was skipped. For a folder, a story inside it has issues; the folder's own result does not count.
      */
     has_issues: boolean;
 };
 
 export type PublicationScopeCounts = {
+    /**
+     * Counting stops above 1,000 stories. Then this is 1001, which means more than 1,000, and the other counts are partial.
+     */
     stories: number;
+    /**
+     * Includes the selected folders.
+     */
     folders: number;
+    /**
+     * For each requested language, the stories that would be published in it. `[default]` is the default language. A language the user cannot publish counts 0. Counting stops like `stories`.
+     */
+    languages: {
+        [key: string]: number;
+    };
 };
 
 /**
@@ -12199,7 +12598,7 @@ export type SpaceDetail = {
      */
     monthly_ai_credits_traffic?: number;
     /**
-     * Whether the space's effective AI configuration is a custom (bring-your-own-key) provider. When true, AI usage runs on the customer's own provider credits and does not count against Storyblok AI credit limits.
+     * Whether the Default and every AI task of the space run on a customer's own (bring-your-own-key) provider. When true, the tasks of the space do not count against Storyblok AI credit limits, but Agent conversations already pinned to a Storyblok-paid configuration still do. When false, at least one task spends Storyblok AI credits, or the configuration could not be resolved.
      */
     using_custom_ai_configuration?: boolean;
     /**
@@ -12961,7 +13360,7 @@ export type Story = {
         component?: string;
         [key: string]: unknown;
     };
-    published: boolean | null;
+    published: boolean;
     /**
      * URL-friendly identifier for the app category.
      */
@@ -13504,6 +13903,10 @@ export type TrafficAsset = {
      * Total traffic bytes in the period.
      */
     total_bytes: number;
+    /**
+     * Latest update timestamp (format is ISO 8601 standard in UTC).
+     */
+    updated_at: string;
 };
 
 export type TrafficBoost = {
@@ -14008,10 +14411,10 @@ export type ErrorsObject = {
     error?: string | Array<string> | ErrorsMap;
     errors?: ErrorsMap;
     /**
-     * Stable, machine-readable reason the request was denied. Present on role and plan/quota denials so clients can branch without matching on `error`. Absent on generic validation failures.
+     * Stable, machine-readable reason the request was denied. Present on role and plan/quota denials, and on story scheduling validation errors, so clients can branch without matching on `error`. Absent on other generic validation failures.
      */
-    error_code?: 'org_role_forbidden' | 'feature_not_available' | 'feature_limit_reached' | 'no_spaces_in_region' | 'legacy_token_deprecated' | 'preview_token_expired' | 'preview_token_no_access';
-    [key: string]: Array<string> | string | ErrorsMap | 'org_role_forbidden' | 'feature_not_available' | 'feature_limit_reached' | 'no_spaces_in_region' | 'legacy_token_deprecated' | 'preview_token_expired' | 'preview_token_no_access' | undefined;
+    error_code?: 'org_role_forbidden' | 'feature_not_available' | 'feature_limit_reached' | 'no_spaces_in_region' | 'legacy_token_deprecated' | 'preview_token_expired' | 'preview_token_no_access' | 'credit_card_required' | 'plan_upgrade_required' | 'mcp_disabled_for_organization' | 'billing_disabled' | 'story_locked' | 'not_publishable' | 'taxonomy_required' | 'required_fields_blank' | 'already_scheduled' | 'publish_at_in_past' | 'invalid_parameters' | 'space_blocked';
+    [key: string]: Array<string> | string | ErrorsMap | 'org_role_forbidden' | 'feature_not_available' | 'feature_limit_reached' | 'no_spaces_in_region' | 'legacy_token_deprecated' | 'preview_token_expired' | 'preview_token_no_access' | 'credit_card_required' | 'plan_upgrade_required' | 'mcp_disabled_for_organization' | 'billing_disabled' | 'story_locked' | 'not_publishable' | 'taxonomy_required' | 'required_fields_blank' | 'already_scheduled' | 'publish_at_in_past' | 'invalid_parameters' | 'space_blocked' | undefined;
 };
 
 export type CreateWebhookEndpointRequest = {
@@ -14573,7 +14976,7 @@ export type InvoiceWritable = {
      */
     currency: string;
     /**
-     * Subtotal amount before tax
+     * Subtotal amount before invoice-level discounts and exclusive tax. Line-item discounts are already included. Invoices created before the tax calculator was removed and without a Stripe tax rate store the total minus tax instead, which reflects all discounts.
      */
     subtotal?: string | null;
     /**
@@ -14581,7 +14984,7 @@ export type InvoiceWritable = {
      */
     order_number?: string | null;
     /**
-     * Tax rate percentage
+     * Tax rate percentage. Null when the invoice has no single tax rate (no tax rate or more than one). Invoices created before the tax calculator was removed may contain a derived rate instead: 0, or the country VAT rate.
      */
     tax_percent?: string | null;
     /**
@@ -14665,6 +15068,10 @@ export type OrgWritable = {
     strata_enabled?: boolean;
     token_timeout_in?: number | null;
     disable_private_spaces?: boolean | null;
+    /**
+     * Blocks access through the Storyblok MCP server for spaces of this organization.
+     */
+    mcp_disabled?: boolean;
     enable_content_distributions_ai_translation?: boolean;
     storyblok_lab: {
         allowed_apps?: Array<PublicApp>;
@@ -15004,7 +15411,7 @@ export type StoryWritable = {
         component?: string;
         [key: string]: unknown;
     };
-    published: boolean | null;
+    published: boolean;
     /**
      * URL-friendly identifier for the app category.
      */
@@ -15977,6 +16384,14 @@ export type GetAiBrandingRulesErrors = {
      * Unauthorized
      */
     401: UnauthorizedError;
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+    } | {
+        errors: string;
+    };
 };
 
 export type GetAiBrandingRulesError = GetAiBrandingRulesErrors[keyof GetAiBrandingRulesErrors];
@@ -16007,6 +16422,14 @@ export type UpdateAiBrandingRulesErrors = {
      * Unauthorized
      */
     401: UnauthorizedError;
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+    } | {
+        errors: string;
+    };
     /**
      * Unable to remove space - user is not a space admin.
      */
@@ -16665,6 +17088,12 @@ export type TranslateJsonErrors = {
      */
     401: UnauthorizedError;
     /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+    };
+    /**
      * Unable to remove space - user is not a space admin.
      */
     422: ErrorsObject;
@@ -16696,6 +17125,17 @@ export type ListAiLanguagesData = {
     query?: never;
     url: '/v1/ai_languages';
 };
+
+export type ListAiLanguagesErrors = {
+    /**
+     * Forbidden
+     */
+    403: {
+        error?: string;
+    };
+};
+
+export type ListAiLanguagesError = ListAiLanguagesErrors[keyof ListAiLanguagesErrors];
 
 export type ListAiLanguagesResponses = {
     /**
@@ -17903,6 +18343,12 @@ export type ListAppSyncConnectionsErrors = {
      * Invalid token or no custom complexity.
      */
     404: {
+        errors: string;
+    };
+    /**
+     * Unable to remove space - user is not a space admin.
+     */
+    422: {
         errors: string;
     };
 };
@@ -19742,7 +20188,16 @@ export type ListBackgroundTasksData = {
          */
         space_id: number;
     };
-    query?: never;
+    query?: {
+        /**
+         * Return only the tasks of this task type. An unknown task type returns an empty list
+         */
+        by_task_type?: string;
+        /**
+         * Only together with by_task_type language_renaming: return the last language renaming task, as a list with at most one task, also after it ended. A space runs only one language rename at a time. For other task types and without by_task_type it is ignored, and the list holds the running tasks
+         */
+        with_finished?: boolean;
+    };
     url: '/v1/spaces/{space_id}/background_tasks';
 };
 
@@ -19862,16 +20317,18 @@ export type CreateBackupErrors = {
     /**
      * Unauthorized
      */
-    401: unknown;
+    401: UnauthorizedError;
     /**
      * Forbidden
      */
-    403: unknown;
+    403: BackupErrorResponse;
     /**
      * Invalid token or no custom complexity.
      */
-    404: unknown;
+    404: BackupErrorResponse;
 };
+
+export type CreateBackupError = CreateBackupErrors[keyof CreateBackupErrors];
 
 export type CreateBackupResponses = {
     /**
@@ -21497,6 +21954,112 @@ export type BulkUpdateComponentsResponses = {
 };
 
 export type BulkUpdateComponentsResponse = BulkUpdateComponentsResponses[keyof BulkUpdateComponentsResponses];
+
+export type GetComponentReferenceCountsData = {
+    body?: never;
+    path: {
+        /**
+         * ID
+         */
+        space_id: number;
+    };
+    query: {
+        /**
+         * 1 to 100 block ids, sent repeated (ids[]=1&ids[]=2)
+         */
+        'ids[]': Array<number>;
+    };
+    url: '/v1/spaces/{space_id}/components/reference_counts';
+};
+
+export type GetComponentReferenceCountsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: UnauthorizedError;
+    /**
+     * Forbidden
+     */
+    403: {
+        error?: string;
+    };
+    /**
+     * Unable to remove space - user is not a space admin.
+     */
+    422: ComponentReferenceCountsErrorResponse;
+    /**
+     * Rate limit reached
+     */
+    429: RateLimitError;
+};
+
+export type GetComponentReferenceCountsError = GetComponentReferenceCountsErrors[keyof GetComponentReferenceCountsErrors];
+
+export type GetComponentReferenceCountsResponses = {
+    /**
+     * Reference counts returned
+     */
+    200: ComponentReferenceCountsResponse;
+};
+
+export type GetComponentReferenceCountsResponse = GetComponentReferenceCountsResponses[keyof GetComponentReferenceCountsResponses];
+
+export type ListComponentReferencesData = {
+    body?: never;
+    path: {
+        /**
+         * ID
+         */
+        space_id: number;
+        /**
+         * Block ID
+         */
+        id: number;
+    };
+    query?: {
+        /**
+         * The paginated page number.
+         */
+        page?: number;
+        /**
+         * Number of items per page.
+         */
+        per_page?: number;
+    };
+    url: '/v1/spaces/{space_id}/components/{id}/references';
+};
+
+export type ListComponentReferencesErrors = {
+    /**
+     * Unauthorized
+     */
+    401: UnauthorizedError;
+    /**
+     * Forbidden
+     */
+    403: {
+        error?: string;
+    };
+    /**
+     * Invalid token or no custom complexity.
+     */
+    404: Array<string>;
+    /**
+     * Rate limit reached
+     */
+    429: RateLimitError;
+};
+
+export type ListComponentReferencesError = ListComponentReferencesErrors[keyof ListComponentReferencesErrors];
+
+export type ListComponentReferencesResponses = {
+    /**
+     * References returned
+     */
+    200: ComponentReferencesResponse;
+};
+
+export type ListComponentReferencesResponse = ListComponentReferencesResponses[keyof ListComponentReferencesResponses];
 
 export type DeleteComponentData = {
     body?: never;
@@ -28878,6 +29441,14 @@ export type PartialUpdateOrgUserErrors = {
      */
     401: UnauthorizedError;
     /**
+     * Forbidden
+     */
+    403: ErrorsObject;
+    /**
+     * Unable to remove space - user is not a space admin.
+     */
+    422: ErrorsObject;
+    /**
      * Rate limit reached
      */
     429: RateLimitError;
@@ -28910,6 +29481,14 @@ export type ReplaceOrgUserErrors = {
      */
     401: UnauthorizedError;
     /**
+     * Forbidden
+     */
+    403: ErrorsObject;
+    /**
+     * Unable to remove space - user is not a space admin.
+     */
+    422: ErrorsObject;
+    /**
      * Rate limit reached
      */
     429: RateLimitError;
@@ -28936,6 +29515,10 @@ export type CreateOrgUserErrors = {
      * Unauthorized
      */
     401: UnauthorizedError;
+    /**
+     * Forbidden
+     */
+    403: ErrorsObject;
     /**
      * Unable to remove space - user is not a space admin.
      */
@@ -30230,11 +30813,33 @@ export type CreatePresenceErrors = {
      */
     401: UnauthorizedError;
     /**
+     * Forbidden
+     */
+    403: {
+        /**
+         * Error message
+         */
+        error: string;
+    };
+    /**
+     * Error messages
+     */
+    404: Array<string>;
+    /**
      * Unable to remove space - user is not a space admin.
      */
     422: {
         /**
          * Error message from Pusher
+         */
+        error: string;
+    };
+    /**
+     * Realtime events are not available in this deployment
+     */
+    501: {
+        /**
+         * Why the channel cannot be authenticated
          */
         error: string;
     };
@@ -35088,6 +35693,10 @@ export type ListStoriesData = {
          */
         text_search?: string;
         /**
+         * Filter by a term in the story content only. Name and slug are not searched. Ignored when text_search is set. Returns 422 when the space has full text search disabled
+         */
+        content_search?: string;
+        /**
          * Retrieve specific stories by providing their UUIDs as a comma-separated string.
          */
         by_uuids?: string;
@@ -35259,6 +35868,10 @@ export type ListStoriesData = {
          * Reference Search.
          */
         reference_search?: string;
+        /**
+         * How `reference_search` matches several story UUIDs: `any` returns stories that reference at least one of them, `all` (default) only stories that reference all of them. Has no effect on asset filename terms.
+         */
+        reference_search_mode?: 'any' | 'all';
         /**
          * ID of a release that given story is a part of.
          */
@@ -36430,6 +37043,10 @@ export type UndeleteStoryErrors = {
      * Unauthorized
      */
     401: UnauthorizedError;
+    /**
+     * Forbidden
+     */
+    403: ErrorsObject;
     /**
      * Invalid token or no custom complexity.
      */
@@ -37931,6 +38548,79 @@ export type GetStoryVersionResponses = {
 };
 
 export type GetStoryVersionResponse = GetStoryVersionResponses[keyof GetStoryVersionResponses];
+
+export type SearchStrataIndexData = {
+    body?: never;
+    path: {
+        /**
+         * Space ID
+         */
+        space_id: number;
+    };
+    query?: {
+        /**
+         * Search term. Must be a string of at most 2000 characters (interim cap).
+         */
+        q?: string;
+        /**
+         * Flattener version for richtext/table fields. Version 1 uses JSON string format (legacy). Version 2+ (default) uses nested paths (e.g., content.0.text).
+         */
+        version?: 'draft' | 'published';
+        /**
+         * Maximum number of results to return, a whole number from 1 to 100. With starts_with or content_type set, at most 50. Any other value returns 400.
+         */
+        limit?: number;
+        /**
+         * Filter entries whose full slug starts with the given value. For example, `starts_with=de/beitraege`, `starts_with=en/posts`.
+         */
+        starts_with?: string;
+        /**
+         * Only search stories whose root component is this content type. The content type always comes from the draft content, also when version=published, so a story whose draft root component changed is matched by its new one. Stories with no content type are never matched.
+         */
+        content_type?: string;
+    };
+    url: '/v1/spaces/{space_id}/strata/search';
+};
+
+export type SearchStrataIndexErrors = {
+    /**
+     * Bad Request
+     */
+    400: StrataErrorResponse;
+    /**
+     * Unauthorized
+     */
+    401: StrataErrorResponse;
+    /**
+     * Forbidden
+     */
+    403: StrataErrorResponse;
+    /**
+     * Invalid token or no custom complexity.
+     */
+    404: StrataErrorResponse | LegacyArrayErrorResponse;
+    /**
+     * Rate limit reached
+     */
+    429: StrataErrorResponse;
+    /**
+     * Search backend temporarily unavailable
+     */
+    503: StrataErrorResponse;
+};
+
+export type SearchStrataIndexError = SearchStrataIndexErrors[keyof SearchStrataIndexErrors];
+
+export type SearchStrataIndexResponses = {
+    /**
+     * Search results
+     */
+    200: {
+        results: StrataSearchResults;
+    };
+};
+
+export type SearchStrataIndexResponse = SearchStrataIndexResponses[keyof SearchStrataIndexResponses];
 
 export type CreateStripePortalSessionData = {
     body?: never;
@@ -40013,35 +40703,6 @@ export type AuthenticateTrustedAppResponses = {
 
 export type AuthenticateTrustedAppResponse = AuthenticateTrustedAppResponses[keyof AuthenticateTrustedAppResponses];
 
-export type CreateUpvotyTokenData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/v1/upvoty_tokens';
-};
-
-export type CreateUpvotyTokenErrors = {
-    /**
-     * Unauthorized
-     */
-    401: UnauthorizedError;
-    /**
-     * Rate limit reached
-     */
-    429: RateLimitError;
-};
-
-export type CreateUpvotyTokenError = CreateUpvotyTokenErrors[keyof CreateUpvotyTokenErrors];
-
-export type CreateUpvotyTokenResponses = {
-    /**
-     * Upvoty token created successfully.
-     */
-    200: CreateUpvotyTokenResponse;
-};
-
-export type CreateUpvotyTokenResponse2 = CreateUpvotyTokenResponses[keyof CreateUpvotyTokenResponses];
-
 export type ListUsersData = {
     body?: never;
     path?: never;
@@ -41818,76 +42479,3 @@ export type GetOAuthGrantResponses = {
 };
 
 export type GetOAuthGrantResponse = GetOAuthGrantResponses[keyof GetOAuthGrantResponses];
-
-export type SearchStrataIndexData = {
-    body?: never;
-    path: {
-        /**
-         * Numeric ID of a space
-         */
-        space_id: number;
-    };
-    query?: {
-        /**
-         * Search term, at most 2000 characters. A blank term returns no results.
-         */
-        q?: string;
-        /**
-         * Content version to search.
-         */
-        version?: 'draft' | 'published';
-        /**
-         * Maximum number of results, from 1 to 100. With `starts_with` or `content_type` set, at most 50. Any other value returns 400.
-         */
-        limit?: number;
-        /**
-         * Only search stories whose full slug starts with this value, e.g. `docs/`. Matches the default-language slug: a language prefix such as `de/` matches nothing.
-         */
-        starts_with?: string;
-        /**
-         * Only search stories whose content type (root component) is this one, read from the draft content.
-         */
-        content_type?: string;
-    };
-    url: '/v1/spaces/{space_id}/strata/search';
-};
-
-export type SearchStrataIndexErrors = {
-    /**
-     * Invalid parameter value
-     */
-    400: StrataErrorResponse;
-    /**
-     * Unauthorized
-     */
-    401: StrataErrorResponse;
-    /**
-     * Forbidden: Strata is off for the space or organization (`feature_disabled`), or the token lacks `strata:read` (`insufficient_scope`)
-     */
-    403: StrataErrorResponse;
-    /**
-     * The space does not exist or the user cannot access it
-     */
-    404: StrataErrorResponse;
-    /**
-     * Too many requests
-     */
-    429: StrataErrorResponse;
-    /**
-     * Search backend temporarily unavailable
-     */
-    503: StrataErrorResponse;
-};
-
-export type SearchStrataIndexError = SearchStrataIndexErrors[keyof SearchStrataIndexErrors];
-
-export type SearchStrataIndexResponses = {
-    /**
-     * Search results, best match first
-     */
-    200: {
-        results: StrataSearchResults;
-    };
-};
-
-export type SearchStrataIndexResponse = SearchStrataIndexResponses[keyof SearchStrataIndexResponses];

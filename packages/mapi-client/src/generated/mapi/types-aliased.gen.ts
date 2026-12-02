@@ -1170,7 +1170,7 @@ export type SpaceUpdate = {
      */
     story_published_hook?: string | null;
     /**
-     * Unique domain for the space
+     * Custom domain for the legacy rendering service (storyrender). Adding a new domain or changing it returns 422 once storyrender takes no new usage. Sending the same domain, an empty string or null still works.
      */
     uniq_domain?: string | null;
     /**
@@ -1641,6 +1641,10 @@ export type MemberOrganization = {
      */
     disable_private_spaces: boolean | null;
     /**
+     * Whether access through the Storyblok MCP server is blocked
+     */
+    mcp_disabled?: boolean;
+    /**
      * Whether to force organization AI styles
      */
     force_org_ai_styles: boolean;
@@ -1747,6 +1751,10 @@ export type Organization = {
     strata_enabled?: boolean;
     token_timeout_in?: number | null;
     disable_private_spaces?: boolean | null;
+    /**
+     * Blocks access through the Storyblok MCP server for spaces of this organization.
+     */
+    mcp_disabled?: boolean;
     enable_content_distributions_ai_translation?: boolean;
     storyblok_lab: {
         allowed_apps?: Array<PublicApp>;
@@ -1883,6 +1891,10 @@ export type OrganizationUpdate = {
      * Disable private spaces
      */
     disable_private_spaces?: boolean;
+    /**
+     * Block access through the Storyblok MCP server (OAuth clients and personal access tokens it sends). Only organization owners and admins can change it.
+     */
+    mcp_disabled?: boolean;
     /**
      * Enable AI translation in the Content Distribution
      */
@@ -3206,6 +3218,11 @@ export type OrgSettings = {
     ai_translation_enabled?: boolean | null;
     allow_dynamic_registration?: boolean | null;
     allow_space_ai_styles?: boolean | null;
+    /**
+     * No longer read. Kept because orgs that had it set still store it.
+     *
+     * @deprecated
+     */
     azure_ad_custom_service?: boolean | null;
     /**
      * No longer read. Kept because orgs that had it set still store it.
@@ -3229,6 +3246,7 @@ export type OrgSettings = {
     ideation_room_enabled?: boolean | null;
     is_saml_sso_using_path?: boolean | null;
     logo?: string | null;
+    mcp_disabled?: boolean | null;
     merge_users?: boolean | null;
     new_merge_enabled?: boolean | null;
     password_rule_min_length?: number | null;
@@ -3264,5 +3282,7 @@ export type OrgSettings = {
     users_info?: {
         [key: string]: unknown;
     } | null;
+    yearly_ai_credits_counted_at?: string | null;
+    yearly_ai_credits_resets_on?: string | null;
     yearly_ai_credits_used?: number | null;
 };

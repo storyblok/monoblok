@@ -19,9 +19,11 @@ This command:
 
 - The command shows a warning if you're already logged out
 - If something still logs the CLI in, the command names it instead of reporting success: the
-  `STORYBLOK_LOGIN`/`STORYBLOK_TOKEN` environment variables, or an OAuth login stored next to a
-  personal access token. Unset the variables, or run the command again until it reports success
-- If Storyblok can't revoke the OAuth login, the command warns and removes it from the CLI anyway
+  `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN` and `STORYBLOK_REGION` environment variables, or an OAuth
+  login stored next to a personal access token. Unset the variables, or run the command again until
+  it reports success
+- If Storyblok can't revoke the OAuth login, the command removes it from the CLI anyway and warns
+  that it stays active in Storyblok
 - The command is safe to run multiple times
 
 ## Examples

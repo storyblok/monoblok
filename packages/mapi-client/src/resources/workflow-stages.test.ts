@@ -125,24 +125,6 @@ describe("workflowStages.update()", () => {
   });
 });
 
-describe("workflowStages.replace()", () => {
-  it("should replace the workflow stage", async () => {
-    let requestBody: unknown;
-    server.use(
-      http.put(`${BASE_URL}/:id`, async ({ request }) => {
-        requestBody = await request.json();
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    const body = { workflow_stage: { name: "Drafting", workflow_id: 3 } };
-
-    const result = await createClient(123).workflowStages.replace(11, { body });
-
-    expect(requestBody).toEqual(body);
-    expect(result.error).toBeUndefined();
-  });
-});
-
 describe("workflowStages.delete()", () => {
   it("should delete the workflow stage", async () => {
     let requestedId: string | undefined;

@@ -7,8 +7,6 @@ import type {
   ListDatasourcesResponses,
   PartialUpdateDatasourceData,
   PartialUpdateDatasourceResponses,
-  ReplaceDatasourceData,
-  ReplaceDatasourceResponses,
 } from "../generated/mapi/types.gen";
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
 import { createPaginationMethods } from "../utils/paginate";
@@ -112,35 +110,6 @@ export function createDatasourcesResource<DefaultThrowOnError extends boolean = 
       return wrapRequest<PartialUpdateDatasourceResponses[200], ThrowOnError>(
         () =>
           mapi.partialUpdateDatasource({
-            client,
-            path: { space_id: resolvedSpaceId, id: String(datasourceId) },
-            body,
-            signal,
-            ...(throwOnError === undefined ? {} : { throwOnError }),
-            ...(fetchOptions
-              ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-              : {}),
-          }),
-        throwOnError,
-      );
-    },
-    /**
-     * PUT /datasources/{id}: full replace. All updatable fields are replaced.
-     */
-    replace<ThrowOnError extends boolean = DefaultThrowOnError>(
-      datasourceId: number | string,
-      options: {
-        body: ReplaceDatasourceData["body"];
-        signal?: AbortSignal;
-        throwOnError?: ThrowOnError;
-        fetchOptions?: FetchOptions;
-      } & SpaceIdPathOverride,
-    ): Promise<ApiResponse<ReplaceDatasourceResponses[200], ThrowOnError>> {
-      const { body, signal, path, throwOnError, fetchOptions } = options;
-      const resolvedSpaceId = getSpaceId(path);
-      return wrapRequest<ReplaceDatasourceResponses[200], ThrowOnError>(
-        () =>
-          mapi.replaceDatasource({
             client,
             path: { space_id: resolvedSpaceId, id: String(datasourceId) },
             body,

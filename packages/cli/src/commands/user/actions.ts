@@ -1,7 +1,7 @@
 import chalk from "chalk";
 import type { ApiCredential } from "../../utils";
 import {
-  getRequestCredentialContext,
+  getCredentialContext,
   getResponseStatus,
   handleAPIError,
   maskToken,
@@ -16,6 +16,7 @@ export type { User } from "../../types";
 export const getUser = async (credential: string | ApiCredential, region: RegionCode) => {
   const config: ApiCredential =
     typeof credential === "string" ? { personalAccessToken: credential } : credential;
+  const isOauth = "oauthToken" in config;
   try {
     const client = createMapiClient({
       ...config,
@@ -30,12 +31,13 @@ export const getUser = async (credential: string | ApiCredential, region: Region
   } catch (maybeError) {
     const error = toError(maybeError);
     const status = getResponseStatus(maybeError);
-    // Only for a token other than the session's, which is the `login --token` validation
-    // path. For the session's own credential, the centralized credential rewrite owns 401
-    // messaging, and a customMessage here would suppress it.
+    // A session's credential gets the error layer's remedy instead.
     const customMessage =
-      status === 401 && getRequestCredentialContext(maybeError).kind === "unknown"
-        ? `The token provided ${chalk.bold(maskToken("personalAccessToken" in config ? config.personalAccessToken : ""))} is invalid. Please make sure you are using the correct token and try again.`
+      status === 401 && !getCredentialContext()
+        ? isOauth
+          ? `Your OAuth login has expired or was revoked. Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`.`
+          : `The token provided ${chalk.bold(maskToken("personalAccessToken" in config ? config.personalAccessToken : ""))} is invalid.
+        Please make sure you are using the correct token and try again.`
         : undefined;
     handleAPIError("get_user", error, customMessage);
   }

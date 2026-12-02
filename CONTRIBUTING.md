@@ -101,6 +101,10 @@ The preview version format is: `0.0.0-pr{PR_NUMBER}-{COMMIT_SHA}`
 3. **TypeScript**: Maintain type safety and add types for new features
 4. **Linting**: Ensure your code passes all linting checks
 5. **Commit Messages**: Use clear, descriptive commit messages
+6. **Version Plan**: If the change affects a published package, add a version plan with
+   `pnpm nx release plan`. It sets the version bump and is the changelog entry users read, so write
+   it for them. Changes to tests, docs, playgrounds and tooling need none. See
+   [Version Plans](./RELEASING.md#version-plans)
 
 ### Review Process
 

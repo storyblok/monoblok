@@ -76,8 +76,20 @@
     "projectsRelationship": "independent",
     "projects": ["packages/*"],
     "releaseTagPatternCheckAllBranchesWhen": ["alpha", "beta", "next", "rc"],
+    "versionPlans": {
+      "ignorePatternsForPlanCheck": [
+        "**/*.md",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/__tests__/**",
+        "**/test/**",
+        "**/tests/**",
+        "**/e2e/**",
+        "**/playground/**",
+        "**/.storybook/**"
+      ]
+    },
     "version": {
-      "conventionalCommits": true,
       "updateDependents": "never",
       "preserveLocalDependencyProtocols": true,
       "fallbackCurrentVersionResolver": "disk",

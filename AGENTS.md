@@ -81,8 +81,11 @@ docs for that.
   `git push --force-with-lease` instead.
 - **Branch naming:** `[fix|feat|chore]/DX-XXX-[title]` e.g. `feat/DX-351-type-safe-schema-support`,
   `fix/DX-391-push-stories-missing-story-identification`, or `chore/update-eslint-config`.
-- **Commit types:** `fix` and `feat` release the package, so use them only for changes its consumers
-  can observe. Tests, playgrounds, tooling, CI, and repo docs are `chore`.
+- **Commit types:** use `fix` and `feat` only for changes a package's consumers can observe. Tests,
+  playgrounds, tooling, CI, and repo docs are `chore`.
+- **Version plans:** versions and release notes come from `.nx/version-plans/*.md`, not commits. A
+  PR that changes a published package adds one (`pnpm nx release plan`). Quote scoped names, and use
+  `pre*` bumps on `alpha`, `beta`, `next` and `rc`. See `RELEASING.md#version-plans`.
 - **Commits:** If information is available, add `Fixes DX-*` and `Fixes #*` as footer lines at the
   end of commit messages for Linear and GitHub tracking.
 

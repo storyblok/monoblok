@@ -8,8 +8,6 @@ import type {
   ListSpaceRolesResponses,
   PartialUpdateSpaceRoleData,
   PartialUpdateSpaceRoleResponses,
-  ReplaceSpaceRoleData,
-  ReplaceSpaceRoleResponses,
 } from "../generated/mapi/types.gen";
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
 import { buildCallOptions, resolveSpaceId, type SpaceIdPathOverride } from "./shared";
@@ -101,30 +99,6 @@ export function createSpaceRolesResource<DefaultThrowOnError extends boolean = f
       return wrapRequest<PartialUpdateSpaceRoleResponses[200], ThrowOnError>(
         () =>
           mapi.partialUpdateSpaceRole({
-            client,
-            path: { space_id: resolvedSpaceId, id: spaceRoleId },
-            body,
-            signal,
-            ...buildCallOptions(client, throwOnError, fetchOptions),
-          }),
-        throwOnError,
-      );
-    },
-    /** Updates a space role (`PUT`). Behaves like `update()`: only the fields in the body change. */
-    replace<ThrowOnError extends boolean = DefaultThrowOnError>(
-      spaceRoleId: number,
-      options: {
-        body: ReplaceSpaceRoleData["body"];
-        signal?: AbortSignal;
-        throwOnError?: ThrowOnError;
-        fetchOptions?: FetchOptions;
-      } & SpaceIdPathOverride,
-    ): Promise<ApiResponse<ReplaceSpaceRoleResponses[200], ThrowOnError>> {
-      const { body, signal, path, throwOnError, fetchOptions } = options;
-      const resolvedSpaceId = getSpaceId(path);
-      return wrapRequest<ReplaceSpaceRoleResponses[200], ThrowOnError>(
-        () =>
-          mapi.replaceSpaceRole({
             client,
             path: { space_id: resolvedSpaceId, id: spaceRoleId },
             body,

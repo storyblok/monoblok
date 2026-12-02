@@ -4,8 +4,6 @@ import type {
   GetOrganizationResponses,
   PartialUpdateOrganizationData,
   PartialUpdateOrganizationResponses,
-  UpdateOrganizationData,
-  UpdateOrganizationResponses,
 } from "../generated/mapi/types.gen";
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
 import { buildCallOptions } from "./shared";
@@ -49,25 +47,6 @@ export function createOrgsResource<DefaultThrowOnError extends boolean = false>(
       return wrapRequest<PartialUpdateOrganizationResponses[204], ThrowOnError>(
         () =>
           mapi.partialUpdateOrganization({
-            client,
-            body,
-            signal,
-            ...buildCallOptions(client, throwOnError, fetchOptions),
-          }),
-        throwOnError,
-      );
-    },
-    /** Updates the organization (`PUT`). Behaves like `update()`: only the fields in the body change. */
-    replace<ThrowOnError extends boolean = DefaultThrowOnError>(options: {
-      body: UpdateOrganizationData["body"];
-      signal?: AbortSignal;
-      throwOnError?: ThrowOnError;
-      fetchOptions?: FetchOptions;
-    }): Promise<ApiResponse<UpdateOrganizationResponses[204], ThrowOnError>> {
-      const { body, signal, throwOnError, fetchOptions } = options;
-      return wrapRequest<UpdateOrganizationResponses[204], ThrowOnError>(
-        () =>
-          mapi.updateOrganization({
             client,
             body,
             signal,

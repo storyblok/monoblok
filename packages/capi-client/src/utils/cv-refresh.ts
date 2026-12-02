@@ -61,34 +61,49 @@ export const recordCvChecked = async (
 };
 
 /**
- * Claims the check of the known `cv` when its window has elapsed, by the local time first and
- * then by the provider's. Only the first caller per window gets a claim; releasing it lets the
- * next read claim it instead. The claimant records the check once its response arrived.
+ * The check time other processes recorded, read only when this process's own says a check is
+ * due, so a read can fetch it alongside the entry.
  */
-export const claimCvCheck = async (
+export const readSharedCvCheckTime = (
   provider: CacheProvider,
   key: string,
   now: number,
   intervalMs: number,
-): Promise<{ claimedAt: number; release: () => void } | undefined> => {
+): Promise<number | undefined> | undefined =>
+  isCvCheckDue(localCheckTimesOf(provider).get(key), now, intervalMs)
+    ? provider
+        .get<number>(key)
+        .then((entry) => entry?.value)
+        .catch(() => undefined)
+    : undefined;
+
+/**
+ * Claims the check of the known `cv` when its window has elapsed by both the local and the
+ * shared time. Synchronous, so only the first of concurrent reads gets a claim; releasing it
+ * lets the next read claim it instead. The claimant records the check once it is answered.
+ */
+export const claimCvCheck = (
+  provider: CacheProvider,
+  key: string,
+  now: number,
+  intervalMs: number,
+  sharedCheckedAt: number | undefined,
+): { claimedAt: number; release: () => void } | undefined => {
   const times = localCheckTimesOf(provider);
   if (!isCvCheckDue(times.get(key), now, intervalMs)) {
     return undefined;
   }
-  times.set(key, now);
-  const release = () => {
-    if (times.get(key) === now) {
-      times.delete(key);
-    }
-  };
-
-  const shared = await provider.get<number>(key).catch(() => undefined);
-  if (!isCvCheckDue(shared?.value, now, intervalMs)) {
-    release();
-    if (shared?.value !== undefined && !times.has(key)) {
-      times.set(key, shared.value);
-    }
+  if (sharedCheckedAt !== undefined && !isCvCheckDue(sharedCheckedAt, now, intervalMs)) {
+    times.set(key, sharedCheckedAt);
     return undefined;
   }
-  return { claimedAt: now, release };
+  times.set(key, now);
+  return {
+    claimedAt: now,
+    release: () => {
+      if (times.get(key) === now) {
+        times.delete(key);
+      }
+    },
+  };
 };

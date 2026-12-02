@@ -57,8 +57,8 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   is a terminal and stdout is not a pipe.
 - `adr-0028.md`: New ADRs are named by number only, so a reused number causes a merge conflict.
 - `adr-0029.md`: Inlined links only go as deep as the API resolves them and are never circular.
-- `adr-0030.md`: Inlined relations are never circular from 1.0; until then, a `circularRelations`
-  option opts into the two-level behavior of `storyblok-js-client`.
+- `adr-0030.md`: Inlined relations are never circular and go up to two levels deep, as in
+  `storyblok-js-client`; the 0.x `circularRelations` option is removed in 1.0.
 - `adr-0031.md`: Framework SDKs render blocks through scoped `defineStoryblokBlocks()` registries,
   and rich text stays a standalone component.
 - `adr-0032.md`: `@storyblok/react` has one `StoryblokPreview` API with a client and a Server

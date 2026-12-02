@@ -156,6 +156,9 @@ function replaceOrAppend(stack: string[], target: string, replacement: string): 
 const isOAuthLoginEnded = (error: unknown): boolean =>
   error instanceof Error && error.name === "OAuthLoginEndedError";
 
+export const CREDENTIAL_STOP_MESSAGE =
+  "Stopped after a credential failure; the remaining items were not sent.";
+
 /** A failure every later request would repeat, so bulk runs stop on it (ADR-0037). */
 export function isFatalCredentialError(error: unknown): boolean {
   return (error instanceof APIError && error.fatal) || isOAuthLoginEnded(error);

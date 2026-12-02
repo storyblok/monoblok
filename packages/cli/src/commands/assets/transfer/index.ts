@@ -5,10 +5,11 @@ import { getLogger } from "../../../lib/logger/logger";
 import { getReporter } from "../../../lib/reporter/reporter";
 import { session } from "../../../session";
 import { requireAuthentication } from "../../../utils/auth";
+import { CREDENTIAL_STOP_MESSAGE, isFatalCredentialError } from "../../../utils/error/api-error";
 import { CommandError } from "../../../utils/error/command-error";
 import { handleError, logOnlyError, toError } from "../../../utils/error/error";
 import { FailureReasonGroup } from "../../../utils/failure-reason-group";
-import { fetchAllSpaceAssetIds, type TransferResult, transferAssets } from "../actions";
+import { fetchAllSpaceAssetIds, transferAssets } from "../actions";
 
 const transferCmd = assetsCommand
   .command("transfer [asset-id...]")
@@ -131,25 +132,23 @@ transferCmd.action(async (assetIds: string[], options, command) => {
   const progress = ui.createProgressBar({ title: "Transferring assets..." });
   progress.setTotal(ids.length);
 
+  let stopped = false;
   const results = await transferAssets(space, ids, folderId, {
     onSuccess: ({ assetId, filename }) => logger.info("Transferred asset", { assetId, filename }),
-    onError: (error, assetId) => logOnlyError(error, { assetId }),
+    onError: (error, assetId) => {
+      stopped ||= isFatalCredentialError(error);
+      logOnlyError(error, { assetId });
+    },
     onProgress: () => progress.increment(),
   });
 
   ui.stopAllProgressBars();
 
-  const countOf = (status: TransferResult["status"]) =>
-    results.filter((result) => result.status === status).length;
-  const summary = {
-    total: results.length,
-    succeeded: countOf("transferred"),
-    failed: countOf("failed"),
-    notSent: countOf("not_sent"),
-  };
+  const succeeded = results.filter((result) => result.status === "transferred").length;
+  const summary = { total: results.length, succeeded, failed: results.length - succeeded };
 
   ui.info(
-    `Transfer results: ${summary.succeeded} transferred, ${summary.failed} failed${summary.notSent > 0 ? `, ${summary.notSent} not sent` : ""} (of ${summary.total}).`,
+    `Transfer results: ${summary.succeeded} transferred, ${summary.failed} failed (of ${summary.total}).`,
   );
 
   if (summary.failed > 0) {
@@ -161,10 +160,13 @@ transferCmd.action(async (assetIds: string[], options, command) => {
     }
     ui.list(failures.toListLines("transfer", ["asset", "assets"]));
   }
+  if (stopped) {
+    ui.warn(CREDENTIAL_STOP_MESSAGE);
+  }
 
   reporter.addSummary("transferResults", summary);
   reporter.finalize();
   logger.info("Transferring assets finished", { summary });
 
-  process.exitCode = summary.failed > 0 || summary.notSent > 0 ? 1 : 0;
+  process.exitCode = summary.failed > 0 ? 1 : 0;
 });

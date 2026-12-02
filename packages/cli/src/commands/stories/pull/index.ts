@@ -15,22 +15,10 @@ import {
 } from "../streams";
 import { buildStoryScopeParams } from "../query-params";
 import { requireAuthentication } from "../../../utils/auth";
-import { isFatalCredentialError } from "../../../utils/error/api-error";
+import type { LogContext } from "../../../lib/logger/logger";
+import { CREDENTIAL_STOP_MESSAGE, isFatalCredentialError } from "../../../utils/error/api-error";
 import { handleError, toError } from "../../../utils/error/error";
 import { CommandError } from "../../../utils/error/command-error";
-
-/** Requests a stopped run never sent: the rest of the total. */
-const countNotSent = ({
-  total,
-  succeeded,
-  failed,
-}: {
-  total: number;
-  succeeded: number;
-  failed: number;
-}): number => Math.max(0, total - succeeded - failed);
-
-const formatNotSent = (count: number): string => (count > 0 ? `, ${count} not sent` : "");
 
 const pullCmd = storiesCommand
   .command("pull")
@@ -75,9 +63,13 @@ pullCmd.action(async (options, command) => {
     fetchStories: { total: 0, succeeded: 0, failed: 0 },
     save: { total: 0, succeeded: 0, failed: 0 },
   };
-  // The first credential failure stops the listing and the fetches still queued or in flight.
+  // Stops the listing and the story fetches, including those queued or in flight.
   const credentialFailure = new AbortController();
-  const stopOnCredentialFailure = (error: Error): void => {
+  const reportUnlessStopped = (error: Error, context: LogContext): void => {
+    if (credentialFailure.signal.aborted) {
+      return;
+    }
+    handleError(error, verbose, context);
     if (isFatalCredentialError(error)) {
       credentialFailure.abort(error);
     }
@@ -114,11 +106,7 @@ pullCmd.action(async (options, command) => {
         },
         onPageError: (error, page, total) => {
           summary.fetchStoryPages.failed += 1;
-          if (credentialFailure.signal.aborted) {
-            return;
-          }
-          handleError(error, verbose, { page, total });
-          stopOnCredentialFailure(error);
+          reportUnlessStopped(error, { page, total });
         },
         signal: credentialFailure.signal,
       }),
@@ -133,18 +121,10 @@ pullCmd.action(async (options, command) => {
           summary.fetchStories.succeeded += 1;
         },
         onStoryError: (error, story) => {
-          // A fetch the stop reached before it was sent rejects with the stop's reason.
-          if (error === credentialFailure.signal.reason) {
-            return;
-          }
+          summary.fetchStories.failed += 1;
           summary.save.total -= 1;
           saveProgress.setTotal(summary.save.total);
-          summary.fetchStories.failed += 1;
-          if (credentialFailure.signal.aborted) {
-            return;
-          }
-          handleError(error, verbose, { storyId: story.id });
-          stopOnCredentialFailure(error);
+          reportUnlessStopped(error, { storyId: story.id });
         },
       }),
       writeStoryStream({
@@ -171,20 +151,19 @@ pullCmd.action(async (options, command) => {
   } catch (maybeError) {
     handleError(toError(maybeError));
   } finally {
-    const stopped = credentialFailure.signal.aborted;
-    const pagesNotSent = stopped ? countNotSent(summary.fetchStoryPages) : 0;
-    const storiesNotSent = stopped ? countNotSent(summary.fetchStories) : 0;
-    summary.save.total -= storiesNotSent;
     logger.info("Pulling stories finished", summary);
     ui.stopAllProgressBars();
     ui.info(
-      `Pull results: ${summary.save.total} stories pulled, ${Math.max(summary.fetchStories.failed, summary.save.failed)} stories failed${formatNotSent(storiesNotSent)}`,
+      `Pull results: ${summary.save.total} stories pulled, ${Math.max(summary.fetchStories.failed, summary.save.failed)} stories failed`,
     );
     ui.list([
-      `Fetching pages: ${summary.fetchStoryPages.succeeded}/${summary.fetchStoryPages.total} succeeded, ${summary.fetchStoryPages.failed} failed${formatNotSent(pagesNotSent)}.`,
-      `Fetching stories: ${summary.fetchStories.succeeded}/${summary.fetchStories.total} succeeded, ${summary.fetchStories.failed} failed${formatNotSent(storiesNotSent)}.`,
+      `Fetching pages: ${summary.fetchStoryPages.succeeded}/${summary.fetchStoryPages.total} succeeded, ${summary.fetchStoryPages.failed} failed.`,
+      `Fetching stories: ${summary.fetchStories.succeeded}/${summary.fetchStories.total} succeeded, ${summary.fetchStories.failed} failed.`,
       `Saving stories: ${summary.save.succeeded}/${summary.save.total} succeeded, ${summary.save.failed} failed.`,
     ]);
+    if (credentialFailure.signal.aborted) {
+      ui.warn(CREDENTIAL_STOP_MESSAGE);
+    }
 
     reporter.addSummary("fetchStoryPagesResults", summary.fetchStoryPages);
     reporter.addSummary("fetchStoriesResults", summary.fetchStories);

@@ -597,11 +597,8 @@ describe("assets pull command", () => {
     ]);
 
     expect(signedUrlRequests.length).toBeLessThan(privateAssets.length);
-    const notSent = privateAssets.length - signedUrlRequests.length;
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `0 assets pulled, ${signedUrlRequests.length} assets failed, ${notSent} not sent`,
-      ),
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Stopped after a credential failure"),
     );
     expect(process.exitCode).toBe(1);
   });

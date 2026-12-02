@@ -229,7 +229,6 @@ export const readLocalStoriesStream = ({
   onIncrement,
   onStorySuccess,
   onStoryError,
-  shouldStop,
 }: {
   directoryPath: string;
   /**
@@ -244,8 +243,6 @@ export const readLocalStoriesStream = ({
   onIncrement?: () => void;
   onStorySuccess?: (story: Story) => void;
   onStoryError?: (error: Error, filename: string) => void;
-  /** Checked before each file is read. Once it returns `true`, the stream ends. */
-  shouldStop?: () => boolean;
 }) => {
   const listGenerator = async function* localStoryIterator() {
     const files = (await readDirectory(directoryPath)).filter(
@@ -254,9 +251,6 @@ export const readLocalStoriesStream = ({
     setTotalStories?.(files.length);
 
     for (const file of files) {
-      if (shouldStop?.()) {
-        break;
-      }
       try {
         const filePath = join(directoryPath, file);
         const fileContent = await readFile(filePath, "utf-8");
@@ -280,23 +274,16 @@ export const mapReferencesStream = ({
   onIncrement,
   onStorySuccess,
   onStoryError,
-  shouldStop,
 }: {
   schemas: ComponentSchemas;
   maps: RefMaps;
   onIncrement?: () => void;
   onStorySuccess?: (localStory: Story) => void;
   onStoryError?: (error: Error, story: Story) => void;
-  /** Checked before each story is mapped. Once it returns `true`, the story is dropped. */
-  shouldStop?: () => boolean;
 }) => {
   return new Transform({
     objectMode: true,
     transform(localStory: Story, _encoding, callback) {
-      if (shouldStop?.()) {
-        callback();
-        return;
-      }
       try {
         const mappedStory = storyRefMapper(localStory, { schemas, maps });
         onStorySuccess?.(mappedStory);
@@ -643,10 +630,7 @@ export const writeStoryStream = ({
   onIncrement?: () => void;
   onStorySuccess?: (mappedLocalStory: Story, remoteStory: Story) => void;
   onStoryError?: (error: Error, story: Story) => void;
-  /**
-   * Checked before each write is sent. Once it returns `true`, the story is dropped; writes
-   * already sent run to completion.
-   */
+  /** Checked once a write has a pipeline slot. Once it returns `true`, the story is dropped. */
   shouldStop?: () => boolean;
 }) => {
   const processing = new Set<Promise<void>>();
@@ -654,12 +638,7 @@ export const writeStoryStream = ({
   return new Writable({
     objectMode: true,
     async write(mappedLocalStory: Story, _encoding, callback) {
-      if (shouldStop?.()) {
-        callback();
-        return;
-      }
       await getPipelineSlot().acquire();
-      // The stop may have been set while this write waited for a slot.
       if (shouldStop?.()) {
         getPipelineSlot().release();
         callback();

@@ -29,10 +29,6 @@
 - `stories push` stops at the first credential-level failure (for example a missing scope) instead
   of repeating the same error for every remaining story, and exits 1 then. Other story failures keep
   exit code 0.
-- The `stories push` summary headline ("N stories pushed") counts only stories whose content was
-  actually written, not stories attempted. A run that creates a placeholder but fails to write its
-  content reports 0 pushed; skipped creations get their own "skipped" label in the per-phase rows
-  instead of counting as succeeded.
 
 ### Scenario seeds
 

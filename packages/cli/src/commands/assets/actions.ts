@@ -393,8 +393,7 @@ export const transferAsset = async (
 
 export interface TransferResult {
   assetId: number;
-  /** `not_sent`: an earlier transfer hit a credential failure before this one was sent. */
-  status: "transferred" | "failed" | "not_sent";
+  status: "transferred" | "failed";
   filename?: string;
   reason?: string;
 }
@@ -438,7 +437,7 @@ export const transferAssets = async (
         await lock.acquire();
         try {
           if (credentialFailure.signal.aborted) {
-            return { assetId, status: "not_sent" };
+            throw credentialFailure.signal.reason;
           }
           const asset = await transferAsset(spaceId, assetId, folderId, {
             signal: credentialFailure.signal,
@@ -446,8 +445,9 @@ export const transferAssets = async (
           callbacks.onSuccess?.({ assetId, filename: asset.filename });
           return { assetId, status: "transferred", filename: asset.filename };
         } catch (maybeError) {
-          const error = toError(maybeError);
-          if (isFatalCredentialError(error) && !credentialFailure.signal.aborted) {
+          // A transfer the stop cancelled fails with the stop's error.
+          const error = toError(credentialFailure.signal.reason ?? maybeError);
+          if (isFatalCredentialError(error)) {
             credentialFailure.abort(error);
           }
           callbacks.onError?.(error, assetId);

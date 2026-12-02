@@ -15,11 +15,13 @@ export {
   collectRestrictionFolderVars,
   generateFieldCode,
   omitEmptyArrays,
+  resolveFieldRestriction,
   resolveTagRefs,
   sortSchemaByPos,
   stripKeys,
   toLayoutDslField,
 } from "./field";
+export type { FieldRestriction, TagRef } from "./field";
 export { partitionFieldOptions } from "./field-options";
 export { generateMigrationSource } from "./migration-source";
 export type { GenerateMigrationSourceOptions, MigrationOpSource } from "./migration-source";

@@ -77,25 +77,3 @@ function lookupRequestCredential(failure: unknown): unknown {
     ? requestCredentials.get(failure)
     : undefined;
 }
-
-const requestPaths = new WeakMap<object, string>();
-
-/** Remembers the URL path of a failed request, keyed like `recordRequestCredential`. */
-export function recordRequestPath(path: string, ...failures: unknown[]): void {
-  for (const failure of failures) {
-    if (typeof failure === "object" && failure !== null) {
-      requestPaths.set(failure, path);
-    }
-  }
-}
-
-export function getRequestPath(failure: unknown): string | undefined {
-  if (typeof failure !== "object" || failure === null) {
-    return undefined;
-  }
-  const response = "response" in failure ? failure.response : undefined;
-  return (
-    requestPaths.get(failure) ??
-    (typeof response === "object" && response !== null ? requestPaths.get(response) : undefined)
-  );
-}

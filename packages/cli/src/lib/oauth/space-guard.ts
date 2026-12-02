@@ -12,6 +12,22 @@ export const loginCommandFor = (region: RegionCode): string =>
     ? "storyblok login --token <token> --region cn"
     : `storyblok login --oauth --region ${region}`;
 
+/**
+ * Stops a command run with `--region cn`: OAuth login isn't available in China, and the
+ * session would otherwise use the login's region.
+ */
+export const assertRegionAllowed = (
+  requested: RegionCode | undefined,
+  loginRegion: RegionCode,
+): void => {
+  if (requested === "cn") {
+    throw new CommandError(
+      `Your OAuth login is for region ${describeRegion(loginRegion)}, but region ${describeRegion(requested)} was requested. ` +
+        `Run \`storyblok logout\`, then \`${loginCommandFor(requested)}\` to use that region, or drop \`--region\` to use ${describeRegion(loginRegion)}.`,
+    );
+  }
+};
+
 const regionOutsideLogin = (
   space: string | number,
   loginRegion: RegionCode,

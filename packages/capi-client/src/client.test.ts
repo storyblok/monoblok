@@ -172,7 +172,28 @@ describe("createApiClient get()", () => {
     expect(result.data?.links).toEqual({ a: {} });
   });
 
-  it("should leave the caller's query untouched and serve a reused one from the cache", async () => {
+  it.each<[string, (client: ReturnType<typeof createApiClient>, query: any) => Promise<unknown>]>([
+    ["get()", (client, query) => client.get("/v2/cdn/links", { query })],
+    ["links.list()", (client, query) => client.links.list({ query })],
+    ["tags.list()", (client, query) => client.tags.list({ query })],
+    ["datasources.list()", (client, query) => client.datasources.list({ query })],
+    ["datasources.get()", (client, query) => client.datasources.get("1", { query })],
+    ["datasourceEntries.list()", (client, query) => client.datasourceEntries.list({ query })],
+    ["experiments.list()", (client, query) => client.experiments.list({ query })],
+    ["spaces.get()", (client, query) => client.spaces.get({ query })],
+    ["strata.search()", (client, query) => client.strata.search({ query })],
+    ["stories.list()", (client, query) => client.stories.list({ query })],
+    ["stories.get()", (client, query) => client.stories.get("home", { query })],
+  ])("should leave the query passed to %s untouched", async (_, call) => {
+    const client = createApiClient({ accessToken: "token", fetch: async () => linksResponse() });
+    const query = { starts_with: "blog/" };
+
+    await call(client, query);
+
+    expect(query).toEqual({ starts_with: "blog/" });
+  });
+
+  it("should serve a reused query from the cache", async () => {
     let requests = 0;
     const client = createApiClient({
       accessToken: "token",
@@ -183,10 +204,9 @@ describe("createApiClient get()", () => {
     });
     const query = { starts_with: "blog/" };
 
-    await client.get<Links>("/v2/cdn/links", { query });
-    await client.get<Links>("/v2/cdn/links", { query });
+    await client.links.list({ query });
+    await client.links.list({ query });
 
-    expect(query).toEqual({ starts_with: "blog/" });
     expect(requests).toBe(1);
   });
 

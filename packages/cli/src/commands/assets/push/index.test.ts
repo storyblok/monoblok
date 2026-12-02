@@ -2596,11 +2596,17 @@ describe("assets push command", () => {
     });
 
     it.each([
-      "This endpoint does not support this token type",
-      "Insufficient scope: asset_folders:read is required",
+      [
+        "This endpoint does not support this token type",
+        "This command is not available with a personal access token",
+      ],
+      [
+        "Insufficient scope: asset_folders:read is required",
+        'Your personal access token is missing the "asset_folders:read" scope',
+      ],
     ])(
-      "should push space assets and warn when library discovery is refused with %j",
-      async (error) => {
+      "should push the space's assets and warn when the login can't list libraries (%j)",
+      async (error, remedy) => {
         preconditions.forbidsLibraryDiscovery({ error });
         const asset = makeMockAsset();
         preconditions.canLoadFolders([]);
@@ -2610,28 +2616,25 @@ describe("assets push command", () => {
         await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
 
         expect(console.warn).toHaveBeenCalledWith(
-          expect.stringContaining("Shared libraries are unavailable"),
+          expect.stringContaining(
+            `Shared libraries are unavailable, so only space assets are pushed. ${remedy}`,
+          ),
         );
         expect(process.exitCode).toBe(0);
       },
     );
 
-    it("should name the missing permission and the remedy when library discovery lacks it", async () => {
+    it("should fail when the login is restricted to other spaces", async () => {
       preconditions.forbidsLibraryDiscovery({
-        error: "Insufficient scope: asset_folders:read is required",
+        error: "This token is restricted to specific spaces",
       });
-      const asset = makeMockAsset();
-      preconditions.canLoadFolders([]);
-      preconditions.canLoadAssets([asset]);
-      preconditions.canUpsertRemoteAssets([asset]);
 
       await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
 
-      expect(console.warn).toHaveBeenCalledWith(
-        expect.stringContaining(
-          'Shared libraries are unavailable, so only space assets are pushed. Your personal access token is missing the "asset_folders:read" scope.',
-        ),
+      expect(console.warn).not.toHaveBeenCalledWith(
+        expect.stringContaining("Shared libraries are unavailable"),
       );
+      expect(process.exitCode).toBe(1);
     });
 
     it("should fail when libraries were explicitly requested but are forbidden", async () => {

@@ -7,7 +7,9 @@ import { getLogger } from "../../../lib/logger/logger";
 import { getReporter, type Report } from "../../../lib/reporter/reporter";
 import { session } from "../../../session";
 import { requireAuthentication } from "../../../utils/auth";
+import { APIError } from "../../../utils/error/api-error";
 import { CommandError } from "../../../utils/error/command-error";
+import { isEndpointRefusedToCredential } from "../../../utils/error/credential-hint";
 import { handleError, toError } from "../../../utils/error/error";
 import { deduplicateManifest, resolveCommandPath } from "../../../utils/filesystem";
 import {
@@ -62,8 +64,8 @@ import { makeWriteStoryAPITransport } from "../../stories/streams";
 import {
   assertLibraryWritable,
   isLibraryId,
+  type Library,
   listWritableLibraries,
-  listWritableLibrariesOrDegrade,
   resolveScopeBaseDir,
   type Scope,
 } from "../scope";
@@ -223,22 +225,30 @@ pushCmd.action(async (assetInput, options, command) => {
         scopes.push({ kind: "space", spaceId: fromSpace });
       }
       if (target === "shared" || target === "auto") {
-        // `auto` is implicit: the user asked to push assets, not libraries. A credential that
-        // cannot reach library discovery degrades to the space scope with a warning rather
-        // than failing the whole command. An explicit `--target shared` still fails.
-        // `listWritableLibraries`/`listWritableLibrariesOrDegrade` already filter to writable
-        // libraries, so these scopes need no further access check.
-        const libraries =
-          target === "auto"
-            ? await listWritableLibrariesOrDegrade(targetSpace, "only space assets are pushed")
-            : await listWritableLibraries(targetSpace);
-        if (libraries) {
-          scopes.push(
-            ...libraries.map(
-              (library) => ({ kind: "library", libraryId: library.id }) satisfies Scope,
-            ),
+        // `listWritableLibraries` already filters to writable libraries, so
+        // these scopes need no further access check.
+        let libraries: Library[] = [];
+        try {
+          libraries = await listWritableLibraries(targetSpace);
+        } catch (error) {
+          // `auto` doesn't ask for libraries, so a login that can't list them at all pushes the
+          // space's assets only. A space restriction, or an explicit target, still fails.
+          const loginCannotListLibraries =
+            error instanceof APIError &&
+            error.code === 403 &&
+            isEndpointRefusedToCredential(error.response?.data);
+          if (target !== "auto" || !loginCannotListLibraries) {
+            throw error;
+          }
+          ui.warn(
+            `Shared libraries are unavailable, so only space assets are pushed. ${error.message}`,
           );
         }
+        scopes.push(
+          ...libraries.map(
+            (library) => ({ kind: "library", libraryId: library.id }) satisfies Scope,
+          ),
+        );
       }
     }
   } catch (maybeError) {

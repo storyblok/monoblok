@@ -30,7 +30,7 @@ export async function warnIfOAuthLoginShadowed(state: SessionState): Promise<voi
   }
   const [patSource, remedy] = state.envLogin
     ? [
-        "the personal access token from the `STORYBLOK_LOGIN`/`STORYBLOK_TOKEN` environment variables",
+        "the personal access token from the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN` and `STORYBLOK_REGION` environment variables",
         "Unset those variables",
       ]
     : ["the stored personal access token", "Run `storyblok logout`"];

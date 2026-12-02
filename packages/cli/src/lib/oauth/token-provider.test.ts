@@ -116,6 +116,21 @@ describe("OAuth token provider", () => {
       );
     });
 
+    it("should strip control characters from Storyblok's reason", async () => {
+      tokenEndpoint(() =>
+        HttpResponse.json(
+          { error: "invalid_grant", error_description: "gone\u001b[2J" },
+          { status: 400 },
+        ),
+      );
+      const provideToken = await providerFor({ expires_at: inSeconds(30) });
+
+      const error = await failureOf(provideToken({}));
+
+      expect(error.message).toContain("gone");
+      expect(error.message).not.toContain("\u001b");
+    });
+
     it("should fail later requests with the same error without asking Storyblok again", async () => {
       const endpoint = tokenEndpoint(() =>
         HttpResponse.json({ error: "invalid_grant" }, { status: 400 }),

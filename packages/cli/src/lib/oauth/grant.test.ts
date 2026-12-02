@@ -31,6 +31,10 @@ describe("introspectGrant", () => {
   it.each([
     ["no grant", {}],
     ["a grant without spaces", { grant: { scopes: ["stories:read"] } }],
+    [
+      "a space without a numeric id",
+      { grant: { scopes: [], spaces: [{ id: "1\u001b[2J", region: "eu" }] } },
+    ],
   ])("should reject a response with %s rather than read it as unrestricted", async (_, body) => {
     server.use(
       http.get("https://mapi.storyblok.com/v1/oauth/grant", () => HttpResponse.json(body)),

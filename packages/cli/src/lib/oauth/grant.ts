@@ -1,9 +1,13 @@
 import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
+import { isRecord } from "../../utils/object";
 import { customFetch, FetchError } from "../../utils/fetch";
 import { getStoryblokUrl } from "../../utils/api-routes";
 import { logInAgain, oauthRequestError } from "./request-error";
 import type { OAuthGrantSpace } from "./store";
+
+const isGrantSpace = (space: unknown): space is OAuthGrantSpace =>
+  isRecord(space) && typeof space.id === "number" && typeof space.region === "string";
 
 export interface GrantIntrospection {
   scopes: string[];
@@ -39,8 +43,8 @@ export const introspectGrant = async (
   }
 
   const { grant } = body;
-  // An empty list means unrestricted, so a missing one must not be read as empty.
-  if (!grant || !Array.isArray(grant.spaces)) {
+  // An empty list means unrestricted, so a missing or malformed one must not be read as empty.
+  if (!grant || !Array.isArray(grant.spaces) || !grant.spaces.every(isGrantSpace)) {
     throw new CommandError(
       `Storyblok did not say which spaces the login covers, so the CLI did not save it. ${logInAgain(region)}`,
     );

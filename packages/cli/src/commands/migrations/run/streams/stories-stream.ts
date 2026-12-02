@@ -6,7 +6,7 @@ import { handleAPIError, toError } from "../../../../utils/error";
 import { getLogger } from "../../../../lib/logger/logger";
 import { createPipelineBackpressureLock } from "../../../../utils/backpressure-lock";
 import { ERROR_CODES, type FailedStory } from "../constants";
-import { isSystemicError } from "../failed-stories";
+import { isFatalCredentialError } from "../../../../utils/error/api-error";
 
 /**
  * CLI-level migration filter params. Includes the ad-hoc input `componentName`,
@@ -130,7 +130,7 @@ class StoriesStream extends Transform {
         errorCode: ERROR_CODES.MIGRATION_STORY_FETCH_ERROR,
       });
       this.onError?.({ storyId: chunk.id, name: chunk.name, full_slug: chunk.full_slug, error });
-      callback(isSystemicError(error) ? error : null);
+      callback(isFatalCredentialError(error) ? error : null);
     } finally {
       this.semaphore.release();
     }

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
 import "../index";
@@ -68,6 +68,26 @@ const preconditions = {
       ),
     );
   },
+  refusesRemoteFoldersForMissingScope() {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/asset_folders", () =>
+        HttpResponse.json(
+          { error: "Insufficient scope: asset_folders:read is required" },
+          { status: 403 },
+        ),
+      ),
+    );
+  },
+  refusesRemoteAssetPagesForMissingScope() {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/assets", () =>
+        HttpResponse.json(
+          { error: "Insufficient scope: assets:read is required" },
+          { status: 403 },
+        ),
+      ),
+    );
+  },
   canDownloadAssets(assets: MockAsset[]) {
     for (const asset of assets) {
       server.use(http.get(asset.filename, () => HttpResponse.text("binary-content")));
@@ -109,6 +129,20 @@ const preconditions = {
       }),
     );
   },
+  rejectsAssetTokenSlowly() {
+    const signedUrlRequests: string[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/assets/me", async ({ request }) => {
+        signedUrlRequests.push(request.url);
+        // Every request but the first is still in flight when the first one fails.
+        if (signedUrlRequests.length > 1) {
+          await delay(50);
+        }
+        return HttpResponse.json({ message: "Unauthorized" }, { status: 401 });
+      }),
+    );
+    return signedUrlRequests;
+  },
   hasReadableLibraries(libraries: { id: number; name: string }[], onListed?: () => void) {
     server.use(
       http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_asset_folders", () => {
@@ -140,6 +174,23 @@ const preconditions = {
     server.use(
       http.get(`https://mapi.storyblok.com/v1/spaces/12345/shared_assets/${asset.id}`, () =>
         HttpResponse.json(asset),
+      ),
+    );
+  },
+  forbidsLibraryDiscovery(error = "This endpoint does not support this token type") {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_asset_folders", () =>
+        HttpResponse.json({ error }, { status: 403 }),
+      ),
+    );
+  },
+  forbidsLibraryDiscoveryForAnotherReason() {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_asset_folders", () =>
+        HttpResponse.json(
+          { error: "This token is restricted to specific spaces" },
+          { status: 403 },
+        ),
       ),
     );
   },
@@ -347,6 +398,39 @@ describe("assets pull command", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("should show the remedy and stop when the credential cannot list folders", async () => {
+    const asset = makeMockAsset();
+    preconditions.refusesRemoteFoldersForMissingScope();
+    preconditions.canFetchRemoteAssetPages([[asset]]);
+    preconditions.canDownloadAssets([asset]);
+
+    await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+    expect(
+      vi
+        .mocked(console.error)
+        .mock.calls.flat()
+        .some((arg) => typeof arg === "string" && arg.includes('missing the "asset_folders:read"')),
+    ).toBe(true);
+    expect(assetFileExists(asset)).toBe(false);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should show the remedy when the credential cannot list assets", async () => {
+    preconditions.canFetchRemoteFolders([]);
+    preconditions.refusesRemoteAssetPagesForMissingScope();
+
+    await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+    expect(
+      vi
+        .mocked(console.error)
+        .mock.calls.flat()
+        .some((arg) => typeof arg === "string" && arg.includes('missing the "assets:read"')),
+    ).toBe(true);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("should handle error fetching folders", async () => {
     preconditions.failsToFetchRemoteFolders();
     preconditions.canFetchRemoteAssetPages([[]]);
@@ -477,10 +561,48 @@ describe("assets pull command", () => {
 
     expect(assetFileExists(privateAsset)).toBeFalsy();
     const logFile = getLogFileContents(LOG_PREFIX);
-    expect(logFile).toContain("The user is not authorized to access the API");
+    // The asset token made the failed request, not the session's credential.
+    expect(logFile).not.toContain("personal access token");
+    expect(logFile).not.toContain("storyblok logout");
+    expect(
+      vi
+        .mocked(console.error)
+        .mock.calls.flat()
+        .some(
+          (arg) =>
+            typeof arg === "string" &&
+            arg.includes("The asset token passed with `--asset-token` was rejected"),
+        ),
+    ).toBe(true);
     expect(logFile).toContain('"httpCode":401');
     expect(logFile).toContain('"fetchAssets":{"total":1,"succeeded":0,"failed":1}');
     expect(logFile).toContain('"save":{"total":0,"succeeded":0,"failed":0}');
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should stop downloading private assets once the asset token is rejected", async () => {
+    const privateAssets = Array.from({ length: 30 }, () => makeMockAsset({ is_private: true }));
+    preconditions.canFetchRemoteFolders([]);
+    preconditions.canFetchRemoteAssetPages([privateAssets]);
+    const signedUrlRequests = preconditions.rejectsAssetTokenSlowly();
+
+    await assetsCommand.parseAsync([
+      "node",
+      "test",
+      "pull",
+      "--space",
+      "12345",
+      "--asset-token",
+      "invalid-token",
+    ]);
+
+    expect(signedUrlRequests.length).toBeLessThan(privateAssets.length);
+    const notSent = privateAssets.length - signedUrlRequests.length;
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `0 assets pulled, ${signedUrlRequests.length} assets failed, ${notSent} not sent`,
+      ),
+    );
     expect(process.exitCode).toBe(1);
   });
 
@@ -618,6 +740,101 @@ describe("assets pull command", () => {
       await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
 
       expect(sharedSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      "This endpoint does not support this token type",
+      "Insufficient scope: asset_folders:read is required",
+    ])(
+      "should pull space assets and warn when referenced-library discovery is refused with %j",
+      async (refusal) => {
+        const spaceAsset = makeMockAsset({ id: 42 });
+        preconditions.hasLocalStoriesReferencing([42, 90]);
+        preconditions.canFetchRemoteFolders([]);
+        preconditions.canFetchRemoteAssetPages([[spaceAsset]]);
+        preconditions.canDownloadAssets([spaceAsset]);
+        preconditions.sharedAssetResolves({
+          id: 90,
+          filename: "https://a.storyblok.com/g/1/x.png",
+          asset_folder_id: 7,
+        });
+        preconditions.forbidsLibraryDiscovery(refusal);
+
+        await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+        expect(assetFileExists(spaceAsset)).toBeTruthy();
+        expect(console.warn).toHaveBeenCalledWith(
+          expect.stringContaining("Shared libraries are unavailable"),
+        );
+        expect(process.exitCode).toBe(0);
+      },
+    );
+
+    it("should name the missing permission and the remedy when referenced-library discovery lacks it", async () => {
+      const spaceAsset = makeMockAsset({ id: 42 });
+      preconditions.hasLocalStoriesReferencing([42, 90]);
+      preconditions.canFetchRemoteFolders([]);
+      preconditions.canFetchRemoteAssetPages([[spaceAsset]]);
+      preconditions.canDownloadAssets([spaceAsset]);
+      preconditions.sharedAssetResolves({
+        id: 90,
+        filename: "https://a.storyblok.com/g/1/x.png",
+        asset_folder_id: 7,
+      });
+      preconditions.forbidsLibraryDiscovery("Insufficient scope: asset_folders:read is required");
+
+      await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'Shared libraries are unavailable, so referenced library assets are skipped. Your personal access token is missing the "asset_folders:read" scope.',
+        ),
+      );
+    });
+
+    it("should fail rather than degrade when referenced-library discovery fails for a non-token-type reason", async () => {
+      const spaceAsset = makeMockAsset({ id: 42 });
+      preconditions.hasLocalStoriesReferencing([42, 90]);
+      preconditions.canFetchRemoteFolders([]);
+      preconditions.canFetchRemoteAssetPages([[spaceAsset]]);
+      preconditions.canDownloadAssets([spaceAsset]);
+      preconditions.sharedAssetResolves({
+        id: 90,
+        filename: "https://a.storyblok.com/g/1/x.png",
+        asset_folder_id: 7,
+      });
+      preconditions.forbidsLibraryDiscoveryForAnotherReason();
+
+      await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+      expect(console.warn).not.toHaveBeenCalledWith(
+        expect.stringContaining("Shared libraries are unavailable"),
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("should fail when libraries were explicitly requested but are forbidden", async () => {
+      preconditions.forbidsLibraryDiscovery();
+
+      await assetsCommand.parseAsync([
+        "node",
+        "test",
+        "pull",
+        "--space",
+        "12345",
+        "--target",
+        "shared",
+      ]);
+
+      expect(
+        vi
+          .mocked(console.error)
+          .mock.calls.flat()
+          .some(
+            (arg) => typeof arg === "string" && arg.includes("This command is not available with"),
+          ),
+      ).toBe(true);
+      expect(process.exitCode).toBe(1);
     });
 
     it("rejects an invalid --target value", async () => {

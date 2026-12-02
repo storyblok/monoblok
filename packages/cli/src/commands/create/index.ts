@@ -3,6 +3,7 @@ import {
   CommandError,
   handleError,
   isRegion,
+  loginCommandFor,
   requireAuthentication,
   sessionCredential,
   toHumanReadable,
@@ -28,7 +29,6 @@ import { createSpace, type SpaceCreate, type SpaceCreateQuery } from "../spaces"
 import type { User } from "../user/actions";
 import { getUser } from "../user/actions";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
-import { loginCommandFor } from "../../lib/oauth/space-guard";
 
 const describeRegion = (region: RegionCode): string => `${regionNames[region]} (${region})`;
 

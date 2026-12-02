@@ -73,3 +73,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0036.md`: The CLI ships its OAuth client credentials as public; PKCE protects the login.
 - `adr-0037.md`: The CLI keeps one OAuth login in a versioned `oauth.json`, renews it under a file
   lock, retries a rejected token once, and routes space requests to the space's region.
+- `adr-0038.md`: The CLI turns 401/403 refusals into remedies for the credential that made the
+  request, and bulk commands stop on the first one.

@@ -66,6 +66,33 @@ describe("sharedAssets resource", () => {
     expect(asset.id).toBe(55);
   });
 
+  it("should create a new shared asset even when an untyped caller passes an id", async () => {
+    const signRequests: URL[] = [];
+    server.use(
+      http.post("https://mapi.storyblok.com/v1/spaces/12345/shared_assets", ({ request }) => {
+        signRequests.push(new URL(request.url));
+        return HttpResponse.json({
+          id: 55,
+          post_url: "https://s3.test/upload",
+          fields: { key: "g/1/x.png", "Content-Type": "image/png" },
+        });
+      }),
+      http.post("https://s3.test/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/55/finish_upload", () =>
+        HttpResponse.json({ id: 55 }),
+      ),
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/55", () =>
+        HttpResponse.json({ id: 55 }),
+      ),
+    );
+    // Not an object literal, so the type doesn't reject the extra `id`.
+    const body = { short_filename: "x.png", asset_folder_id: 7, id: 77 };
+
+    await client.sharedAssets.upload({ body, file: new ArrayBuffer(4) });
+
+    expect(signRequests[0]?.searchParams.has("id")).toBe(false);
+  });
+
   // Regression guard: replacing a shared asset's file re-signs the *existing*
   // asset by passing an undocumented `id` query param (and no
   // `asset_folder_id`). Neither is in the OpenAPI spec, so the generated types

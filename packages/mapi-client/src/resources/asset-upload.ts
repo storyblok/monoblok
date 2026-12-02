@@ -51,7 +51,11 @@ export async function runSignedUpload(
   },
 ): Promise<number> {
   const { sign, finish, query, file, replacingAssetId } = options;
-  const signed = await sign(query);
+  // Only a replacement may send `id`: from an untyped caller, it would replace that asset's file.
+  const { id: _untypedId, ...uploadQuery } = query;
+  const signed = await sign(
+    replacingAssetId === undefined ? uploadQuery : { ...uploadQuery, id: replacingAssetId },
+  );
   if (!signed.id) {
     throw new Error("Invalid signed response: missing id");
   }
@@ -99,7 +103,7 @@ export async function replaceAssetFile(
   await runSignedUpload({
     sign,
     finish,
-    query: { filename, id: assetId, is_private: isPrivate ?? undefined },
+    query: { filename, is_private: isPrivate ?? undefined },
     file,
     replacingAssetId: assetId,
   });

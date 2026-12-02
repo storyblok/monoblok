@@ -207,6 +207,36 @@ const mockAsset = {
 };
 
 describe("assets.upload()", () => {
+  it("should create a new asset even when an untyped caller passes an id", async () => {
+    let capturedSignQuery: Record<string, string> | undefined;
+    server.use(
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", ({ request }) => {
+        capturedSignQuery = Object.fromEntries(new URL(request.url).searchParams);
+        return HttpResponse.json(mockSignedResponse);
+      }),
+      http.post("https://s3.example.com/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id/finish_upload",
+        () => HttpResponse.json({ message: "OK" }),
+      ),
+      http.get("https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id", () =>
+        HttpResponse.json(mockAsset),
+      ),
+    );
+    const client = createManagementApiClient({
+      personalAccessToken: "test-token",
+      spaceId: 123,
+      region: "eu",
+      rateLimit: false,
+    });
+    // Not an object literal, so the type doesn't reject the extra `id`.
+    const body = { short_filename: "hero.png", id: 456 };
+
+    await client.assets.upload({ body, file: new Blob(["png"], { type: "image/png" }) });
+
+    expect(capturedSignQuery).toEqual({ filename: "hero.png" });
+  });
+
   it("should perform the full sign -> S3 upload -> finalize -> get flow", async () => {
     const requestLog: string[] = [];
     server.use(

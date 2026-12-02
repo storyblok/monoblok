@@ -3,6 +3,7 @@ import { managementApiRegions } from "../../constants";
 import { CommandError } from "../../utils";
 import { customFetch, FetchError } from "../../utils/fetch";
 import { resolveOAuthClient } from "./constants";
+import { toPrintable } from "./printable";
 import { logInAgain, oauthRequestError } from "./request-error";
 import type { OAuthTokens } from "./store";
 
@@ -32,7 +33,7 @@ const describeRefusal = (data: Record<string, unknown> | null | undefined): stri
     return undefined;
   }
   return typeof data.error_description === "string"
-    ? `${data.error}: ${data.error_description}`
+    ? `${data.error}: ${toPrintable(data.error_description)}`
     : data.error;
 };
 
@@ -88,9 +89,12 @@ const REVOKE_TIMEOUT_MS = 10_000;
 /**
  * Revokes a token (RFC 7009). Revoking the refresh token ends the whole grant. Uses a raw
  * fetch because a successful revocation has an empty body, which `customFetch` rejects.
+ * @returns Why the revocation failed, or nothing when it succeeded.
  */
-export const revokeToken = async (region: RegionCode, token: string): Promise<void> => {
-  const action = "revoke the OAuth login";
+export const revokeToken = async (
+  region: RegionCode,
+  token: string,
+): Promise<string | undefined> => {
   let response: Response;
   try {
     response = await fetch(`https://${managementApiRegions[region]}/oauth/revoke`, {
@@ -100,14 +104,7 @@ export const revokeToken = async (region: RegionCode, token: string): Promise<vo
       signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
     });
   } catch (error) {
-    throw oauthRequestError({ action, status: 0, cause: (error as Error).message });
+    return `Storyblok could not be reached (${toPrintable((error as Error).message)})`;
   }
-  if (!response.ok) {
-    const { status } = response;
-    throw oauthRequestError({
-      action,
-      status,
-      refusal: status < 500 ? `HTTP ${status}` : undefined,
-    });
-  }
+  return response.ok ? undefined : `Storyblok answered with HTTP ${response.status}`;
 };

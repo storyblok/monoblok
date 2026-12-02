@@ -70,8 +70,9 @@ describe("logout with an OAuth login", () => {
 
     expect(vol.existsSync(oauthPath())).toBe(false);
     expect(output.warn).toHaveBeenCalledWith(
-      expect.stringContaining("Could not revoke the OAuth login"),
+      "Removed the OAuth login from the CLI, but could not revoke it in Storyblok: Storyblok answered with HTTP 500. The login stays active in Storyblok.",
     );
+    expect(output.ok).not.toHaveBeenCalled();
   });
 
   it("should name the OAuth login a removed personal access token took precedence over", async () => {
@@ -102,7 +103,7 @@ describe("logout with an OAuth login", () => {
 
     expect(output.ok).not.toHaveBeenCalled();
     expect(output.warn).toHaveBeenLastCalledWith(
-      expect.stringMatching(/`STORYBLOK_TOKEN` environment variables.*Unset/),
+      expect.stringMatching(/`STORYBLOK_REGION` environment variables.*Unset/),
     );
   });
 });

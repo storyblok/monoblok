@@ -154,6 +154,12 @@ For more advanced NX usage:
 For repository administrators, the internal `monoblok` CLI helps manage the monorepo (license
 checks, migration helpers, etc.). See [`tools/monoblok`](tools/monoblok) for details.
 
+## 📄 Versioning
+
+The packages in this repository follow [Semantic Versioning](https://semver.org/). Before you
+upgrade a package to a new major version, read its migration guide in the
+[Storyblok documentation](https://www.storyblok.com/docs).
+
 ## 📄 Contributing
 
 We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details on:

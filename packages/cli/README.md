@@ -43,6 +43,12 @@
 For complete documentation, please visit the
 [package reference](https://www.storyblok.com/docs/tooling/cli).
 
+## Versioning
+
+This package follows [Semantic Versioning](https://semver.org/). Before you upgrade to a new major
+version, read the migration guide in the
+[package documentation](https://www.storyblok.com/docs/tooling/cli).
+
 ## Contributing
 
 If you'd like to contribute, please refer to the [contributing guidelines](../../CONTRIBUTING.md).

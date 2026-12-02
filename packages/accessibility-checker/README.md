@@ -70,6 +70,12 @@ For help, best practices, or discussions:
 For bugs or feature requests, please
 [submit an issue](https://github.com/storyblok/monoblok/issues/new/choose).
 
+## Versioning
+
+This package follows [Semantic Versioning](https://semver.org/). Before you upgrade to a new major
+version, read the migration guide in the
+[package documentation](https://www.storyblok.com/docs/libraries/js/accessibility-checker).
+
 ## License
 
 [MIT](./LICENSE). The package depends on [axe-core](https://github.com/dequelabs/axe-core), which is

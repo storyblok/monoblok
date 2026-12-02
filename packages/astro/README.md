@@ -58,6 +58,12 @@ The API reference also ships with the package at
 `node_modules/@storyblok/astro/dist/docs/reference.md`, so coding agents can read it locally. The
 source is [`docs/reference.md`](./docs/reference.md).
 
+## Versioning
+
+This package follows [Semantic Versioning](https://semver.org/). Before you upgrade to a new major
+version, read the migration guide in the
+[package documentation](https://www.storyblok.com/docs/libraries/js/astro-sdk).
+
 ## Contributing
 
 If you'd like to contribute, please refer to the [contributing guidelines](../../CONTRIBUTING.md).

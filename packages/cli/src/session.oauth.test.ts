@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { vol } from "memfs";
+import { credentialsPath, oauthPath } from "./credentials-file";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
@@ -114,6 +115,35 @@ describe("session OAuth support", () => {
     );
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("storyblok logout"));
     warn.mockRestore();
+  });
+
+  it.each([
+    [
+      "a stored",
+      () =>
+        vol.fromJSON({
+          [credentialsPath()]: JSON.stringify({
+            "api.storyblok.com": { login: "me@example.com", password: "pat-token", region: "eu" },
+          }),
+        }),
+    ],
+    [
+      "an environment",
+      () => {
+        process.env.STORYBLOK_LOGIN = "me@example.com";
+        process.env.STORYBLOK_TOKEN = "pat-token";
+        process.env.STORYBLOK_REGION = "eu";
+      },
+    ],
+  ])("should load %s PAT when oauth.json cannot be read", async (_, storePat) => {
+    storePat();
+    // A directory in the file's place makes every read fail.
+    vol.fromJSON({ [`${oauthPath()}/entry`]: "" });
+    const { session } = await import("./session");
+
+    await session().initializeSession();
+
+    expect(session().state.authType).toBe("pat");
   });
 
   it("should not warn when no oauth session is stored", async () => {

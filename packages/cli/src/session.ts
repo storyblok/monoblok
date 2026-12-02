@@ -79,7 +79,8 @@ function createSession() {
   // A personal access token always wins over an OAuth session. Say so, otherwise a
   // fresh `storyblok login --oauth` silently has no effect.
   async function warnIfOAuthSessionShadowed(patSource: string, remedy: string): Promise<void> {
-    if (warnedOAuthShadowed || !(await hasAnyOAuthSession())) {
+    // A PAT login must never fail on oauth.json, so an unreadable one counts as no OAuth login.
+    if (warnedOAuthShadowed || !(await hasAnyOAuthSession().catch(() => false))) {
       return;
     }
     warnedOAuthShadowed = true;

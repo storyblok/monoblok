@@ -22,34 +22,18 @@ export const cvCheckedKey = (tokenId: string) => `sb:cv-checked:v1:${tokenId}`;
 export const readCvClock = () => performance.timeOrigin + performance.now();
 
 /**
- * Recorded in place of a check time once a check taught no `cv`, e.g. because a custom `fetch`
- * dropped the response URL: no check can teach one there.
- */
-export const CV_CHECK_OFF = "off";
-
-/** A shared store forgets it after a day, so a fixed `fetch` gets checks back without a flush. */
-export const CV_CHECK_OFF_TTL_MS = 86_400_000;
-
-type CvCheckRecord = number | typeof CV_CHECK_OFF;
-
-/**
  * A time more than a window ahead comes from a clock running ahead, which must not suppress
  * checks. A slightly earlier clock than the one that wrote it still sees the window as running.
  */
-export const isCvCheckDue = (
-  checkedAt: CvCheckRecord | undefined,
-  now: number,
-  intervalMs: number,
-) =>
-  checkedAt !== CV_CHECK_OFF &&
-  (checkedAt === undefined || checkedAt - now > intervalMs || now - checkedAt >= intervalMs);
+export const isCvCheckDue = (checkedAt: number | undefined, now: number, intervalMs: number) =>
+  checkedAt === undefined || checkedAt - now > intervalMs || now - checkedAt >= intervalMs;
 
 /**
  * The last check time this process knows, per provider and key. It answers most reads without
  * a provider round trip, and it keeps concurrent reads, which would all read the shared entry
  * before any writes it, from all claiming the check.
  */
-const localCheckTimes = new WeakMap<CacheProvider, Map<string, CvCheckRecord>>();
+const localCheckTimes = new WeakMap<CacheProvider, Map<string, number>>();
 
 const localCheckTimesOf = (provider: CacheProvider) => {
   let times = localCheckTimes.get(provider);
@@ -71,14 +55,6 @@ export const recordCvChecked = async (
   await provider.set(key, { value: checkedAt, ttlMs: intervalMs }).catch(() => undefined);
 };
 
-/** Turns the check off locally and in the provider, never failing the read. */
-export const recordCvCheckOff = async (provider: CacheProvider, key: string) => {
-  localCheckTimesOf(provider).set(key, CV_CHECK_OFF);
-  await provider
-    .set(key, { value: CV_CHECK_OFF, ttlMs: CV_CHECK_OFF_TTL_MS })
-    .catch(() => undefined);
-};
-
 /**
  * The check time other processes recorded, read only when this process's own says a check is
  * due, so a read can fetch it alongside the entry.
@@ -88,10 +64,10 @@ export const readSharedCvCheckTime = (
   key: string,
   now: number,
   intervalMs: number,
-): Promise<CvCheckRecord | undefined> | undefined =>
+): Promise<number | undefined> | undefined =>
   isCvCheckDue(localCheckTimesOf(provider).get(key), now, intervalMs)
     ? provider
-        .get<CvCheckRecord>(key)
+        .get<number>(key)
         .then((entry) => entry?.value)
         .catch(() => undefined)
     : undefined;
@@ -106,7 +82,7 @@ export const claimCvCheck = (
   key: string,
   now: number,
   intervalMs: number,
-  sharedCheckedAt: CvCheckRecord | undefined,
+  sharedCheckedAt: number | undefined,
 ): { claimedAt: number; release: () => void } | undefined => {
   const times = localCheckTimesOf(provider);
   if (!isCvCheckDue(times.get(key), now, intervalMs)) {

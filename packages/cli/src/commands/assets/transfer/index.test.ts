@@ -251,10 +251,11 @@ describe("assets transfer command", () => {
     ]);
 
     expect(transferRequests.length).toBeLessThan(assetIds.length);
-    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/\d+ not sent \(of 25\)/));
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining('is missing the "assets:write" scope'),
-    );
+    const output = [...vi.mocked(console.error).mock.calls, ...vi.mocked(console.warn).mock.calls]
+      .flat()
+      .join("\n");
+    expect(output.match(/is missing the "assets:write" scope/g)).toHaveLength(1);
+    expect(output).toContain("Stopped after a credential failure");
     expect(process.exitCode).toBe(1);
   });
 

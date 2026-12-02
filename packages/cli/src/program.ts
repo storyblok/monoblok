@@ -72,16 +72,19 @@ async function initializeRun(targetCommand: Command): Promise<void> {
     assertSpaceAllowed(targetCommand.optsWithGlobals().space, state.oauthSpaces, state.region);
   }
 
-  // Tell the error layer which credential is in play so 401/403 responses can name
-  // the right remedy. Set for every credential kind, including none at all.
-  setCredentialContext({
-    kind: state.authType ?? "unknown",
-    spaces: state.oauthSpaces,
-    space: targetCommand.optsWithGlobals().space,
-    fromEnvironment: state.envLogin,
-    credential: state.authType === "oauth" ? state.oauthTokenProvider : state.password,
-    region: state.region,
-  });
+  // `login` and `signup` check a new credential, so a refusal isn't the session's.
+  const checksNewCredential =
+    targetCommand.name() === commands.LOGIN || targetCommand.name() === commands.SIGNUP;
+  setCredentialContext(
+    state.authType && !checksNewCredential
+      ? {
+          kind: state.authType === "pat" && state.envLogin ? "env_pat" : state.authType,
+          region: state.region,
+          spaces: state.oauthSpaces,
+          space: targetCommand.optsWithGlobals().space,
+        }
+      : undefined,
+  );
 
   // Step 2: Setup logging, UI, and reporting with resolved config
   const options = targetCommand.optsWithGlobals();

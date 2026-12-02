@@ -200,7 +200,11 @@ const preconditions = {
     const oauthSession = {
       region: "eu" as const,
       spaces: [],
-      tokens: { access_token: "sb_oat_revoked", refresh_token: "sb_ort_revoked", expires_at: inSeconds(600) },
+      tokens: {
+        access_token: "sb_oat_revoked",
+        refresh_token: "sb_ort_revoked",
+        expires_at: inSeconds(600),
+      },
     };
     seedOAuthSession(oauthSession);
     // The command reads the state object the session holds before it initializes.

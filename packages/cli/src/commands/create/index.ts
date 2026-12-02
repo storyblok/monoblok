@@ -3,9 +3,9 @@ import {
   CommandError,
   handleError,
   isRegion,
-  loginCommandFor,
   requireAuthentication,
   sessionCredential,
+  setCredentialContext,
   toHumanReadable,
 } from "../../utils";
 import { colorPalette, commands, type RegionCode, regionNames, regions } from "../../constants";
@@ -29,6 +29,7 @@ import { createSpace, type SpaceCreate, type SpaceCreateQuery } from "../spaces"
 import type { User } from "../user/actions";
 import { getUser } from "../user/actions";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
+import { loginCommandFor } from "../../lib/oauth/space-guard";
 
 const describeRegion = (region: RegionCode): string => `${regionNames[region]} (${region})`;
 
@@ -304,6 +305,8 @@ export const createCommand = program
           if (refusesRequestedRegion(retryState)) {
             return;
           }
+          // The new login may be another kind of credential than the session's.
+          setCredentialContext(undefined);
           const retryCredential = sessionCredential(retryState);
           try {
             const user = await getUser(retryCredential!, retryState.region!);

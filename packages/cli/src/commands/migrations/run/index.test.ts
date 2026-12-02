@@ -18,10 +18,6 @@ import { getLogFileContents } from "../../__tests__/helpers";
 import { buildMigrationFilename } from "../migration-filename";
 import { APIError } from "../../../utils/error";
 import { FetchError } from "../../../utils/fetch";
-import type { CredentialContext } from "../../../utils/error";
-
-// The session credential that made the request, which the real API client records.
-const PAT_SESSION: CredentialContext = { kind: "pat" };
 
 vi.mock("../../stories/actions", () => ({
   fetchStories: vi.fn(),
@@ -275,8 +271,6 @@ const preconditions = {
         "unauthorized",
         "pull_stories",
         new FetchError("Unauthorized", { status: 401, statusText: "Unauthorized" }),
-        undefined,
-        PAT_SESSION,
       ),
     );
   },
@@ -289,8 +283,6 @@ const preconditions = {
         "unauthorized",
         "pull_story",
         new FetchError("Unauthorized", { status: 401, statusText: "Unauthorized" }),
-        undefined,
-        PAT_SESSION,
       ),
     );
   },
@@ -303,8 +295,6 @@ const preconditions = {
         "unauthorized",
         "update_story",
         new FetchError("Unauthorized", { status: 401, statusText: "Unauthorized" }),
-        undefined,
-        PAT_SESSION,
       ),
     );
   },
@@ -314,7 +304,7 @@ const preconditions = {
     this.canLoadMigrationFunction();
     vi.mocked(updateStory).mockRejectedValue(
       new APIError(
-        "forbidden",
+        "generic",
         "update_story",
         new FetchError("Forbidden", {
           status: 403,
@@ -322,7 +312,7 @@ const preconditions = {
           data: { error: "Insufficient scope: stories:write is required" },
         }),
         undefined,
-        PAT_SESSION,
+        { kind: "pat" },
       ),
     );
   },
@@ -998,7 +988,7 @@ describe("migrations run command", () => {
       expect.stringContaining("No stories required updates"),
     );
     expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("Your personal access token was rejected"),
+      expect.stringContaining("The user is not authorized to access the API"),
     );
     const reportFile = Object.entries(vol.toJSON()).find(([filename]) =>
       filename.includes("reports/12345/storyblok-migrations-run-"),
@@ -1021,7 +1011,7 @@ describe("migrations run command", () => {
       expect.stringContaining("No stories required updates"),
     );
     expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("Your personal access token was rejected"),
+      expect.stringContaining("The user is not authorized to access the API"),
     );
     const reportFile = Object.entries(vol.toJSON()).find(([filename]) =>
       filename.includes("reports/12345/storyblok-migrations-run-"),
@@ -1044,22 +1034,19 @@ describe("migrations run command", () => {
       expect.stringContaining("Run stopped after 1 of 1 stories."),
     );
     expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("error Your personal access token was rejected"),
+      expect.stringContaining("error The user is not authorized to access the API"),
     );
     const reportFile = Object.entries(vol.toJSON()).find(([filename]) =>
       filename.includes("reports/12345/storyblok-migrations-run-"),
     )?.[1];
     expect(JSON.parse(reportFile || "{}")).toMatchObject({
       status: "FAILURE",
-      meta: {
-        error:
-          "Your personal access token was rejected. It may have been revoked; create a new one. Run `storyblok logout`, then `storyblok login --token <token>` to use it.",
-      },
+      meta: { error: "The user is not authorized to access the API" },
     });
     expect(process.exitCode).toBe(1);
   });
 
-  it("should stop the run when the credential lacks the permission to update stories", async () => {
+  it("should stop the run and print the remedy once when the credential lacks a permission", async () => {
     preconditions.lacksPermissionToUpdateStories();
     resetLogger();
 
@@ -1068,22 +1055,13 @@ describe("migrations run command", () => {
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining("Run stopped after 1 of 1 stories."),
     );
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining('error Your personal access token is missing the "stories:write"'),
-    );
-    expect(process.exitCode).toBe(1);
-  });
-
-  it("should print the remedy for a credential failure once", async () => {
-    preconditions.lacksPermissionToUpdateStories();
-    resetLogger();
-
-    await migrationsCommand.parseAsync(["node", "test", "run", "--space", "12345"]);
-
     const output = [...vi.mocked(console.error).mock.calls, ...vi.mocked(console.warn).mock.calls]
       .flat()
       .join("\n");
-    expect(output.match(/is missing the "stories:write" scope/g)).toHaveLength(1);
+    expect(
+      output.match(/Your personal access token is missing the "stories:write" scope/g),
+    ).toHaveLength(1);
+    expect(process.exitCode).toBe(1);
   });
 
   it("should keep migrating the other stories when the API returns no story", async () => {
@@ -1125,7 +1103,7 @@ describe("migrations run command", () => {
     );
     // The error block, not the failed-stories list, which repeats the message.
     expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("error Your personal access token was rejected"),
+      expect.stringContaining("error The user is not authorized to access the API"),
     );
     expect(process.exitCode).toBe(1);
   });

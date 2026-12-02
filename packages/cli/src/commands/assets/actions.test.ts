@@ -13,7 +13,7 @@ import {
 import { makeGetAssetAPITransport } from "./streams";
 import { APIError, isFatalCredentialError } from "../../utils/error/api-error";
 import { OAuthLoginEndedError } from "../../lib/oauth/token-provider";
-import { resetCredentialContext, setCredentialContext } from "../../utils/error/credential-context";
+import { setCredentialContext } from "../../utils/error/credential-context";
 
 const server = setupServer();
 
@@ -157,7 +157,7 @@ describe("transferAssets", () => {
 
   it("should send no transfer still waiting for the rate limit after a permission error", async () => {
     getMapiClient({ personalAccessToken: "valid-token", region: "eu", rateLimit: 2 });
-    setCredentialContext({ kind: "pat", credential: "valid-token" });
+    setCredentialContext({ kind: "pat" });
     const convertRequests: number[] = [];
     server.use(
       http.post(
@@ -178,7 +178,7 @@ describe("transferAssets", () => {
       expect(convertRequests.length).toBeLessThan(3);
       expect(results.every((r) => r.status !== "transferred")).toBe(true);
     } finally {
-      resetCredentialContext();
+      setCredentialContext(undefined);
     }
   });
 });
@@ -210,8 +210,7 @@ describe("downloadFile", () => {
 });
 
 describe("single asset lookups with an OAuth login that has ended", () => {
-  const LOGIN_ENDED =
-    "Your OAuth login is no longer valid. Run `storyblok logout`, then `storyblok login --oauth --region eu` to log in again.";
+  const LOGIN_ENDED = "Your OAuth login was revoked.";
 
   beforeEach(() => {
     getMapiClient({

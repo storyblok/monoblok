@@ -19,6 +19,11 @@ export const extractCv = (maybeData: unknown) => {
   return typeof maybeData.cv === "number" && maybeData.cv > 0 ? maybeData.cv : undefined;
 };
 
+const toCv = (value: unknown) => {
+  const cv = Number(value);
+  return Number.isSafeInteger(cv) && cv > 0 ? cv : undefined;
+};
+
 /** The CDN serves the last of several `cv` parameters, so that one names the snapshot. */
 const extractCvFromUrl = (url: string | undefined) => {
   if (!url) {
@@ -30,8 +35,7 @@ const extractCvFromUrl = (url: string | undefined) => {
   } catch {
     return undefined;
   }
-  const cv = Number(cvs[cvs.length - 1]);
-  return Number.isSafeInteger(cv) && cv > 0 ? cv : undefined;
+  return toCv(cvs[cvs.length - 1]);
 };
 
 /**
@@ -60,23 +64,31 @@ export const extractServedCv = (
  *
  * Not every endpoint is redirected in every space (`/cdn/tags` never is), and the edge answers
  * a request it doesn't redirect from whatever it cached for that URL, up to a week ago. So a
- * body `cv`, or a URL `cv` equal to the one sent, proves nothing. A `Response` rebuilt on its
- * way to the client has no URL; then a stories body `cv` counts, which is old only in a space
- * whose API doesn't redirect.
+ * body `cv`, or a URL `cv` equal to the one sent, proves nothing. The `cv` sent is read from
+ * the request's URL, since a `get()` path can carry one too.
+ *
+ * A `Response` rebuilt on its way to the client has no URL, and a proxy that follows the
+ * redirect itself returns its own URL without a `cv`. Then a stories body `cv` counts, which is
+ * old only in a space whose API doesn't redirect.
  */
 export const extractCurrentCv = (
-  result: { data?: unknown; response?: Pick<Response, "url"> },
+  result: {
+    data?: unknown;
+    request?: Pick<Request, "url">;
+    response?: Pick<Response, "url">;
+  },
   request: { method: string; path: string; query: Record<string, unknown> },
 ) => {
   if (!shouldUseCache(request.method, request.path, request.query)) {
     return undefined;
   }
   const url = result.response?.url;
-  if (!url) {
+  const urlCv = extractCvFromUrl(url);
+  const sentCv = result.request ? extractCvFromUrl(result.request.url) : toCv(request.query.cv);
+  if (!url || (urlCv === undefined && sentCv === undefined)) {
     return isStoriesRequest(request.path) ? extractCv(result.data) : undefined;
   }
-  const urlCv = extractCvFromUrl(url);
-  return urlCv !== Number(request.query.cv) ? urlCv : undefined;
+  return urlCv !== sentCv ? urlCv : undefined;
 };
 
 /**

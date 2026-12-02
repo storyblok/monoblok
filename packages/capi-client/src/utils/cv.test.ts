@@ -118,9 +118,23 @@ describe("extractCurrentCv", () => {
   });
 
   it("should ignore the body cv of a response that wasn't redirected", () => {
-    const result = respond("https://api.storyblok.com/v2/cdn/stories");
+    const result = respond("https://api.storyblok.com/v2/cdn/stories?cv=2000");
 
-    expect(extractCurrentCv(result, STORIES)).toBeUndefined();
+    expect(extractCurrentCv(result, { ...STORIES, query: { cv: 2000 } })).toBeUndefined();
+  });
+
+  it("should read only a stories body cv when neither URL carries a cv", () => {
+    const result = respond("https://proxy.example.com/v2/cdn/stories");
+
+    expect(extractCurrentCv(result, STORIES)).toBe(1000);
+    expect(extractCurrentCv(result, DATASOURCES)).toBeUndefined();
+  });
+
+  it("should compare against the cv in the URL sent, not only the query", () => {
+    const url = "https://api.storyblok.com/v2/cdn/stories/x?cv=1000&?token=t";
+    const result = { ...respond(url), request: { url } };
+
+    expect(extractCurrentCv(result, { ...STORIES, path: "/v2/cdn/stories/x" })).toBeUndefined();
   });
 
   it("should read only a stories body cv when the response URL is lost", () => {

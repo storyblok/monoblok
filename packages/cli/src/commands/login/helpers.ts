@@ -196,14 +196,15 @@ export async function performInteractiveLogin(options?: {
   }
 }
 
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+
+const OAUTH_REGIONS = Object.values(regions).filter((region) => region !== regions.CN);
+
 const selectOAuthRegion = (): Promise<RegionCode> =>
   select(
     {
-      message:
-        "Select the region for your OAuth login. New spaces are created there, and requests not tied to a space go there. One login covers spaces in EU, US, CA and AP.",
-      choices: Object.values(regions)
-        .filter((region) => region !== regions.CN)
-        .map((region) => ({ name: regionNames[region], value: region })),
+      message: `Select the region for your OAuth login. New spaces are created there, and requests not tied to a space go there. One login covers spaces in ${listFormat.format(OAUTH_REGIONS.map((region) => regionNames[region]))}.`,
+      choices: OAUTH_REGIONS.map((region) => ({ name: regionNames[region], value: region })),
       default: regions.EU,
     },
     stderrPromptContext,
@@ -234,7 +235,7 @@ export async function performOAuthLoginStrategy(options: {
   const ui = getUI();
   if (process.env.CI) {
     ui.info(
-      "In CI, log in with a personal access token instead: `storyblok login --token <token>`.",
+      `In CI, log in with a personal access token instead: \`storyblok login --token <token> --region ${region}\`.`,
     );
   }
   try {

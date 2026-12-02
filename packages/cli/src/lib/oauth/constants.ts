@@ -9,6 +9,20 @@ export const OAUTH_CLIENT_ID = "2SiP2iS5Bef9iFNuIqnd3Q==";
 export const OAUTH_CLIENT_SECRET =
   "ggtmjH1yp0/0F7Nrk7fGS7T86QjwDiXd9LES8ki4rOgOY51bnGVZdcVoLROcb3oma4TiXXWiQ1aOkk6zKFYsfQ==";
 
+export interface OAuthClient {
+  client_id: string;
+  client_secret: string;
+}
+
+/** The OAuth app the CLI authorizes as: the baked-in one, unless the environment names another. */
+export const resolveOAuthClient = (): OAuthClient => {
+  const clientId = process.env.STORYBLOK_OAUTH_CLIENT_ID;
+  const clientSecret = process.env.STORYBLOK_OAUTH_CLIENT_SECRET;
+  return clientId && clientSecret
+    ? { client_id: clientId, client_secret: clientSecret }
+    : { client_id: OAUTH_CLIENT_ID, client_secret: OAUTH_CLIENT_SECRET };
+};
+
 // Scopes requested at login. This mirrors the full Management API scope catalog plus
 // `offline_access` so one consent covers every command, and it must stay a subset of the
 // app's registered allowed_scopes or the authorization request is rejected as invalid_scope.

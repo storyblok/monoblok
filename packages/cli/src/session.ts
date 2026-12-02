@@ -1,12 +1,9 @@
 import type { TokenProviderContext } from "@storyblok/management-api-client";
 import { type RegionCode, regionsDomain } from "./constants";
 import { addCredentials, getCredentials } from "./creds";
-import {
-  clearOAuthTokens,
-  getOAuthActiveRegion,
-  getOAuthEntry,
-  hasAnyOAuthSession,
-} from "./lib/oauth/store";
+import type { OAuthGrantSpace } from "./lib/oauth/store";
+import { hasOAuthSession, readOAuthSession } from "./lib/oauth/store";
+import { createOAuthTokenProvider } from "./lib/oauth/token-provider";
 import { getUI } from "./lib/ui";
 
 export interface SessionState {
@@ -16,23 +13,41 @@ export interface SessionState {
   region?: RegionCode;
   envLogin?: boolean;
   authType?: "pat" | "oauth";
-  oauthAccessToken?: string;
-  oauthExpiresAt?: string;
-  oauthSpaces?: { id: number; region: string }[];
-  // Resolves the current OAuth access token, refreshing it when it is about to expire.
-  // Set once the program has wired up the session; absent for PAT sessions.
-  oauthTokenProvider?: (context?: TokenProviderContext) => Promise<string>;
+  oauthSpaces?: OAuthGrantSpace[];
+  // Resolves the OAuth access token per request, renewing it as needed.
+  oauthTokenProvider?: (context: TokenProviderContext) => Promise<string>;
 }
 
 let sessionInstance: ReturnType<typeof createSession> | null = null;
+
+/**
+ * A personal access token always takes precedence over an OAuth login. Say so, otherwise a
+ * fresh `storyblok login --oauth` silently has no effect.
+ */
+export async function warnIfOAuthLoginShadowed(state: SessionState): Promise<void> {
+  if (state.authType !== "pat" || !(await hasOAuthSession())) {
+    return;
+  }
+  const [patSource, remedy] = state.envLogin
+    ? [
+        "the personal access token from the `STORYBLOK_LOGIN`/`STORYBLOK_TOKEN` environment variables",
+        "Unset those variables",
+      ]
+    : ["the stored personal access token", "Run `storyblok logout`"];
+  getUI().warn(
+    `You have an OAuth login, but the CLI uses ${patSource}, which takes precedence. ${remedy} to use the OAuth login.`,
+  );
+}
 
 function createSession() {
   const state: SessionState = {
     isLoggedIn: false,
   };
-  let warnedOAuthShadowed = false;
 
   async function initializeSession() {
+    state.oauthSpaces = undefined;
+    state.oauthTokenProvider = undefined;
+
     // First, check for environment variables
     const envCredentials = getEnvCredentials();
     if (envCredentials) {
@@ -42,10 +57,6 @@ function createSession() {
       state.region = envCredentials.region as RegionCode;
       state.envLogin = true;
       state.authType = "pat";
-      await warnIfOAuthSessionShadowed(
-        "the personal access token from the `STORYBLOK_LOGIN`/`STORYBLOK_TOKEN` environment variables",
-        "Unset those variables",
-      );
       return;
     }
 
@@ -58,70 +69,19 @@ function createSession() {
       state.password = patEntry.password;
       state.region = patEntry.region as RegionCode;
       state.authType = "pat";
-      await warnIfOAuthSessionShadowed(
-        "the stored personal access token",
-        "Run `storyblok logout`",
-      );
     } else {
-      // No PAT credentials; try an OAuth session.
-      const oauthLoaded = await loadOAuthSession();
-      if (!oauthLoaded) {
-        state.isLoggedIn = false;
-        state.login = undefined;
-        state.password = undefined;
-        state.region = undefined;
-        state.authType = undefined;
+      const oauthSession = await readOAuthSession();
+      state.isLoggedIn = Boolean(oauthSession);
+      state.login = undefined;
+      state.password = undefined;
+      state.region = oauthSession?.region;
+      state.authType = oauthSession ? "oauth" : undefined;
+      if (oauthSession) {
+        state.oauthSpaces = oauthSession.spaces;
+        state.oauthTokenProvider = createOAuthTokenProvider(oauthSession);
       }
     }
     state.envLogin = false;
-  }
-
-  // A personal access token always wins over an OAuth session. Say so, otherwise a
-  // fresh `storyblok login --oauth` silently has no effect.
-  async function warnIfOAuthSessionShadowed(patSource: string, remedy: string): Promise<void> {
-    // A PAT login must never fail on oauth.json, so an unreadable one counts as no OAuth login.
-    if (warnedOAuthShadowed || !(await hasAnyOAuthSession().catch(() => false))) {
-      return;
-    }
-    warnedOAuthShadowed = true;
-    getUI().warn(
-      `You have an OAuth login, but the CLI uses ${patSource}, which takes precedence. ${remedy} to use the OAuth login.`,
-    );
-  }
-
-  async function loadOAuthSession(): Promise<boolean> {
-    // The most recently used region (`activeRegion`) goes first, then the others in a fixed
-    // order, which also covers a pointer whose region has no tokens. A command's `--region`
-    // does not change this; logging in again repoints `activeRegion`.
-    const fixedOrder: RegionCode[] = ["eu", "us", "cn", "ca", "ap"];
-    const activeRegion = await getOAuthActiveRegion();
-    const regionsToCheck = activeRegion
-      ? [activeRegion, ...fixedOrder.filter((region) => region !== activeRegion)]
-      : fixedOrder;
-    for (const region of regionsToCheck) {
-      const entry = await getOAuthEntry(region);
-      if (entry.tokens?.access_token) {
-        state.isLoggedIn = true;
-        state.authType = "oauth";
-        state.region = region;
-        state.oauthAccessToken = entry.tokens.access_token;
-        state.oauthExpiresAt = entry.tokens.expires_at;
-        state.oauthSpaces = entry.spaces;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  async function clearOAuthSession(region: RegionCode): Promise<void> {
-    await clearOAuthTokens(region);
-    state.oauthAccessToken = undefined;
-    state.oauthExpiresAt = undefined;
-    state.oauthSpaces = undefined;
-    state.oauthTokenProvider = undefined;
-    if (state.authType === "oauth") {
-      logout();
-    }
   }
 
   function getEnvCredentials() {
@@ -173,7 +133,6 @@ function createSession() {
     updateSession,
     persistCredentials,
     logout,
-    clearOAuthSession,
   };
 }
 

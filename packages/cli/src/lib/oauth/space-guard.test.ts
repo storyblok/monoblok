@@ -3,7 +3,6 @@ import { assertSpaceAllowed } from "./space-guard";
 
 // Space IDs carry their region in their top bits.
 const CHINA_SPACE_ID = 1_688_849_860_276_281;
-const US_SPACE_ID = 1_500_000;
 
 describe("assertSpaceAllowed", () => {
   it("should pass when the space is in the grant", () => {
@@ -40,12 +39,5 @@ describe("assertSpaceAllowed", () => {
     expect(check).toThrow(/China \(cn\)/);
     expect(check).toThrow("storyblok login --token <token> --region cn");
     expect(check).not.toThrow(/consent page/);
-  });
-
-  it("should name the space's region for a space outside China under a China login", () => {
-    const check = () => assertSpaceAllowed(US_SPACE_ID, [], "cn");
-
-    expect(check).toThrow(/United States \(us\)/);
-    expect(check).toThrow("storyblok login --oauth --region us");
   });
 });

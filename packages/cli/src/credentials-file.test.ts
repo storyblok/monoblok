@@ -2,15 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fs, vol } from "memfs";
 import { mkdir, utimes } from "node:fs/promises";
 import {
+  credentialsPath as resolveCredentialsPath,
+  oauthPath as resolveOAuthPath,
   readCredentialsFile,
   updateCredentialsFile,
   withCredentialsLock,
 } from "./credentials-file";
+import { getStoryblokGlobalPath } from "./utils/filesystem";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
 
-const credentialsPath = `${process.env.HOME}/.storyblok/credentials.json`;
+const credentialsPath = resolveCredentialsPath();
 
 describe("credentials file", () => {
   beforeEach(() => vol.reset());
@@ -53,7 +56,7 @@ describe("credentials file", () => {
   });
 
   it("should reclaim a lock left behind by a crashed process", async () => {
-    await mkdir(`${process.env.HOME}/.storyblok`, { recursive: true });
+    await mkdir(getStoryblokGlobalPath(), { recursive: true });
     await mkdir(`${credentialsPath}.lock`);
     const longAgo = new Date(Date.now() - 60_000);
     await utimes(`${credentialsPath}.lock`, longAgo, longAgo);
@@ -64,7 +67,7 @@ describe("credentials file", () => {
   });
 
   it("should let only one of several waiting processes reclaim a stale lock", async () => {
-    await mkdir(`${process.env.HOME}/.storyblok`, { recursive: true });
+    await mkdir(getStoryblokGlobalPath(), { recursive: true });
     await mkdir(`${credentialsPath}.lock`);
     const longAgo = new Date(Date.now() - 60_000);
     await utimes(`${credentialsPath}.lock`, longAgo, longAgo);
@@ -94,7 +97,7 @@ describe("credentials file", () => {
   });
 
   it("should fail rather than spin when a stale lock cannot be removed", async () => {
-    await mkdir(`${process.env.HOME}/.storyblok`, { recursive: true });
+    await mkdir(getStoryblokGlobalPath(), { recursive: true });
     await mkdir(`${credentialsPath}.lock`);
     const longAgo = new Date(Date.now() - 60_000);
     await utimes(`${credentialsPath}.lock`, longAgo, longAgo);
@@ -109,7 +112,7 @@ describe("credentials file", () => {
 
   it("should name the locked file when waiting for another process times out", async () => {
     vi.useFakeTimers();
-    const oauthPath = `${process.env.HOME}/.storyblok/oauth.json`;
+    const oauthPath = resolveOAuthPath();
     const held = Promise.withResolvers<void>();
     const holder = withCredentialsLock(() => held.promise, oauthPath);
     await vi.advanceTimersByTimeAsync(0);

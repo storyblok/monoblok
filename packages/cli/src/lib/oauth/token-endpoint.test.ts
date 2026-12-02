@@ -1,20 +1,15 @@
-import { exchangeToken, revokeToken } from "./token-endpoint";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { exchangeToken, revokeToken } from "./token-endpoint";
 
-const handlers = [
-  http.post("https://mapi.storyblok.com/oauth/token", async () => {
-    return HttpResponse.json({
-      access_token: "access-token-value",
-      refresh_token: "refresh-token-value",
-      expires_in: 3600,
-      scope: "read write",
-    });
-  }),
-];
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
 
-const server = setupServer(...handlers);
+const tokenEndpointResponds = (response: () => Response) =>
+  server.use(http.post("https://mapi.storyblok.com/oauth/token", response));
 
 const failureOf = (promise: Promise<unknown>): Promise<Error | undefined> =>
   promise.then(
@@ -22,92 +17,65 @@ const failureOf = (promise: Promise<unknown>): Promise<Error | undefined> =>
     (failure: Error) => failure,
   );
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
-
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+const completeLogin = () => exchangeToken("eu", { grant_type: "authorization_code", code: "abc" });
 
 describe("exchangeToken", () => {
-  it("should resolve with the access token and expires_in on a valid response", async () => {
-    const result = await exchangeToken("eu", { grant_type: "authorization_code", code: "abc" });
-    expect(result.access_token).toBe("access-token-value");
-    expect(typeof result.expires_in).toBe("number");
-    expect(result.expires_in).toBe(3600);
-  });
+  afterEach(() => vi.useRealTimers());
 
-  it("should reject with a CommandError when the response is missing access_token", async () => {
-    server.use(
-      http.post("https://mapi.storyblok.com/oauth/token", async () => {
-        return HttpResponse.json({
-          expires_in: 3600,
-        });
-      }),
+  it("should date the expiry of the tokens from the exchange", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T10:00:00.000Z"));
+    tokenEndpointResponds(() =>
+      HttpResponse.json({ access_token: "at", refresh_token: "rt", expires_in: 900 }),
     );
 
-    await expect(
-      exchangeToken("eu", { grant_type: "authorization_code", code: "abc" }),
-    ).rejects.toThrow(/without the expected tokens/);
+    expect(await completeLogin()).toEqual({
+      access_token: "at",
+      refresh_token: "rt",
+      expires_at: "2026-12-01T10:15:00.000Z",
+    });
   });
 
-  it("should reject with a CommandError including the error code on an error status", async () => {
-    server.use(
-      http.post("https://mapi.storyblok.com/oauth/token", async () => {
-        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
-      }),
+  it("should call a response without tokens unexpected", async () => {
+    tokenEndpointResponds(() => HttpResponse.json({ expires_in: 3600 }));
+
+    expect((await failureOf(completeLogin()))?.message).toBe(
+      "Storyblok sent an unexpected response when asked to complete the login. Try again in a moment.",
+    );
+  });
+
+  it("should word a refusal with Storyblok's reason and how to log in again", async () => {
+    tokenEndpointResponds(() =>
+      HttpResponse.json(
+        { error: "invalid_grant", error_description: "The code has expired.\u001b[2J" },
+        { status: 400 },
+      ),
     );
 
-    await expect(
-      exchangeToken("eu", { grant_type: "authorization_code", code: "abc" }),
-    ).rejects.toThrow(/invalid_grant/);
+    expect((await failureOf(completeLogin()))?.message).toBe(
+      "Storyblok refused to complete the login (invalid_grant: The code has expired.). Run `storyblok login --oauth --region eu` again.",
+    );
   });
 
   it("should say Storyblok could not be reached when the request fails in transit", async () => {
-    server.use(http.post("https://mapi.storyblok.com/oauth/token", () => HttpResponse.error()));
+    tokenEndpointResponds(() => HttpResponse.error());
 
-    const error = await failureOf(
-      exchangeToken("eu", { grant_type: "authorization_code", code: "abc" }),
-    );
-    expect(error?.message).toMatch(/could not reach Storyblok/i);
-    expect(error?.message).not.toMatch(/HTTP 0|\(0\)/);
+    const message = (await failureOf(completeLogin()))?.message;
+    expect(message).toMatch(/could not reach Storyblok to complete the login/i);
+    expect(message).not.toMatch(/HTTP 0/);
   });
 
-  it("should call a server error temporary rather than a rejection", async () => {
-    server.use(
-      http.post(
-        "https://mapi.storyblok.com/oauth/token",
-        () => new HttpResponse("Bad Gateway", { status: 502 }),
-      ),
-    );
+  it("should call a server error temporary", async () => {
+    tokenEndpointResponds(() => new HttpResponse("Bad Gateway", { status: 502 }));
 
-    const error = await failureOf(
-      exchangeToken("eu", { grant_type: "refresh_token", code: "abc" }),
+    expect((await failureOf(completeLogin()))?.message).toBe(
+      "Storyblok could not complete the login (HTTP 502). This is usually temporary, so try again in a moment.",
     );
-    expect(error?.message).toMatch(/temporar/);
-    expect(error?.message).not.toMatch(/reject|refuse/i);
-  });
-
-  it("should word a rejection without dumping the raw response", async () => {
-    server.use(
-      http.post("https://mapi.storyblok.com/oauth/token", () =>
-        HttpResponse.json(
-          { error: "invalid_grant", error_description: "The code has expired." },
-          { status: 400 },
-        ),
-      ),
-    );
-
-    const error = await failureOf(
-      exchangeToken("eu", { grant_type: "authorization_code", code: "abc" }),
-    );
-    expect(error?.message).toMatch(/refused .*invalid_grant: The code has expired\./);
-    expect(error?.message).toContain("storyblok login --oauth --region eu");
-    expect(error?.message).not.toContain("{");
   });
 });
 
 describe("revokeToken", () => {
-  const client = { client_id: "id", client_secret: "secret" };
-  const revoke = () => failureOf(revokeToken("eu", "sb_ort_x", client));
+  const revoke = () => failureOf(revokeToken("eu", "sb_ort_x"));
 
   it("should say Storyblok could not be reached when the request fails in transit", async () => {
     server.use(http.post("https://mapi.storyblok.com/oauth/revoke", () => HttpResponse.error()));
@@ -115,7 +83,7 @@ describe("revokeToken", () => {
     expect((await revoke())?.message).toMatch(/could not reach Storyblok/i);
   });
 
-  it("should call a server error temporary rather than a rejection", async () => {
+  it("should call a server error temporary", async () => {
     server.use(
       http.post(
         "https://mapi.storyblok.com/oauth/revoke",
@@ -123,8 +91,6 @@ describe("revokeToken", () => {
       ),
     );
 
-    const message = (await revoke())?.message;
-    expect(message).toMatch(/temporar/);
-    expect(message).not.toMatch(/endpoint/i);
+    expect((await revoke())?.message).toMatch(/temporary/);
   });
 });

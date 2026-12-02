@@ -28,7 +28,6 @@ const sessionApi = {
     sessionApi.state.region = region;
   }),
   persistCredentials: vi.fn().mockResolvedValue(undefined),
-  clearOAuthSession: vi.fn().mockResolvedValue(undefined),
 };
 
 vi.mock("../src/session.ts", async (importOriginal) => {

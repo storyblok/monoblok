@@ -1019,6 +1019,31 @@ describe("createApiClient cv refresh window", () => {
     expect(story.data?.story.name).toBe(AFTER_PUBLISH);
   });
 
+  it("should check links again in the next window after one check lost the response URL", async () => {
+    const cdn = createCdn();
+    let losesUrl = false;
+    const client = createApiClient({
+      accessToken: "links-one-off-url-loss",
+      cache: { ttlMs: LONG_TTL_MS },
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        return losesUrl ? new Response(response.body, response) : response;
+      },
+    });
+    await client.links.list();
+
+    cdn.publish();
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    losesUrl = true;
+    await client.links.list();
+    losesUrl = false;
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    await client.links.list();
+    const links = await client.links.list();
+
+    expect(links.data?.links?.home?.name).toBe(AFTER_PUBLISH);
+  });
+
   it("should serve the cached story when a check's relations fail transiently", async () => {
     const cdn = createCdn();
     const client = createApiClient({

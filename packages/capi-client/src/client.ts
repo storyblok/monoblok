@@ -751,6 +751,9 @@ export const createApiClientBase = <
   // Resources that are never redirected, such as datasources, teach no `cv`, so waiting for one
   // would delay every burst of their reads for good.
   const resourcesTeachingNoCv = new Set<string>();
+  // When a check of a resource taught no `cv` (e.g. links whose response URL was lost), until
+  // when that resource leaves the check to others, such as stories.
+  const cvCheckSkippedUntil = new Map<string, number>();
 
   /**
    * The origin redirects a published read without a `cv` to the current one, and the limiter
@@ -851,14 +854,13 @@ export const createApiClientBase = <
     // shared, so it is skipped otherwise. A failed read only forgoes sharing.
     const readUnpinnedEntry = () =>
       cacheProvider.get<ApiResponse<TData, ThrowOnError>>(unpinnedKey);
-    // A caller's own `cv` is sent as given, even when it matches the known one. A resource that
-    // taught no `cv` (e.g. links whose response URL was lost) would take every window's check.
+    // A caller's own `cv` is sent as given, even when it matches the known one.
+    const checkNow = readCvClock();
     const mayCheckCv =
       cvCheckIntervalMs !== false &&
       callerCv === undefined &&
       isCvCheckRequest(path) &&
-      !resourcesTeachingNoCv.has(cdnResourceOf(path));
-    const checkNow = readCvClock();
+      (cvCheckSkippedUntil.get(cdnResourceOf(path)) ?? 0) <= checkNow;
     const readSharedCheckTime = mayCheckCv
       ? readSharedCvCheckTime(cacheProvider, checkKey, checkNow, cvCheckIntervalMs)
       : undefined;
@@ -979,10 +981,10 @@ export const createApiClientBase = <
         throw error;
       } finally {
         // Recorded once the check is answered, so a failing one costs one attempt per window. A
-        // resource that answered without teaching a `cv` won't check again; another one will.
-        if (checkTaughtNoCv) {
-          resourcesTeachingNoCv.add(cdnResourceOf(path));
-          cvCheck?.release();
+        // check that taught no `cv` leaves the window's check to another resource.
+        if (checkTaughtNoCv && cvCheck && cvCheckIntervalMs !== false) {
+          cvCheckSkippedUntil.set(cdnResourceOf(path), cvCheck.claimedAt + cvCheckIntervalMs);
+          cvCheck.release();
         } else if (cvCheck && cvCheckIntervalMs !== false) {
           await recordCvChecked(cacheProvider, checkKey, cvCheck.claimedAt, cvCheckIntervalMs);
         }

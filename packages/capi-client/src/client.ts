@@ -26,7 +26,6 @@ import {
 import {
   claimCvCheck,
   readSharedCvCheckTime,
-  recordCvCheckOff,
   cvCheckedKey,
   defaultCvCheckIntervalMs,
   readCvClock,
@@ -339,10 +338,11 @@ export interface ContentApiClientConfig<
    * - Custom instrumentation or logging around requests
    *
    * Keep `response.url`: the client learns the current `cv` from the URL the API redirected a
-   * request to. A rebuilt `Response` (e.g. `new Response(r.body, r)`) drops it and turns off the
-   * `cv` check; story responses still teach a `cv` from their body. Interceptors and framework
-   * caches that rebuild the `Response` do the same, e.g. Next.js `cacheComponents` prerender
-   * caches return `url: ""`.
+   * request to. A rebuilt `Response` (e.g. `new Response(r.body, r)`) drops it; then only
+   * story responses teach a `cv`, from their body, and an app that reads no stories caches with
+   * TTL-only invalidation and never checks the `cv`. Interceptors and framework caches that
+   * rebuild the `Response` do the same, e.g. Next.js `cacheComponents` prerender caches return
+   * `url: ""`.
    *
    * @default globalThis.fetch
    */
@@ -960,13 +960,8 @@ export const createApiClientBase = <
       };
 
       let result: ApiResponse<TData, ThrowOnError>;
-      let checkTaughtNoCv = false;
       try {
         result = await fetchFn(query);
-        checkTaughtNoCv =
-          isCvCheck &&
-          result.error === undefined &&
-          extractCurrentCv(result, { method, path, query }) === undefined;
       } catch (error) {
         const urls = error instanceof ClientError ? errorResponseUrls.get(error) : undefined;
         if (urls !== undefined) {
@@ -978,10 +973,9 @@ export const createApiClientBase = <
         }
         throw error;
       } finally {
-        // Recorded once the check is answered, so a failing one costs one attempt per window.
-        if (checkTaughtNoCv) {
-          await recordCvCheckOff(cacheProvider, checkKey);
-        } else if (cvCheck && cvCheckIntervalMs !== false) {
+        // Recorded once the check is answered, whatever it learned, so a failing one costs one
+        // attempt per window.
+        if (cvCheck && cvCheckIntervalMs !== false) {
           await recordCvChecked(cacheProvider, checkKey, cvCheck.claimedAt, cvCheckIntervalMs);
         }
       }

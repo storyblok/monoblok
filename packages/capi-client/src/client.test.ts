@@ -1032,7 +1032,7 @@ describe("createApiClient cv refresh window", () => {
     return new Response(response.body, response);
   };
 
-  it("should stop checking once a check lost the response URL", async () => {
+  it("should send one check per window when a custom fetch loses the response URL", async () => {
     const cdn = createCdn();
     const client = createApiClient({
       accessToken: "url-loss",
@@ -1042,57 +1042,9 @@ describe("createApiClient cv refresh window", () => {
     await client.stories.list();
     const bareRequestsBefore = cdn.bareRequests;
 
-    for (let window = 0; window < 3; window++) {
-      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-      for (let i = 0; i < 3; i++) {
-        await client.links.list({ query: { page: i + 1 } });
-        await client.stories.list();
-      }
-    }
-
-    expect(cdn.bareRequests - bareRequestsBefore).toBe(1);
-  });
-
-  it("should stop checking in every client sharing a provider once a check lost the response URL", async () => {
-    const cdn = createCdn();
-    const provider = createMemoryCacheProvider();
-    const newClient = () =>
-      createApiClient({
-        accessToken: "url-loss-client-per-request",
-        cache: { provider, ttlMs: LONG_TTL_MS },
-        fetch: urlLosingFetch,
-      });
-    await newClient().stories.list();
-    const bareRequestsBefore = cdn.bareRequests;
-
-    for (let window = 0; window < 3; window++) {
-      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-      for (let i = 0; i < 3; i++) {
-        const client = newClient();
-        await Promise.all([client.links.list(), client.stories.list()]);
-      }
-    }
-
-    expect(cdn.bareRequests - bareRequestsBefore).toBe(1);
-  });
-
-  it("should stop checking across provider objects over one store once a check lost the response URL", async () => {
-    const cdn = createCdn();
-    const providerOverStore = createStore();
-    const newClient = () =>
-      createApiClient({
-        accessToken: "url-loss-provider-per-request",
-        cache: { provider: providerOverStore(), ttlMs: LONG_TTL_MS },
-        fetch: urlLosingFetch,
-      });
-    await newClient().stories.list();
-    const bareRequestsBefore = cdn.bareRequests;
-
-    for (let window = 0; window < 3; window++) {
-      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-      for (let i = 0; i < 3; i++) {
-        await newClient().links.list();
-      }
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    for (let i = 0; i < 5; i++) {
+      await client.links.list({ query: { page: i + 1 } });
     }
 
     expect(cdn.bareRequests - bareRequestsBefore).toBe(1);

@@ -1,4 +1,3 @@
-import { getRegion } from "@storyblok/region-helper";
 import type { RegionCode } from "../../constants";
 import type { CredentialContext } from "./credential-context";
 
@@ -191,26 +190,4 @@ export function matchCredentialError(
   }
 
   return undefined;
-}
-
-// The space itself, or one of its collections: a 404 there means the space wasn't found.
-const SPACE_LEVEL_PATH = /^\/v1\/spaces\/(\d+)(?:\/[a-z_]+)?\/?$/;
-
-/**
- * A hint for a space the OAuth login's API can't find. Older space IDs don't say whether
- * the space is in Europe or China, and OAuth login doesn't cover China.
- */
-export function formatChinaSpaceHint(
-  status: number,
-  requestPath: string | undefined,
-  context: CredentialContext,
-): string | undefined {
-  const spaceId = requestPath?.match(SPACE_LEVEL_PATH)?.[1];
-  if (status !== 404 || context.kind !== "oauth" || !spaceId) {
-    return undefined;
-  }
-  const couldBeInChina = getRegion(spaceId) === "eu" && getRegion(spaceId, "cn") === "cn";
-  return couldBeInChina
-    ? `Space ${spaceId} may be in China, which needs a token login. ${formatReloginSteps(loginCommandFor("cn"))}.`
-    : undefined;
 }

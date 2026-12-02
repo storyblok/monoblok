@@ -746,9 +746,10 @@ client.getStories({token: 'public'...}).then(publicResponse => ... ).catch()
 
 ## Versioning
 
-This package follows [Semantic Versioning](https://semver.org/). Before you upgrade to a new major
-version, read the migration guide in the
-[package documentation](https://www.storyblok.com/docs/libraries/js/universal-api-client).
+This package follows [Semantic Versioning](https://semver.org/). Instead of upgrading to a new major
+version, consider moving to the
+[Content Delivery API client](https://www.storyblok.com/docs/libraries/js/content-delivery-api-client)
+and the [Management API client](https://www.storyblok.com/docs/libraries/js/management-api-client).
 
 ## Contributing
 

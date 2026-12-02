@@ -729,75 +729,194 @@ describe("push", () => {
         SOURCE,
       ]);
 
+    type StubStory = { id: number; uuid: string; full_slug: string; is_folder: boolean };
+    const contactStory = (uuid: string, id = 1): StubStory => ({
+      id,
+      uuid,
+      full_slug: "contact",
+      is_folder: false,
+    });
+    const storiesManifest = (newId: string) =>
+      `${JSON.stringify({ old_id: SOURCE_UUID, new_id: newId })}\n`;
+
     const preconditions = {
-      hasLocalCtaWithPreset(extraFiles: Record<string, string> = {}) {
+      hasLocalCtaWithPreset(extraFiles: Record<string, string> = {}, from = SOURCE) {
         vol.fromJSON({
-          [`.storyblok/components/${SOURCE}/components.json`]: JSON.stringify([
+          [`.storyblok/components/${from}/components.json`]: JSON.stringify([
             ctaComponent,
             linkItemComponent,
           ]),
-          [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([ctaPreset]),
+          [`.storyblok/components/${from}/presets.json`]: JSON.stringify([ctaPreset]),
           ...extraFiles,
         });
         vi.mocked(upsertComponent).mockResolvedValue({ ...ctaComponent, id: 100 });
       },
-      hasStories({ source, target }: { source: object[]; target: object[] }) {
+      /** Answers `by_uuids` and `by_slugs` queries like the API does, from the given stories. */
+      hasStories({ source, target }: { source: StubStory[]; target: StubStory[] }) {
+        const normalize = (slug: string) => slug.replace(/\/$/, "");
         server.use(
-          http.get("https://mapi.storyblok.com/v1/spaces/:spaceId/stories", ({ params }) =>
-            HttpResponse.json({ stories: params.spaceId === SOURCE ? source : target }),
+          http.get(
+            "https://mapi.storyblok.com/v1/spaces/:spaceId/stories",
+            ({ params, request }) => {
+              const query = new URL(request.url).searchParams;
+              const uuids = query.get("by_uuids")?.split(",") ?? [];
+              const slugs = (query.get("by_slugs")?.split(",") ?? []).map(normalize);
+              const stories = (params.spaceId === SOURCE ? source : target).filter(
+                (story) => uuids.includes(story.uuid) || slugs.includes(normalize(story.full_slug)),
+              );
+              return HttpResponse.json({ stories });
+            },
           ),
         );
       },
     };
 
+    const expectPushedPreset = (preset: object) =>
+      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
+        TARGET,
+        expect.objectContaining({ preset }),
+        undefined,
+      );
+
     it("should replace story references with the target story matching the full slug", async () => {
       preconditions.hasLocalCtaWithPreset();
       preconditions.hasStories({
-        source: [{ id: 1, uuid: SOURCE_UUID, full_slug: "contact", is_folder: false }],
-        target: [{ id: 2, uuid: TARGET_UUID, full_slug: "contact", is_folder: false }],
+        source: [contactStory(SOURCE_UUID)],
+        target: [contactStory(TARGET_UUID, 2)],
       });
 
       await pushCta();
 
-      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
-        TARGET,
-        expect.objectContaining({ preset: expectedPreset(TARGET_UUID) }),
-        undefined,
-      );
+      expectPushedPreset(expectedPreset(TARGET_UUID));
       expect(ui.warn).not.toHaveBeenCalled();
     });
 
-    it("should replace story references from the stories manifest without looking up stories", async () => {
-      preconditions.hasLocalCtaWithPreset({
-        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: `${JSON.stringify({ old_id: SOURCE_UUID, new_id: TARGET_UUID })}\n`,
+    it("should match a start page, not the folder that shares its slug", async () => {
+      preconditions.hasLocalCtaWithPreset();
+      preconditions.hasStories({
+        source: [{ ...contactStory(SOURCE_UUID), full_slug: "contact/" }],
+        target: [
+          { ...contactStory("target-folder-uuid", 3), is_folder: true },
+          { ...contactStory(TARGET_UUID, 2), full_slug: "contact/" },
+        ],
       });
 
       await pushCta();
 
-      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
-        TARGET,
-        expect.objectContaining({ preset: expectedPreset(TARGET_UUID) }),
-        undefined,
+      expectPushedPreset(expectedPreset(TARGET_UUID));
+    });
+
+    it("should replace story references from the stories manifest", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: storiesManifest(TARGET_UUID),
+      });
+      // The source space has no stories, so only the manifest can resolve the reference.
+      preconditions.hasStories({ source: [], target: [contactStory(TARGET_UUID, 2)] });
+
+      await pushCta();
+
+      expectPushedPreset(expectedPreset(TARGET_UUID));
+      expect(ui.warn).not.toHaveBeenCalled();
+    });
+
+    it("should match by full slug when the manifest points to a story missing in the target space", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: storiesManifest("other-space-uuid"),
+      });
+      preconditions.hasStories({
+        source: [contactStory(SOURCE_UUID)],
+        target: [contactStory(TARGET_UUID, 2)],
+      });
+
+      await pushCta();
+
+      expectPushedPreset(expectedPreset(TARGET_UUID));
+      expect(ui.warn).not.toHaveBeenCalled();
+    });
+
+    it("should warn and match by full slug when the manifest can't be read", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: '{"old_id": "half-written',
+      });
+      preconditions.hasStories({
+        source: [contactStory(SOURCE_UUID)],
+        target: [contactStory(TARGET_UUID, 2)],
+      });
+
+      await pushCta();
+
+      expectPushedPreset(expectedPreset(TARGET_UUID));
+      expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("Couldn't read"));
+    });
+
+    it("should replace asset references from the assets manifest", async () => {
+      const presetWithImage = {
+        ...ctaPreset,
+        preset: {
+          component: "cta",
+          image: { id: 5, filename: "https://a.storyblok.com/f/111/old.png", fieldtype: "asset" },
+        },
+      };
+      vol.fromJSON({
+        [`.storyblok/components/${SOURCE}/components.json`]: JSON.stringify([
+          { ...ctaComponent, schema: { image: { type: "asset" } } },
+        ]),
+        [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([presetWithImage]),
+        [`.storyblok/assets/${SOURCE}/manifest.jsonl`]: `${JSON.stringify({
+          old_id: 5,
+          new_id: 50,
+          old_filename: "https://a.storyblok.com/f/111/old.png",
+          new_filename: "https://a.storyblok.com/f/222/new.png",
+        })}\n`,
+      });
+      vi.mocked(upsertComponent).mockResolvedValue({ ...ctaComponent, id: 100 });
+      server.use(
+        http.get(`https://mapi.storyblok.com/v1/spaces/${TARGET}/assets/50`, () =>
+          HttpResponse.json({ id: 50 }),
+        ),
       );
+
+      await pushCta();
+
+      expectPushedPreset({
+        component: "cta",
+        image: { id: 50, filename: "https://a.storyblok.com/f/222/new.png", fieldtype: "asset" },
+      });
+      expect(ui.warn).not.toHaveBeenCalled();
     });
 
     it("should warn and keep the reference when the target space has no matching story", async () => {
       preconditions.hasLocalCtaWithPreset();
-      preconditions.hasStories({
-        source: [{ id: 1, uuid: SOURCE_UUID, full_slug: "contact", is_folder: false }],
-        target: [],
-      });
+      preconditions.hasStories({ source: [contactStory(SOURCE_UUID)], target: [] });
 
       await pushCta();
 
-      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
-        TARGET,
-        expect.objectContaining({ preset: expectedPreset(SOURCE_UUID) }),
-        undefined,
-      );
+      expectPushedPreset(expectedPreset(SOURCE_UUID));
       expect(ui.warn).toHaveBeenCalledWith(
-        expect.stringContaining(`Preset "cta:Contact CTA" references stories that don't exist`),
+        expect.stringContaining(
+          `Preset "cta:Contact CTA" references stories ${SOURCE_UUID} from space ${SOURCE}, which have no match in space ${TARGET}`,
+        ),
       );
+    });
+
+    it("should not look up stories when --from names a local folder", async () => {
+      preconditions.hasLocalCtaWithPreset({}, "dev");
+
+      await componentsCommand.parseAsync([
+        "node",
+        "test",
+        "push",
+        "cta",
+        "--space",
+        TARGET,
+        "--from",
+        "dev",
+      ]);
+
+      expectPushedPreset(expectedPreset(SOURCE_UUID));
+      // An unexpected request would fail and surface as a "Couldn't …" warning.
+      expect(ui.warn).toHaveBeenCalledTimes(1);
+      expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("which have no match"));
     });
 
     it("should leave presets untouched when pushing within the same space", async () => {
@@ -812,11 +931,8 @@ describe("push", () => {
 
       await componentsCommand.parseAsync(["node", "test", "push", "cta", "--space", TARGET]);
 
-      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
-        TARGET,
-        expect.objectContaining({ preset: ctaPreset.preset }),
-        undefined,
-      );
+      expectPushedPreset(ctaPreset.preset);
+      expect(ui.warn).not.toHaveBeenCalled();
     });
   });
 });

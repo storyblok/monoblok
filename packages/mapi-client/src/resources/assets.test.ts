@@ -937,6 +937,34 @@ describe("assets.update() with file replacement", () => {
     expect(requests).toEqual([]);
   });
 
+  it("should send null fields to clear them when replacing the file", async () => {
+    let capturedUpdateBody: unknown;
+    server.use(
+      http.patch(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id",
+        async ({ request }) => {
+          capturedUpdateBody = await request.json();
+          return new HttpResponse(null, { status: 204 });
+        },
+      ),
+      http.post("https://mapi.storyblok.com/v1/spaces/:space_id/assets", () =>
+        HttpResponse.json(mockSignedResponse),
+      ),
+      http.post("https://s3.example.com/upload", () => new HttpResponse(null, { status: 204 })),
+      http.get(
+        "https://mapi.storyblok.com/v1/spaces/:space_id/assets/:asset_id/finish_upload",
+        () => HttpResponse.json({ message: "OK" }),
+      ),
+    );
+
+    await testClient().assets.update(789, {
+      body: { short_filename: "hero.png", asset: { alt: null } },
+      file: replacementFile(),
+    });
+
+    expect(capturedUpdateBody).toEqual({ asset: { alt: null } });
+  });
+
   it("should keep the metadata update when the upload fails afterwards", async () => {
     const requests: string[] = [];
     server.use(

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { createManagementApiClient } from "../index";
+import { createManagementApiClient, type SharedAssetUploadRequest } from "../index";
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
@@ -195,6 +195,33 @@ describe("sharedAssets resource", () => {
 
     // No GET handler is registered, so a lookup would fail the call as unhandled.
     expect(signRequests[0]?.searchParams.get("is_private")).toBe("true");
+  });
+
+  it("should send null fields to clear them when replacing the file", async () => {
+    const updateRequests: string[] = [];
+    replacesFileOf77([], updateRequests);
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/shared_assets/77", () =>
+        HttpResponse.json({ id: 77, is_private: false }),
+      ),
+    );
+
+    await client.sharedAssets.update(77, {
+      body: { asset: { alt: null }, short_filename: "y.png" },
+      file: new ArrayBuffer(4),
+    });
+
+    expect(updateRequests.map((body) => JSON.parse(body))).toEqual([{ asset: { alt: null } }]);
+  });
+
+  it("should not accept an id on upload, since only update() replaces a file safely", () => {
+    const uploadWithId: SharedAssetUploadRequest = {
+      short_filename: "y.png",
+      // @ts-expect-error -- an id would make the upload replace that asset's file.
+      id: 77,
+    };
+
+    expect(uploadWithId.short_filename).toBe("y.png");
   });
 
   it("should skip the metadata update when every field is undefined", async () => {

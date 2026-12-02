@@ -9,7 +9,7 @@ export type AssetUploadEndpoints = {
 };
 
 export const hasDefinedFields = (value: Record<string, unknown> | undefined): boolean =>
-  Object.values(value ?? {}).some((v) => v !== undefined && v !== null);
+  Object.values(value ?? {}).some((v) => v !== undefined);
 
 /** Uploads the file to S3 using the signed fields from step 1. */
 export async function uploadToS3(

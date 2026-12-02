@@ -32,7 +32,7 @@ type SignSharedAssetQuery = Omit<CreateSpaceSharedAssetData["query"], "asset_fol
 export type SharedAssetUploadRequest = {
   /** The desired filename for the asset (e.g. `"hero.png"`). */
   short_filename: string;
-} & Partial<Omit<SignSharedAssetQuery, "filename">>;
+} & Partial<Omit<SignSharedAssetQuery, "filename" | "id">>;
 
 /** Input for `create()`. Combines upload fields with writable metadata. */
 export type SharedAssetCreate = AssetUpdate & SharedAssetUploadRequest;

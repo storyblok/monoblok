@@ -797,39 +797,46 @@ describe("createApiClient cv refresh window", () => {
     expect(reads).toBe(10);
   });
 
-  it("should not wait for the check time when a provider object is created per read", async () => {
+  it("should read the check time alongside the entry when a provider object is created per read", async () => {
     createCdn();
     const providerOverStore = createStore();
-    const newClient = () =>
+    const newClient = (provider = providerOverStore()) =>
       createApiClient({
         accessToken: "provider-per-read",
-        cache: { provider: providerOverStore(), ttlMs: LONG_TTL_MS },
+        cache: { provider, ttlMs: LONG_TTL_MS },
       });
     await newClient().stories.get("home");
 
-    let pendingReads = 0;
-    let maxPendingReads = 0;
+    // Provider reads wait for a round trip, which the test completes one at a time.
+    let completeRoundTrip = () => {};
+    let roundTrip = new Promise<void>((resolve) => {
+      completeRoundTrip = resolve;
+    });
     const provider = providerOverStore();
-    const client = createApiClient({
-      accessToken: "provider-per-read",
-      cache: {
-        ttlMs: LONG_TTL_MS,
-        provider: {
-          ...provider,
-          get: async (key) => {
-            pendingReads++;
-            maxPendingReads = Math.max(maxPendingReads, pendingReads);
-            await Promise.resolve();
-            pendingReads--;
-            return provider.get(key);
-          },
-        },
+    const client = newClient({
+      ...provider,
+      get: async (key) => {
+        await roundTrip;
+        return provider.get(key);
       },
     });
-    await client.stories.get("home");
+    let isAnswered = false;
+    const read = client.stories.get("home").then(() => {
+      isAnswered = true;
+    });
+    let roundTrips = 0;
+    while (!isAnswered) {
+      roundTrips++;
+      const complete = completeRoundTrip;
+      roundTrip = new Promise<void>((resolve) => {
+        completeRoundTrip = resolve;
+      });
+      complete();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await read;
 
-    // The entry, the version watermarks and the check time, read together.
-    expect(maxPendingReads).toBe(3);
+    expect(roundTrips).toBe(1);
   });
 
   it("should keep the cached entry when a check is answered by an older snapshot", async () => {

@@ -25,30 +25,34 @@ load_env() {
 
 # ---------------------------------------------------------------------------
 # require_space_id
-#   Call after parsing args (and after load_env). Falls back to
-#   STORYBLOK_SPACE_ID env var.
+#   Call after parsing args (and after load_env). Without --space, falls back
+#   to the STORYBLOK_SPACE_ID env var.
 #
 #   --space can be a literal space ID *or* an env-var name (e.g.
-#   STORYBLOK_SPACE_ID_TARGET). If the value looks like an env-var name
-#   (all caps / underscores, no digits-only), it is resolved against the
-#   env loaded by load_env.  This lets callers write:
+#   STORYBLOK_SPACE_ID_TARGET), resolved against the env loaded by load_env:
 #
 #     --space STORYBLOK_SPACE_ID_TARGET
 #
-#   instead of having to pre-source the env file themselves.
+#   Parsers set `space_id_given=true` when they see --space. A given --space
+#   must resolve to a numeric ID: an empty value or an unset env var exits
+#   instead of falling back, since these scripts can wipe the space.
 #
 #   Sets the global `space_id` variable or exits with an error.
 # ---------------------------------------------------------------------------
 require_space_id() {
-  # Resolve symbolic env-var names (e.g. STORYBLOK_SPACE_ID_TARGET → its value)
-  if [[ "${space_id:-}" =~ ^[A-Z][A-Z0-9_]+$ ]]; then
-    space_id="${!space_id:-}"
+  if [ "${space_id_given:-false}" = true ]; then
+    local requested="${space_id:-}"
+    if [[ "${requested}" =~ ^[A-Z][A-Z0-9_]+$ ]]; then
+      space_id="${!requested:-}"
+    fi
+    if ! [[ "${space_id:-}" =~ ^[0-9]+$ ]]; then
+      printf "Invalid --space '%s': expected a space ID or the name of an env var that holds one.\n" "${requested}" >&2
+      exit 1
+    fi
+    return
   fi
 
-  if [ -z "${space_id:-}" ]; then
-    space_id="${STORYBLOK_SPACE_ID:-}"
-  fi
-
+  space_id="${STORYBLOK_SPACE_ID:-}"
   if [ -z "${space_id}" ]; then
     printf "Missing --space <spaceId> and no STORYBLOK_SPACE_ID in env.\n" >&2
     exit 1

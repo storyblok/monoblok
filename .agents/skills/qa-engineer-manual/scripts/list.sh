@@ -23,12 +23,13 @@ load_env
 # Parse arguments
 # ---------------------------------------------------------------------------
 space_id=""
+space_id_given=false
 resource=""
 library_id=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --space)    space_id="$2"; shift 2 ;;
+    --space)    space_id="$2"; space_id_given=true; shift 2 ;;
     --resource) resource="$2"; shift 2 ;;
     --library)  library_id="$2"; shift 2 ;;
     *)          printf "warning: unknown argument '%s'\n" "$1" >&2; shift 1 ;;

@@ -27,6 +27,7 @@ load_env
 # ---------------------------------------------------------------------------
 scenario=""
 space_id=""
+space_id_given=false
 custom_scenarios_dir=""
 skip_components=false
 skip_datasources=false
@@ -41,7 +42,7 @@ while [ "$#" -gt 0 ]; do
       shift 2
       ;;
     --space)
-      space_id="$2"
+      space_id="$2"; space_id_given=true
       shift 2
       ;;
     --scenario-dir)

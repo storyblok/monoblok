@@ -45,7 +45,7 @@ bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh \
 environment setup is needed.
 
 ```bash
-node ./packages/cli/dist/index.mjs login --oauth            # add -r us|ca|ap|cn for other regions
+node ./packages/cli/dist/index.mjs login --oauth            # add -r us|ca|ap for other regions
 ```
 
 To test against a different app instead, for example one with a restricted space list, set

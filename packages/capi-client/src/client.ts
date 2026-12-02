@@ -126,10 +126,10 @@ const getFailure = (result: ApiResponse): StrategyFailure | undefined => {
   if (result.error === undefined) {
     return undefined;
   }
-  // A failed follow-up request, such as for relations, carries the main response's 200.
-  // The generated client resolves transport failures with no response. There was no
-  // origin answer to classify, so network-first must treat this as transient and use its
-  // cached value.
+  // The result of a failed follow-up request, such as for relations, carries the main response's
+  // 200, so the error's own status decides. The generated client resolves transport failures
+  // with no response: there was no origin answer to classify, so network-first must treat this
+  // as transient and use its cached value.
   const status = result.error.response?.status ?? result.response?.status ?? 0;
   return { transient: status === 0 || isTransientStatus(status), error: result.error };
 };
@@ -339,11 +339,10 @@ export interface ContentApiClientConfig<
    * - Custom instrumentation or logging around requests
    *
    * Keep `response.url`: the client learns the current `cv` from the URL the API redirected a
-   * request to. A rebuilt `Response` (e.g. `new Response(r.body, r)`) drops it; then only
-   * story responses teach a `cv`, from their body, and an app that reads no stories caches with
-   * TTL-only invalidation and never checks the `cv`. Interceptors and framework caches that
-   * rebuild the `Response` do the same, e.g. Next.js `cacheComponents` prerender caches return
-   * `url: ""`.
+   * request to. A rebuilt `Response` (e.g. `new Response(r.body, r)`) drops it and turns off the
+   * `cv` check; story responses still teach a `cv` from their body. Interceptors and framework
+   * caches that rebuild the `Response` do the same, e.g. Next.js `cacheComponents` prerender
+   * caches return `url: ""`.
    *
    * @default globalThis.fetch
    */

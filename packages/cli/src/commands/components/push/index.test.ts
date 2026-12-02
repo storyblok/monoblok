@@ -849,40 +849,68 @@ describe("push", () => {
       expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("Couldn't read"));
     });
 
-    it("should replace asset references from the assets manifest", async () => {
-      const presetWithImage = {
-        ...ctaPreset,
-        preset: {
-          component: "cta",
-          image: { id: 5, filename: "https://a.storyblok.com/f/111/old.png", fieldtype: "asset" },
+    describe("asset references", () => {
+      const SOURCE_FILENAME = "https://a.storyblok.com/f/111/old.png";
+      const TARGET_FILENAME = "https://a.storyblok.com/f/222/new.png";
+      const imagePreset = (id: number, filename: string) => ({
+        component: "cta",
+        image: { id, filename, fieldtype: "asset" },
+      });
+
+      const assetPreconditions = {
+        hasLocalImagePresetWithAssetsManifest() {
+          vol.fromJSON({
+            [`.storyblok/components/${SOURCE}/components.json`]: JSON.stringify([
+              { ...ctaComponent, schema: { image: { type: "asset" } } },
+            ]),
+            [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([
+              { ...ctaPreset, preset: imagePreset(5, SOURCE_FILENAME) },
+            ]),
+            [`.storyblok/assets/${SOURCE}/manifest.jsonl`]: `${JSON.stringify({
+              old_id: 5,
+              new_id: 50,
+              old_filename: SOURCE_FILENAME,
+              new_filename: TARGET_FILENAME,
+            })}\n`,
+          });
+          vi.mocked(upsertComponent).mockResolvedValue({ ...ctaComponent, id: 100 });
+        },
+        targetHasAsset() {
+          server.use(
+            http.get(`https://mapi.storyblok.com/v1/spaces/${TARGET}/assets/50`, () =>
+              HttpResponse.json({ id: 50 }),
+            ),
+          );
+        },
+        targetLacksAsset() {
+          server.use(
+            http.get(
+              `https://mapi.storyblok.com/v1/spaces/${TARGET}/assets/50`,
+              () => new HttpResponse(null, { status: 404 }),
+            ),
+          );
         },
       };
-      vol.fromJSON({
-        [`.storyblok/components/${SOURCE}/components.json`]: JSON.stringify([
-          { ...ctaComponent, schema: { image: { type: "asset" } } },
-        ]),
-        [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([presetWithImage]),
-        [`.storyblok/assets/${SOURCE}/manifest.jsonl`]: `${JSON.stringify({
-          old_id: 5,
-          new_id: 50,
-          old_filename: "https://a.storyblok.com/f/111/old.png",
-          new_filename: "https://a.storyblok.com/f/222/new.png",
-        })}\n`,
-      });
-      vi.mocked(upsertComponent).mockResolvedValue({ ...ctaComponent, id: 100 });
-      server.use(
-        http.get(`https://mapi.storyblok.com/v1/spaces/${TARGET}/assets/50`, () =>
-          HttpResponse.json({ id: 50 }),
-        ),
-      );
 
-      await pushCta();
+      it("should replace asset references from the assets manifest", async () => {
+        assetPreconditions.hasLocalImagePresetWithAssetsManifest();
+        assetPreconditions.targetHasAsset();
 
-      expectPushedPreset({
-        component: "cta",
-        image: { id: 50, filename: "https://a.storyblok.com/f/222/new.png", fieldtype: "asset" },
+        await pushCta();
+
+        expectPushedPreset(imagePreset(50, TARGET_FILENAME));
+        expect(ui.warn).not.toHaveBeenCalled();
       });
-      expect(ui.warn).not.toHaveBeenCalled();
+
+      it("should warn and keep the reference when the manifest points to an asset missing in the target space", async () => {
+        assetPreconditions.hasLocalImagePresetWithAssetsManifest();
+        assetPreconditions.targetLacksAsset();
+
+        await pushCta();
+
+        expectPushedPreset(imagePreset(5, SOURCE_FILENAME));
+        expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("references assets 5"));
+      });
     });
 
     it("should warn and keep the reference when the target space has no matching story", async () => {

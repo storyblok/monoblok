@@ -310,8 +310,9 @@ export class APIError extends Error {
       this.cause = hint;
       this.messageStack = [customMessage || API_ACTIONS[action], hint];
     }
-    // A rejected credential fails every request the same way, as do other 401s.
-    this.fatal = hint !== undefined || this.code === 401;
+    // A rejected credential fails every request the same way, as do other 401s. An asset
+    // token only reaches private assets, so the rest of a run still succeeds without it.
+    this.fatal = credential?.kind !== "asset_token" && (hint !== undefined || this.code === 401);
   }
 
   getInfo() {

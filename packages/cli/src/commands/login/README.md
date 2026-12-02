@@ -61,7 +61,8 @@ creates new spaces in the region you logged in to.
 
 Keep **Stay connected** selected on the consent page. Without it, the login ends when its access
 token expires, after about 15 minutes. A personal access token, stored or set through
-`STORYBLOK_LOGIN`/`STORYBLOK_TOKEN`, takes precedence over an OAuth login; the CLI warns about it.
+`STORYBLOK_LOGIN`, `STORYBLOK_TOKEN` and `STORYBLOK_REGION`, takes precedence over an OAuth login;
+the CLI warns about it.
 
 The CLI ships with its own OAuth app, so there is nothing to configure. The app's client secret is
 visible in the published package by design: PKCE protects the login, not the secret. To authorize

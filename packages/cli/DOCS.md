@@ -37,7 +37,7 @@ The CLI receives the approval on `http://localhost:4900/oauth/callback`. Keep po
 you log in: if another process uses the port, the CLI stops before it opens the browser and tells
 you how to find that process.
 
-One OAuth login covers spaces in the EU, US, Canada, and Asia Pacific regions: the CLI sends each
+One OAuth login covers spaces in the EU, US, Canada, and Australia regions: the CLI sends each
 request to the region the space belongs to. OAuth login isn’t available in China. To work with
 spaces in China, run `storyblok logout` first, then log in with a personal access token:
 
@@ -51,10 +51,11 @@ uses Europe otherwise.
 With an OAuth login, a command run with `--region cn` stops before it sends any request, and exits
 with code `2`. `storyblok create` creates the new space in the region of the OAuth login.
 
-With **Stay connected** selected on the consent page, the CLI renews the login in the background, so
-long-running commands keep working. Without it, the login ends after about 15 minutes. If Storyblok
-refuses to renew the login, the command stops at once and asks you to log in again. A temporary
-renewal failure, such as a network error, fails only the requests that need the renewed login.
+With **Stay connected** selected on the consent page, the CLI renews the login shortly before it
+expires, so long-running commands keep working. Without it, the login ends after about 15 minutes.
+If Storyblok refuses to renew the login, the command stops at once and asks you to log in again. A
+temporary renewal failure, such as a network error, fails only the requests that need the renewed
+login.
 
 A personal access token takes precedence over an OAuth login, whether it’s stored by
 `storyblok login --token` or set in the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`, and `STORYBLOK_REGION`
@@ -112,7 +113,7 @@ variables. Unset them to stop using a token from the environment.
 
 Finding the shared libraries requires the `asset_folders:read` permission. If the login lacks it,
 `assets push` warns, names the permission, and pushes the space’s assets only. With an explicit
-`--target shared` or `--library`, `assets push` fails instead. `assets pull` always fails without
-the permission, because it also needs it to list the space’s own asset folders. To grant it, run
+`--target shared` or `--library`, `assets push` fails instead. Without the permission, `assets pull`
+pulls the space’s assets but not their folders, and can’t pull shared libraries. To grant it, run
 `storyblok logout`, then `storyblok login --oauth`, and keep the `asset_folders:read` permission on
 the consent page.

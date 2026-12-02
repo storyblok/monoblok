@@ -960,6 +960,31 @@ describe("createApiClient cv refresh window", () => {
     expect(datasourceRequests).toBe(1);
   });
 
+  it("should serve the cached story when a check's relations fail transiently", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({
+      accessToken: "check-relations-503",
+      inlineRelations: true,
+      circularRelations: false,
+      retry: { limit: 0 },
+      cache: { ttlMs: LONG_TTL_MS },
+    });
+    const query = { resolve_relations: "page.author" };
+    await client.stories.get("home", { query });
+
+    cdn.publish();
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories", () =>
+        HttpResponse.json({ error: "Unavailable" }, { status: 503 }),
+      ),
+    );
+    const story = await client.stories.get("home", { query });
+
+    expect(story.error).toBeUndefined();
+    expect(story.data?.story.name).toBe(BEFORE_PUBLISH);
+  });
+
   it("should send one check per window when a custom fetch loses the response URL", async () => {
     const cdn = createCdn();
     const client = createApiClient({

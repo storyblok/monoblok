@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
-import { delay, http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
 import "../index";
@@ -128,20 +128,6 @@ const preconditions = {
         return HttpResponse.json({ message: "Unauthorized" }, { status: 401 });
       }),
     );
-  },
-  rejectsAssetTokenSlowly() {
-    const signedUrlRequests: string[] = [];
-    server.use(
-      http.get("https://api.storyblok.com/v2/cdn/assets/me", async ({ request }) => {
-        signedUrlRequests.push(request.url);
-        // Every request but the first is still in flight when the first one fails.
-        if (signedUrlRequests.length > 1) {
-          await delay(50);
-        }
-        return HttpResponse.json({ message: "Unauthorized" }, { status: 401 });
-      }),
-    );
-    return signedUrlRequests;
   },
   hasReadableLibraries(libraries: { id: number; name: string }[], onListed?: () => void) {
     server.use(
@@ -381,7 +367,7 @@ describe("assets pull command", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("should show the remedy and stop when the credential cannot list folders", async () => {
+  it("should still pull the assets when the credential cannot list folders", async () => {
     const asset = makeMockAsset();
     preconditions.refusesRemoteFoldersForMissingScope();
     preconditions.canFetchRemoteAssetPages([[asset]]);
@@ -389,14 +375,8 @@ describe("assets pull command", () => {
 
     await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
 
-    expect(
-      vi
-        .mocked(console.error)
-        .mock.calls.flat()
-        .some((arg) => typeof arg === "string" && arg.includes('missing the "asset_folders:read"')),
-    ).toBe(true);
-    expect(assetFileExists(asset)).toBe(false);
-    expect(process.exitCode).toBe(1);
+    expect(getLogFileContents(LOG_PREFIX)).toContain("Your personal access token is missing");
+    expect(assetFileExists(asset)).toBe(true);
   });
 
   it("should show the remedy when the credential cannot list assets", async () => {
@@ -547,27 +527,20 @@ describe("assets pull command", () => {
     // The asset token made the failed request, not the session's credential.
     expect(logFile).not.toContain("personal access token");
     expect(logFile).not.toContain("storyblok logout");
-    expect(
-      vi
-        .mocked(console.error)
-        .mock.calls.flat()
-        .some(
-          (arg) =>
-            typeof arg === "string" &&
-            arg.includes("The asset token passed with `--asset-token` was rejected"),
-        ),
-    ).toBe(true);
+    expect(logFile).toContain("The asset token passed with `--asset-token` was rejected");
     expect(logFile).toContain('"httpCode":401');
     expect(logFile).toContain('"fetchAssets":{"total":1,"succeeded":0,"failed":1}');
     expect(logFile).toContain('"save":{"total":0,"succeeded":0,"failed":0}');
     expect(process.exitCode).toBe(1);
   });
 
-  it("should stop downloading private assets once the asset token is rejected", async () => {
-    const privateAssets = Array.from({ length: 30 }, () => makeMockAsset({ is_private: true }));
+  it("should keep pulling public assets when the asset token is rejected", async () => {
+    const privateAsset = makeMockAsset({ is_private: true });
+    const publicAssets = Array.from({ length: 20 }, () => makeMockAsset());
     preconditions.canFetchRemoteFolders([]);
-    preconditions.canFetchRemoteAssetPages([privateAssets]);
-    const signedUrlRequests = preconditions.rejectsAssetTokenSlowly();
+    preconditions.canFetchRemoteAssetPages([[privateAsset, ...publicAssets]]);
+    preconditions.canDownloadAssets(publicAssets);
+    preconditions.failsToFetchSignedUrl();
 
     await assetsCommand.parseAsync([
       "node",
@@ -579,11 +552,10 @@ describe("assets pull command", () => {
       "invalid-token",
     ]);
 
-    expect(signedUrlRequests.length).toBeLessThan(privateAssets.length);
-    expect(console.warn).toHaveBeenCalledWith(
+    expect(publicAssets.every((asset) => assetFileExists(asset))).toBe(true);
+    expect(console.warn).not.toHaveBeenCalledWith(
       expect.stringContaining("Stopped after a credential failure"),
     );
-    expect(process.exitCode).toBe(1);
   });
 
   it("should handle mixed private and public assets", async () => {

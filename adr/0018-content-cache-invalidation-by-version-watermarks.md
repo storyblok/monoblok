@@ -58,15 +58,16 @@ version watermarks in the cache provider. Invalidation is a mismatch, not a flus
    reaching the client lost its final URL, as from a custom `fetch`, interceptor, or framework cache
    that rebuilds it, or when its final URL carries no `cv` and none was sent, as behind a proxy set
    as `baseUrl` that follows the redirect itself. Either way the body `cv` is old only in a space
-   whose API doesn't redirect. A draft response teaches its body `cv`: the origin answers drafts, so
-   it is current. Only a cacheable published request's URL is read; draft and `/cdn/spaces/me` URLs
-   keep whatever `cv` the caller sent. A response that isn't discarded teaches its `cv` whether or
-   not it is stored. A draft response is never stored, but it invalidates published entries too; an
-   application that reads both but never polls `/cdn/spaces/me` has no other signal. `CacheEntry.cv`
-   records the `cv` the response taught, else the one the request was issued under; a caller-pinned
-   snapshot records the `cv` it reports. A read issued before any `cv` was known that taught none is
-   stored untagged and expires by TTL alone: it holds whatever the edge cached for that URL, which
-   no `cv` describes.
+   whose API doesn't redirect. Behind such a proxy, a stories body `cv` higher than the one sent is
+   learned too: only a redirect serves it. A draft response teaches its body `cv`: the origin
+   answers drafts, so it is current. Only a cacheable published request's URL is read; draft and
+   `/cdn/spaces/me` URLs keep whatever `cv` the caller sent. A response that isn't discarded teaches
+   its `cv` whether or not it is stored. A draft response is never stored, but it invalidates
+   published entries too; an application that reads both but never polls `/cdn/spaces/me` has no
+   other signal. `CacheEntry.cv` records the `cv` the response taught, else the one the request was
+   issued under; a caller-pinned snapshot records the `cv` it reports. A read issued before any `cv`
+   was known that taught none is stored untagged and expires by TTL alone: it holds whatever the
+   edge cached for that URL, which no `cv` describes.
 3. **One watermark per signal.** `knownCv` (highest `cv` learned, see item 2) and
    `knownSpaceVersion` (highest version seen from `/cdn/spaces/me`) advance by monotonic max only,
    so a stale edge read never moves them. They are compared to each other once: on the first
@@ -194,9 +195,9 @@ directly and retire most of the inference.
   before watermarks. In a space whose API doesn't redirect, a `/cdn/stories` read without a `cv`
   comes back without a `cv` in its URL, so its body `cv` is learned, as before watermarks; that `cv`
   can be up to a week old (whatever the edge cached). An app there that reads no stories still
-  caches with TTL alone (drafts still teach their body `cv`). An app that reads no stories likewise
-  falls back to TTL alone when the `Response` lost its final URL; an app that also reads stories
-  learns the story body `cv`, and later entries are tagged with it.
+  caches with TTL alone. An app that reads no stories likewise falls back to TTL alone when the
+  `Response` lost its final URL; an app that also reads stories learns the story body `cv`, and
+  later entries are tagged with it.
 - After a publish is noticed, a response in flight that was already served from the new `cv` is
   still discarded until another response re-teaches that `cv`, which costs one refetch of that key.
 - A cached entry whose `cv` a publish invalidated is withheld from the cache strategy, so a

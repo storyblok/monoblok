@@ -39,11 +39,10 @@ const extractCvFromUrl = (url: string | undefined) => {
 };
 
 /**
- * Reads the `cv` of the snapshot a response was served from: the body's or else the final
- * URL's. `/cdn/links` reports no body `cv`, so its URL is the only source: a request without
- * a `cv`, or with one the edge doesn't hold, is redirected to the current one. Only a
- * cacheable published request's URL names the served snapshot; draft and `/cdn/spaces/me`
- * URLs keep whatever `cv` the caller sent.
+ * Reads the `cv` of the snapshot a response was served from: the body's, else the final URL's,
+ * the only source for `/cdn/links` and `/cdn/tags`. Only a cacheable published request's URL
+ * names the served snapshot; draft and `/cdn/spaces/me` URLs keep whatever `cv` the caller
+ * sent.
  *
  * The served snapshot isn't necessarily the current one, see `extractCurrentCv`.
  */

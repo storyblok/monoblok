@@ -45,10 +45,10 @@ export interface CacheEntry<TValue = unknown> {
   storedAt: number;
   ttlMs: number;
   /**
-   * The current `cv` the response was redirected to, else the `cv` it was requested under; for
-   * a caller-pinned snapshot, the `cv` it reports. Unless the caller pinned the `cv`, the entry
-   * is served only while this matches the known `cv`. Absent means TTL-only invalidation, as
-   * for a read that went out before any `cv` was known and wasn't redirected.
+   * The `cv` the response proved current, else the `cv` it was requested under; for a
+   * caller-pinned snapshot, the `cv` it reports, if any. Unless it equals the caller's pin, the
+   * entry is served only while this matches the known `cv`. Absent means TTL-only invalidation,
+   * as for a read that went out before any `cv` was known and wasn't redirected.
    */
   cv?: number;
 }

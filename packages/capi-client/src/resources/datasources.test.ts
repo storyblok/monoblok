@@ -118,11 +118,11 @@ describe("datasources.get()", () => {
 
 describe("datasources.list() and the content version", () => {
   /**
-   * Redirects a story request without a `cv` to the current one. Datasources are answered from
-   * the edge cache under any URL, so a request without a `cv` gets whatever was current when
-   * the edge first cached it, unless `redirectsDatasources` is set.
+   * Redirects a story request to the current `cv` unless it carries it. Datasources are never
+   * redirected, so a request without a `cv` gets whatever was current when the edge first
+   * cached it.
    */
-  const createCdn = ({ redirectsDatasources = false } = {}) => {
+  const createCdn = () => {
     const cdn = { cv: 2000, storyRequests: [] as URL[], datasourceRequests: 0 };
     server.use(
       http.get("https://api.storyblok.com/v2/cdn/stories/:slug", ({ request }) => {
@@ -138,12 +138,6 @@ describe("datasources.list() and the content version", () => {
         });
       }),
       http.get("https://api.storyblok.com/v2/cdn/datasources", ({ request }) => {
-        if (redirectsDatasources) {
-          const redirect = redirectToCurrentCv(request, cdn.cv);
-          if (redirect) {
-            return redirect;
-          }
-        }
         cdn.datasourceRequests++;
         // Without a cv, the copy the edge cached a week ago, before content was published. A
         // URL with a cv was first cached once that cv existed.
@@ -163,17 +157,6 @@ describe("datasources.list() and the content version", () => {
 
     expect(story.data?.story.name).toBe("story at 2000");
     expect(cdn.storyRequests[0]?.searchParams.has("cv")).toBe(false);
-  });
-
-  it("should learn the cv a datasources request was redirected to", async () => {
-    const cdn = createCdn({ redirectsDatasources: true });
-    const client = createApiClient({ accessToken: "datasources-redirected" });
-
-    await client.datasources.list();
-    await client.stories.get("home");
-
-    expect(cdn.storyRequests).toHaveLength(1);
-    expect(cdn.storyRequests[0]?.searchParams.get("cv")).toBe("2000");
   });
 
   it("should not learn a datasources body cv when a custom fetch drops the response URL", async () => {

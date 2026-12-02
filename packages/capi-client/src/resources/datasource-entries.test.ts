@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
 import { createApiClient } from "../index";
+import { redirectToCurrentCv } from "../../test/origin";
 
 const server = setupServer();
 
@@ -82,5 +83,30 @@ describe("datasourceEntries.list()", () => {
     expect(result.error).toBeDefined();
     expect(result.data).toBeUndefined();
     expect(result.response.status).toBe(401);
+  });
+});
+
+describe("datasourceEntries.list() and the content version", () => {
+  it("should learn the cv a datasource entries request was redirected to", async () => {
+    const storyCvs: (string | null)[] = [];
+    server.use(
+      // Spaces created since May 2025 redirect datasource entries like stories.
+      http.get(
+        "https://api.storyblok.com/v2/cdn/datasource_entries",
+        ({ request }) =>
+          redirectToCurrentCv(request, 2000) ??
+          HttpResponse.json({ datasource_entries: [], cv: 2000 }),
+      ),
+      http.get("https://api.storyblok.com/v2/cdn/stories/:slug", ({ request }) => {
+        storyCvs.push(new URL(request.url).searchParams.get("cv"));
+        return HttpResponse.json({ story: { id: 1, content: {} }, cv: 2000 });
+      }),
+    );
+    const client = createApiClient({ accessToken: "datasource-entries-redirected" });
+
+    await client.datasourceEntries.list();
+    await client.stories.get("home");
+
+    expect(storyCvs).toEqual(["2000"]);
   });
 });

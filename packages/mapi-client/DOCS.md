@@ -24,11 +24,8 @@ A token can stop working before it expires, for example when another process ren
 rejects the token, it answers `401` with the message `Unauthorized`, and the client calls the
 function again with `{ rejectedToken }`. If the function returns a different token, the client
 retries the request once with it. If it returns the rejected token again, the request fails with the
-`401`, and its `ClientError` has `credentialRejected` set. A `401` with another message, such as for
-a space that requires two-factor authentication, fails the request without calling the function.
-
-For a response from a request made outside the client, `rejectsCredential(status, body)` gives the
-same answer as `credentialRejected`.
+`401`. A `401` with another message, such as for a space that requires two-factor authentication,
+fails the request without calling the function.
 
 ```ts
 let currentToken = await getAccessToken();
@@ -44,5 +41,5 @@ const client = createManagementApiClient({
 });
 ```
 
-If the function throws, the request fails without a retry. With `throwOnError`, it rejects with that
-error; otherwise `result.error.cause` holds it.
+If the function throws or returns anything but a non-empty string, the request fails without a
+retry. With `throwOnError`, it rejects with that error; otherwise `result.error.cause` holds it.

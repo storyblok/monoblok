@@ -1647,6 +1647,86 @@ describe("cv pinning while the cv is unknown", () => {
     expect(cvs).toEqual([null, null, null]);
   });
 
+  it("should stop holding back requests once a discovery taught no cv", async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/datasources", async () => {
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight--;
+        return HttpResponse.json({ datasources: [], cv: 42 });
+      }),
+    );
+    const client = createApiClient({ accessToken: "datasources-only-token" });
+    const burst = (page: number) =>
+      Promise.all(
+        ["a", "b", "c"].map((search) => client.datasources.list({ query: { page, search } })),
+      );
+
+    await burst(1);
+    peakInFlight = 0;
+    await burst(2);
+
+    expect(peakInFlight).toBe(3);
+  });
+
+  it("should keep holding back story requests after a datasources read taught no cv", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/datasources", () =>
+        HttpResponse.json({ datasources: [], cv: 42 }),
+      ),
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
+        cvs.push(new URL(request.url).searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, 42);
+        if (redirect) {
+          return redirect;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({ accessToken: "datasources-then-stories-token" });
+
+    await client.datasources.list();
+    await Promise.all(["a", "b", "c"].map((slug) => client.stories.get(slug)));
+
+    expect(cvs).toEqual([null, "42", "42", "42"]);
+  });
+
+  it("should keep holding back requests after a discovery that failed", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/missing")) {
+          return HttpResponse.json({ error: "Not Found" }, { status: 404 });
+        }
+        cvs.push(url.searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, 42);
+        if (redirect) {
+          return redirect;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({ accessToken: "failed-discovery-token" });
+
+    await client.stories.get("missing");
+    await Promise.all(["a", "b", "c"].map((slug) => client.stories.get(slug)));
+
+    expect(cvs).toEqual([null, "42", "42", "42"]);
+  });
+
   it("should not hold back draft requests", async () => {
     let inFlight = 0;
     let peakInFlight = 0;

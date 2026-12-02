@@ -25,6 +25,12 @@ const STORIES_PATH = /^\/v2\/cdn\/stories(\/|$)/;
 
 export const isStoriesRequest = (path: string) => STORIES_PATH.test(normalizePath(path));
 
+/** The CDN resource a path reads, such as `stories` for `/v2/cdn/stories/home`. */
+export const cdnResourceOf = (path: string) =>
+  normalizePath(path)
+    .replace(/^\/v2\/cdn\//, "")
+    .split("/")[0] ?? "";
+
 /**
  * Recursively normalizes query values by sorting object keys.
  * This makes JSON stringification deterministic for cache key generation.

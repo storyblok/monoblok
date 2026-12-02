@@ -18,7 +18,13 @@ import {
   isCvPinned,
 } from "./utils/cv";
 import { querySerializer } from "./utils/query-serializer";
-import { createCacheKey, isDraftRequest, isSpacesMeRequest, shouldUseCache } from "./utils/request";
+import {
+  cdnResourceOf,
+  createCacheKey,
+  isDraftRequest,
+  isSpacesMeRequest,
+  shouldUseCache,
+} from "./utils/request";
 import { createTokenId } from "./utils/token-id";
 import {
   haveVersionsChanged,
@@ -669,6 +675,9 @@ export const createApiClientBase = <
     );
 
   let cvDiscovery: Promise<void> | undefined;
+  // Resources that are never redirected, such as datasources, teach no `cv`, so waiting for one
+  // would delay every burst of their reads for good.
+  const resourcesTeachingNoCv = new Set<string>();
 
   /**
    * The origin redirects a published read without a `cv` to the current one, and the limiter
@@ -676,9 +685,14 @@ export const createApiClientBase = <
    * read goes out to learn it and concurrent ones wait for it, then go out pinned.
    */
   const awaitCvDiscovery = async (
+    path: string,
     versions: VersionWatermarks | undefined,
   ): Promise<{ versions: VersionWatermarks | undefined; endDiscovery?: () => void }> => {
-    if (cvMode !== "auto" || versions?.knownCv !== undefined) {
+    if (
+      cvMode !== "auto" ||
+      versions?.knownCv !== undefined ||
+      resourcesTeachingNoCv.has(cdnResourceOf(path))
+    ) {
       return { versions };
     }
     if (cvDiscovery) {
@@ -795,15 +809,18 @@ export const createApiClientBase = <
     const cachedResult = isStaleByCv ? undefined : cachedEntry?.value;
 
     const loadNetwork = async () => {
-      const discovery = isPinnedRequest ? { versions } : await awaitCvDiscovery(versions);
+      const discovery = isPinnedRequest ? { versions } : await awaitCvDiscovery(path, versions);
       try {
-        return await loadNetworkUnder(discovery.versions);
+        return await loadNetworkUnder(discovery.versions, discovery.endDiscovery !== undefined);
       } finally {
         discovery.endDiscovery?.();
       }
     };
 
-    const loadNetworkUnder = async (versions: VersionWatermarks | undefined) => {
+    const loadNetworkUnder = async (
+      versions: VersionWatermarks | undefined,
+      isDiscovery: boolean,
+    ) => {
       // Without a known `cv`, the origin redirects the bare request to the current one.
       const query =
         cvMode === "auto" && versions?.knownCv !== undefined
@@ -822,6 +839,9 @@ export const createApiClientBase = <
       const currentCv = isPinnedSnapshot
         ? undefined
         : extractCurrentCv(result, { method, path, query });
+      if (isDiscovery && result.error === undefined && currentCv === undefined) {
+        resourcesTeachingNoCv.add(cdnResourceOf(path));
+      }
       const mayCache = await applyResponseVersions(path, result, {
         servedCv,
         currentCv,

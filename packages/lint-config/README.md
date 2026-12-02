@@ -125,10 +125,6 @@ Then update your `package.json`:
 + }
 ```
 
-## Versioning
-
-This package follows [Semantic Versioning](https://semver.org/).
-
 ## License
 
 MIT — see [LICENSE](./LICENSE).

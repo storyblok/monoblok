@@ -137,11 +137,15 @@ const getFailure = (result: ApiResponse): StrategyFailure | undefined => {
 /**
  * Describes the failure a rejection represents. A `ClientError` is an HTTP answer the
  * origin gave — the shape an error takes with `throwOnError` enabled — and is classified
- * by its status like any other. Anything else got no answer at all: a timeout, a DNS
- * failure, an aborted socket. Those are transient by nature.
+ * by its status like any other; status 0 wraps a follow-up request that got no answer.
+ * Anything else got no answer at all: a timeout, a DNS failure, an aborted socket. Those
+ * are transient by nature.
  */
 const getThrownFailure = (error: unknown): StrategyFailure => ({
-  transient: error instanceof ClientError ? isTransientStatus(error.response.status) : true,
+  transient:
+    error instanceof ClientError
+      ? error.response.status === 0 || isTransientStatus(error.response.status)
+      : true,
   error,
 });
 

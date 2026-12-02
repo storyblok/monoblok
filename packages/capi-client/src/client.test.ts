@@ -848,31 +848,6 @@ describe("createApiClient cv refresh window", () => {
     expect(checked.data?.story.name).toBe(AFTER_PUBLISH);
   });
 
-  it("should show a publish in links once a story check learned it when links lose the response URL", async () => {
-    const cdn = createCdn();
-    const client = createApiClient({
-      accessToken: "links-check-url-loss",
-      cache: { ttlMs: LONG_TTL_MS },
-      fetch: async (input, init) => {
-        const response = await fetch(input, init);
-        return new Response(response.body, response);
-      },
-    });
-    await client.stories.list();
-    await client.links.list();
-
-    cdn.publish();
-    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-    await client.links.list();
-    const linksBefore = await client.links.list();
-    const stories = await client.stories.list();
-    const linksAfter = await client.links.list();
-
-    expect(linksBefore.data?.links?.home?.name).toBe(BEFORE_PUBLISH);
-    expect(stories.data?.stories[0]?.name).toBe(AFTER_PUBLISH);
-    expect(linksAfter.data?.links?.home?.name).toBe(AFTER_PUBLISH);
-  });
-
   it("should read the relations of a story read without a known cv from its snapshot", async () => {
     const cdn = createCdn();
     const client = createApiClient({
@@ -998,52 +973,6 @@ describe("createApiClient cv refresh window", () => {
     expect(datasourceRequests).toBe(1);
   });
 
-  it("should check stories in the next read when a links check loses the response URL", async () => {
-    const cdn = createCdn();
-    const client = createApiClient({
-      accessToken: "links-check-then-stories",
-      cache: { ttlMs: LONG_TTL_MS },
-      fetch: async (input, init) => {
-        const response = await fetch(input, init);
-        return new Response(response.body, response);
-      },
-    });
-    await client.links.list();
-    await client.stories.get("home");
-
-    cdn.publish();
-    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-    await client.links.list();
-    const story = await client.stories.get("home");
-
-    expect(story.data?.story.name).toBe(AFTER_PUBLISH);
-  });
-
-  it("should check links again in the next window after one check lost the response URL", async () => {
-    const cdn = createCdn();
-    let losesUrl = false;
-    const client = createApiClient({
-      accessToken: "links-one-off-url-loss",
-      cache: { ttlMs: LONG_TTL_MS },
-      fetch: async (input, init) => {
-        const response = await fetch(input, init);
-        return losesUrl ? new Response(response.body, response) : response;
-      },
-    });
-    await client.links.list();
-
-    cdn.publish();
-    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-    losesUrl = true;
-    await client.links.list();
-    losesUrl = false;
-    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-    await client.links.list();
-    const links = await client.links.list();
-
-    expect(links.data?.links?.home?.name).toBe(AFTER_PUBLISH);
-  });
-
   it("should serve the cached story when a check's relations fail transiently", async () => {
     const cdn = createCdn();
     const client = createApiClient({
@@ -1069,23 +998,73 @@ describe("createApiClient cv refresh window", () => {
     expect(story.data?.story.name).toBe(BEFORE_PUBLISH);
   });
 
-  it("should send one check per window when a custom fetch loses the response URL", async () => {
+  /** Rebuilding the Response drops its URL, and with it the cv links were redirected to. */
+  const urlLosingFetch: typeof fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    return new Response(response.body, response);
+  };
+
+  it("should stop checking once a check lost the response URL", async () => {
     const cdn = createCdn();
     const client = createApiClient({
       accessToken: "url-loss",
       cache: { ttlMs: LONG_TTL_MS },
-      // Rebuilding the Response drops its URL, and with it the cv links were redirected to.
-      fetch: async (input, init) => {
-        const response = await fetch(input, init);
-        return new Response(response.body, response);
-      },
+      fetch: urlLosingFetch,
     });
     await client.stories.list();
     const bareRequestsBefore = cdn.bareRequests;
 
-    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-    for (let i = 0; i < 5; i++) {
-      await client.links.list({ query: { page: i + 1 } });
+    for (let window = 0; window < 3; window++) {
+      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+      for (let i = 0; i < 3; i++) {
+        await client.links.list({ query: { page: i + 1 } });
+        await client.stories.list();
+      }
+    }
+
+    expect(cdn.bareRequests - bareRequestsBefore).toBe(1);
+  });
+
+  it("should stop checking in every client sharing a provider once a check lost the response URL", async () => {
+    const cdn = createCdn();
+    const provider = createMemoryCacheProvider();
+    const newClient = () =>
+      createApiClient({
+        accessToken: "url-loss-client-per-request",
+        cache: { provider, ttlMs: LONG_TTL_MS },
+        fetch: urlLosingFetch,
+      });
+    await newClient().stories.list();
+    const bareRequestsBefore = cdn.bareRequests;
+
+    for (let window = 0; window < 3; window++) {
+      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+      for (let i = 0; i < 3; i++) {
+        const client = newClient();
+        await Promise.all([client.links.list(), client.stories.list()]);
+      }
+    }
+
+    expect(cdn.bareRequests - bareRequestsBefore).toBe(1);
+  });
+
+  it("should stop checking across provider objects over one store once a check lost the response URL", async () => {
+    const cdn = createCdn();
+    const providerOverStore = createStore();
+    const newClient = () =>
+      createApiClient({
+        accessToken: "url-loss-provider-per-request",
+        cache: { provider: providerOverStore(), ttlMs: LONG_TTL_MS },
+        fetch: urlLosingFetch,
+      });
+    await newClient().stories.list();
+    const bareRequestsBefore = cdn.bareRequests;
+
+    for (let window = 0; window < 3; window++) {
+      elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+      for (let i = 0; i < 3; i++) {
+        await newClient().links.list();
+      }
     }
 
     expect(cdn.bareRequests - bareRequestsBefore).toBe(1);

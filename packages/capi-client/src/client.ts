@@ -662,8 +662,7 @@ export const createApiClientBase = <
         // An explicit `undefined` would override the client-level setting.
         throwOnError: options.throwOnError ?? throwOnError,
         method,
-        // The generated client writes the token into the query object it is given.
-        query: { ...query },
+        query,
         security,
         url: path,
       }),
@@ -708,9 +707,12 @@ export const createApiClientBase = <
     method: "GET",
     path: string,
     rawQuery: Record<string, unknown>,
-    fetchFn: (query: Record<string, unknown>) => Promise<ApiResponse<TData, ThrowOnError>>,
+    fetchWithQuery: (query: Record<string, unknown>) => Promise<ApiResponse<TData, ThrowOnError>>,
     cacheOptions?: RequestWithCacheOptions,
   ): Promise<ApiResponse<TData, ThrowOnError>> => {
+    // The generated client writes the token into the query object it is given, which would
+    // otherwise be the caller's.
+    const fetchFn = (query: Record<string, unknown>) => fetchWithQuery({ ...query });
     const cacheEnabled = shouldUseCache(method, path, rawQuery);
 
     if (!cacheEnabled) {

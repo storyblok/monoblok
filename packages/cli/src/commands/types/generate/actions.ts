@@ -11,6 +11,7 @@ import {
   toPascalCase,
 } from "../../../utils";
 import type { GenerateTypesOptions } from "./constants";
+import { toDeclarationFileName } from "./filename";
 import { isStoryblokPropertyType } from "../../../utils/storyblok-property-types";
 import { getLogger } from "../../../lib/logger/logger";
 import { join, resolve } from "pathe";
@@ -659,7 +660,7 @@ export const saveTypesToComponentsFile = async (
       }
     } else if (typeof typedefData === "string") {
       // Save all types to a single file
-      await saveToFile(join(resolvedPath, `${filename}.d.ts`), typedefData);
+      await saveToFile(join(resolvedPath, toDeclarationFileName(filename)), typedefData);
     }
   } catch (error) {
     handleFileSystemError("write", error as Error);

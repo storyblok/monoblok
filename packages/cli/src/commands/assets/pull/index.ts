@@ -147,7 +147,7 @@ pullCmd.action(async (options, command) => {
         summary.folderResults.failed += 1;
         summary.folderResults.total = summary.folderResults.total || 1;
         folderProgress.setTotal(summary.folderResults.total);
-        logOrHoldCredentialFailure(error);
+        logOnlyError(error);
       },
     };
     const foldersStream =
@@ -183,7 +183,6 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
-    stopOnCredentialFailure();
 
     // Capture per-scope bases so repeated setter calls assign (idempotent)
     // within a scope while still accumulating across scopes.
@@ -273,7 +272,7 @@ pullCmd.action(async (options, command) => {
         spaceId: space,
         libraryId,
         setTotalFolders: (total) => folderProgress.setTotal(total),
-        onError: (error) => logOrHoldCredentialFailure(error),
+        onError: (error) => logOnlyError(error),
       }),
       writeAssetFolderStream({
         writeAssetFolder: options.dryRun
@@ -291,7 +290,6 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
-    stopOnCredentialFailure();
 
     const saveProgress = ui.createProgressBar({ title: "Saving Assets...".padEnd(24) });
     summary.fetchAssets.total += assets.length;

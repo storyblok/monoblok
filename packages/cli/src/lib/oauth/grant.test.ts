@@ -10,24 +10,22 @@ afterAll(() => server.close());
 
 describe("introspectGrant", () => {
   // The API nests the payload under a `grant` root key.
-  it("should unwrap the `grant` root and return scopes, expiry and granted spaces", async () => {
+  it("should unwrap the `grant` root and return scopes and granted spaces", async () => {
     server.use(
       http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
         HttpResponse.json({
           grant: {
             scopes: ["stories:read", "offline_access"],
-            expires_at: "2026-07-20T12:00:00.000Z",
-            app: { client_id: "cid", name: "Storyblok CLI" },
             spaces: [{ id: 123, region: "eu" }],
           },
         }),
       ),
     );
 
-    const grant = await introspectGrant("eu", "sb_oat_token");
-    expect(grant.scopes).toContain("stories:read");
-    expect(grant.spaces).toEqual([{ id: 123, region: "eu" }]);
-    expect(grant.app.client_id).toBe("cid");
+    expect(await introspectGrant("eu", "sb_oat_token")).toEqual({
+      scopes: ["stories:read", "offline_access"],
+      spaces: [{ id: 123, region: "eu" }],
+    });
   });
 
   it.each([

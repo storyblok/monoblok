@@ -1,12 +1,10 @@
 import { getCredentials, removeAllCredentials } from "../../creds";
-import type { RegionCode } from "../../constants";
-import { colorPalette, commands, regionCodes, regionNames, regions } from "../../constants";
+import { colorPalette, commands } from "../../constants";
 import { getProgram } from "../../program";
-import { CommandError, handleError } from "../../utils";
+import { handleError } from "../../utils";
 import { session } from "../../session";
 import { getUI } from "../../lib/ui";
-import { resolveOAuthClient } from "../../lib/oauth/client";
-import { clearOAuthTokens, getOAuthEntry, getOAuthSessionRegions } from "../../lib/oauth/store";
+import { deleteOAuthSession, hasOAuthSession, readOAuthSession } from "../../lib/oauth/store";
 import { revokeToken } from "../../lib/oauth/token-endpoint";
 
 const program = getProgram(); // Get the shared singleton instance
@@ -26,12 +24,11 @@ const describeRemainingLogins = async (envLogin: boolean): Promise<string | unde
   if (hasPat) {
     remaining.push("a personal access token");
   }
-  const oauthRegions = await getOAuthSessionRegions();
-  if (oauthRegions.length > 0) {
-    const logins = oauthRegions.length === 1 ? "an OAuth login" : "OAuth logins";
-    remaining.push(`${logins} (${oauthRegions.join(", ")})`);
+  const hasOAuth = await hasOAuthSession();
+  if (hasOAuth) {
+    remaining.push("an OAuth login");
   }
-  if (hasPat || oauthRegions.length > 0) {
+  if (hasPat || hasOAuth) {
     steps.push("run `storyblok logout` again");
   }
   if (remaining.length === 0) {
@@ -41,77 +38,39 @@ const describeRemainingLogins = async (envLogin: boolean): Promise<string | unde
   return `The CLI is still logged in with ${listFormat.format(remaining)}. ${remedy[0].toUpperCase()}${remedy.slice(1)} to log out completely.`;
 };
 
-// Revokes the grant server-side (best-effort) before clearing the local session, so the
-// tokens can no longer mint new tokens after logout. A network/API failure must not block
-// the local logout.
-const revokeOAuthSession = async (region: RegionCode): Promise<void> => {
-  const { tokens } = await getOAuthEntry(region);
-  const tokenToRevoke = tokens?.refresh_token ?? tokens?.access_token;
-  if (!tokenToRevoke) {
+// Revoking ends the grant in Storyblok, so copies of the tokens stop working too. It is best
+// effort: the local logout goes ahead either way.
+const revokeOAuthLogin = async (): Promise<void> => {
+  const oauthSession = await readOAuthSession();
+  if (!oauthSession) {
     return;
   }
+  const { region, tokens } = oauthSession;
   try {
-    await revokeToken(region, tokenToRevoke, resolveOAuthClient());
+    await revokeToken(region, tokens.refresh_token ?? tokens.access_token);
   } catch (error) {
     getUI().warn(`Could not revoke the OAuth login in Storyblok: ${(error as Error).message}`);
   }
 };
 
-const parseRegion = (region: string | undefined): RegionCode | undefined => {
-  if (region === undefined) {
-    return undefined;
-  }
-  const code = regionCodes.find((candidate) => candidate === region);
-  if (code) {
-    return code;
-  }
-  throw new CommandError(
-    `The provided region: ${region} is not valid. Please use one of the following values: ${Object.values(regions).join(" | ")}`,
-  );
-};
-
-const describeRegion = (region: RegionCode): string => `${regionNames[region]} (${region})`;
-
 export const logoutCommand = program
   .command(commands.LOGOUT)
   .description("Logout from the Storyblok CLI")
-  .option(
-    "-r, --region <region>",
-    `Log out of the login in this region only, keeping OAuth logins in other regions. You can use the values: ${Object.values(regions).join(",")}.`,
-  )
-  .action(async (options: { region?: string }) => {
+  .action(async () => {
     const ui = getUI();
     ui.title(`${commands.LOGOUT}`, colorPalette.LOGOUT);
 
     const verbose = program.opts().verbose;
     try {
-      const region = parseRegion(options.region);
-
-      const { state, initializeSession, clearOAuthSession } = session();
-      await initializeSession();
-
-      if (region) {
-        if ((await getOAuthSessionRegions()).includes(region)) {
-          await revokeOAuthSession(region);
-          if (state.authType === "oauth" && state.region === region) {
-            await clearOAuthSession(region);
-          } else {
-            await clearOAuthTokens(region);
-          }
-        } else if (state.authType === "pat" && !state.envLogin && state.region === region) {
-          await removeAllCredentials();
-        } else {
-          throw new CommandError(
-            `You have no login in region ${describeRegion(region)}, so nothing was logged out.`,
-          );
-        }
-      } else if (!state.isLoggedIn) {
+      const { state } = session();
+      if (!state.isLoggedIn) {
         ui.warn(`You are already logged out. If you want to login, please use the login command.`);
         ui.br();
         return;
-      } else if (state.authType === "oauth" && state.region) {
-        await revokeOAuthSession(state.region);
-        await clearOAuthSession(state.region);
+      }
+      if (state.authType === "oauth") {
+        await revokeOAuthLogin();
+        await deleteOAuthSession();
       } else {
         await removeAllCredentials();
       }
@@ -122,6 +81,7 @@ export const logoutCommand = program
       } else {
         ui.ok(`Successfully logged out.`, true);
       }
+      ui.br();
     } catch (error) {
       handleError(error as Error, verbose);
     }

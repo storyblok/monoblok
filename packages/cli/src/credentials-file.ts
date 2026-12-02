@@ -3,19 +3,12 @@ import { join, parse } from "pathe";
 import { CommandError } from "./utils";
 import { FileSystemError } from "./utils/error/filesystem-error";
 import { getStoryblokGlobalPath, readFile, writeFileAtomic } from "./utils/filesystem";
+import { isRecord } from "./utils/object";
 
-// `credentials.json` holds the PAT entries and `oauth.json` the OAuth sessions of every
-// region. Every mutation rewrites its file whole, so concurrent CLI processes must
-// serialize: an interleaved write would drop the other's entry, and dropping a rotated
-// refresh token logs the user out for good, because the previous one is already revoked.
-// Each file carries its own lock, so a PAT write never waits on a token refresh.
-//
-// The split is not cosmetic. Released CLIs read `credentials.json` as nothing but a map of
-// machine name to PAT entry and treat the first value they find as the logged-in session, so
-// an OAuth section in that file leaves them wedged: `logout` sees no password and reports
-// "already logged out" while `login` sees a truthy entry and reports "already logged in".
-// Keeping OAuth state in its own file means those versions see an empty credentials file and
-// behave correctly.
+// `credentials.json` holds the PAT entries and `oauth.json` the OAuth login. Every mutation
+// rewrites its file whole, so concurrent CLI processes must serialize: an interleaved write
+// would drop the other's change, and dropping a rotated refresh token ends the login, because
+// the previous one is already spent. Each file carries its own lock.
 const LOCK_STALE_MS = 30_000;
 const LOCK_TOUCH_INTERVAL_MS = LOCK_STALE_MS / 3;
 const LOCK_RETRY_INTERVAL_MS = 50;
@@ -126,9 +119,6 @@ const acquireLock = async (filePath: string): Promise<() => Promise<void>> => {
 
 export type CredentialsFile = Record<string, unknown>;
 
-const isCredentialsFile = (value: unknown): value is CredentialsFile =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * Reads the credentials file. Returns an empty object when it does not exist yet, cannot be
  * parsed, or holds anything but an object, so a corrupt file never crashes a command. Any
@@ -147,7 +137,7 @@ export const readCredentialsFile = async (filePath: string): Promise<Credentials
   }
   try {
     const parsed: unknown = JSON.parse(content);
-    return isCredentialsFile(parsed) ? parsed : {};
+    return isRecord(parsed) ? parsed : {};
   } catch {
     return {};
   }

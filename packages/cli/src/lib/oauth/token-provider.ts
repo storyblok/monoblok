@@ -2,129 +2,134 @@ import type { TokenProviderContext } from "@storyblok/management-api-client";
 import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
 import { getLogger } from "../logger/logger";
-import { getUI } from "../ui";
-import { isExpiringSoon } from "./expiry";
-import { noRefreshTokenError, OAuthSessionExpiredError, refreshOAuthTokens } from "./refresh";
-import { getOAuthEntry } from "./store";
-import type { OAuthTokens } from "./store";
+import type { OAuthSession, OAuthTokens } from "./store";
+import { readOAuthSession, withOAuthLock, writeOAuthSession } from "./store";
+import { exchangeToken, TokenRequestRefusedError } from "./token-endpoint";
 
-// Two windows, so a long-running command never stalls on a refresh it could have done
-// earlier: inside the background window the cached token is still served while a refresh
-// runs, and only inside the blocking window does a request wait for the new token.
-const BLOCKING_REFRESH_SKEW_MS = 60_000;
-const BACKGROUND_REFRESH_SKEW_MS = 180_000;
+const RENEW_WITHIN_MS = 60_000;
 
-export interface OAuthTokenState {
-  oauthAccessToken?: string;
-  oauthExpiresAt?: string;
+const expiresWithin = (tokens: OAuthTokens, ms: number): boolean =>
+  !(Date.parse(tokens.expires_at) - Date.now() > ms);
+
+const logInAgainSteps = (region: RegionCode): string =>
+  `Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\``;
+
+/** The OAuth login can no longer be used. Only a new login recovers from it. */
+export class OAuthLoginEndedError extends CommandError {
+  constructor(message: string) {
+    super(message);
+    this.name = "OAuthLoginEndedError";
+  }
 }
 
+const loginRevoked = (region: RegionCode): OAuthLoginEndedError =>
+  new OAuthLoginEndedError(
+    `Your OAuth login was revoked or is no longer valid. ${logInAgainSteps(region)}.`,
+  );
+
+const loginWithoutStayConnectedEnded = (region: RegionCode): OAuthLoginEndedError =>
+  new OAuthLoginEndedError(
+    `Your OAuth login has ended, because it was authorized without "Stay connected". ${logInAgainSteps(region)}, and keep "Stay connected" selected.`,
+  );
+
 /**
- * Builds the credential the management API client calls before every request, so a
- * token that expires mid-command is refreshed without recreating the client. Refreshed
- * tokens are written back to `state`.
+ * Builds the `oauthToken` function the management API client calls before every request. It
+ * renews the token shortly before it expires, or once the API rejects it, under the
+ * `oauth.json` lock (ADR-0037). An ended login fails every later request of this provider
+ * without asking Storyblok again.
  */
-export const createOAuthTokenProvider = (
-  region: RegionCode,
-  state: OAuthTokenState,
-): ((context?: TokenProviderContext) => Promise<string>) => {
-  let backgroundRefresh: Promise<void> | undefined;
-  let reportedRefreshFailure = false;
+export const createOAuthTokenProvider = ({
+  region,
+  tokens: storedTokens,
+}: OAuthSession): ((context: TokenProviderContext) => Promise<string>) => {
+  let tokens = storedTokens;
+  let endedError: OAuthLoginEndedError | undefined;
+  const pendingRenewals = new Map<string | undefined, Promise<OAuthTokens>>();
 
-  const apply = (tokens: OAuthTokens): void => {
-    state.oauthAccessToken = tokens.access_token;
-    state.oauthExpiresAt = tokens.expires_at;
-  };
-
-  const refreshInBackground = (): void => {
-    if (backgroundRefresh) {
-      return;
-    }
-    backgroundRefresh = refreshOAuthTokens(region, { refreshWithinMs: BACKGROUND_REFRESH_SKEW_MS })
-      .then(apply)
-      .catch((error: Error) => {
-        // Nothing to surface yet: the token still works. Once it enters the blocking
-        // window the next request retries the refresh and reports the failure there.
-        getLogger().warn("Background OAuth token refresh failed", { message: error.message });
-      })
-      .finally(() => {
-        backgroundRefresh = undefined;
-      });
-  };
-
-  // Commands differ in how much of a failed request they report, and some only count it
-  // as a failed item. Say it once here so a dead session is never silent.
-  const reportRefreshFailure = (error: unknown): void => {
-    if (!reportedRefreshFailure) {
-      reportedRefreshFailure = true;
-      getUI().warn((error as Error).message);
-    }
-  };
-
-  // Another CLI process sharing the login can rotate the tokens, revoking the one this
-  // process holds (ADR-0037).
-  const renewRejectedToken = async (rejectedToken: string): Promise<string> => {
-    try {
-      const tokens = await refreshOAuthTokens(region, {
-        refreshWithinMs: BLOCKING_REFRESH_SKEW_MS,
-        rejectedAccessToken: rejectedToken,
-      });
-      apply(tokens);
-      return tokens.access_token;
-    } catch (error) {
-      reportRefreshFailure(error);
-      throw error;
-    }
-  };
-
-  // A login authorized without "Stay connected" has no refresh token to refresh with.
-  let hasRefreshToken: boolean | undefined;
-  const canRefresh = async (): Promise<boolean> => {
-    hasRefreshToken ??= Boolean((await getOAuthEntry(region)).tokens?.refresh_token);
-    return hasRefreshToken;
-  };
-
-  return async ({ rejectedToken }: TokenProviderContext = {}): Promise<string> => {
-    if (rejectedToken) {
-      return renewRejectedToken(rejectedToken);
-    }
-
-    if (isExpiringSoon(state.oauthExpiresAt, BACKGROUND_REFRESH_SKEW_MS) && !(await canRefresh())) {
-      if (state.oauthAccessToken && !isExpiringSoon(state.oauthExpiresAt, 0)) {
-        return state.oauthAccessToken;
+  const renewUnderLock = (rejectedToken: string | undefined): Promise<OAuthTokens> =>
+    withOAuthLock(async () => {
+      const session = await readOAuthSession();
+      if (!session) {
+        throw loginRevoked(region);
       }
-      const error = noRefreshTokenError(region);
-      reportRefreshFailure(error);
-      throw error;
-    }
+      // Another process may have renewed the tokens already.
+      const stored = session.tokens;
+      if (stored.access_token !== rejectedToken && !expiresWithin(stored, RENEW_WITHIN_MS)) {
+        return stored;
+      }
+      if (!stored.refresh_token) {
+        throw rejectedToken ? loginRevoked(region) : loginWithoutStayConnectedEnded(region);
+      }
 
-    if (isExpiringSoon(state.oauthExpiresAt, BLOCKING_REFRESH_SKEW_MS)) {
+      let renewed: OAuthTokens;
       try {
-        apply(await refreshOAuthTokens(region, { refreshWithinMs: BLOCKING_REFRESH_SKEW_MS }));
+        renewed = await exchangeToken(region, {
+          grant_type: "refresh_token",
+          refresh_token: stored.refresh_token,
+        });
       } catch (error) {
-        // A transient failure, e.g. a 5xx from the token endpoint, must not fail requests
-        // the current token can still serve. The next request tries the refresh again.
-        const currentToken = state.oauthAccessToken;
-        const canServeCurrentToken =
-          currentToken &&
-          !(error instanceof OAuthSessionExpiredError) &&
-          !isExpiringSoon(state.oauthExpiresAt, 0);
-        if (canServeCurrentToken) {
-          getLogger().warn("OAuth token refresh failed", { message: (error as Error).message });
-          return currentToken;
+        if (error instanceof TokenRequestRefusedError) {
+          throw new OAuthLoginEndedError(
+            `Your OAuth login has ended (${error.reason}). ${logInAgainSteps(region)}.`,
+          );
         }
-        reportRefreshFailure(error);
         throw error;
       }
-    } else if (isExpiringSoon(state.oauthExpiresAt, BACKGROUND_REFRESH_SKEW_MS)) {
-      refreshInBackground();
-    }
+      const renewedTokens = {
+        ...renewed,
+        refresh_token: renewed.refresh_token ?? stored.refresh_token,
+      };
+      await writeOAuthSession({ ...session, tokens: renewedTokens });
+      return renewedTokens;
+    });
 
-    if (!state.oauthAccessToken) {
-      throw new CommandError(
-        `No OAuth access token available. Run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`.`,
-      );
+  // Concurrent requests share one renewal. A renewal for a rejected token does not join a
+  // plain one, which may return that same token.
+  const renew = async (rejectedToken?: string): Promise<string> => {
+    let pending = pendingRenewals.get(rejectedToken);
+    if (!pending) {
+      pending = renewUnderLock(rejectedToken).finally(() => {
+        pendingRenewals.delete(rejectedToken);
+      });
+      pendingRenewals.set(rejectedToken, pending);
     }
-    return state.oauthAccessToken;
+    try {
+      tokens = await pending;
+      return tokens.access_token;
+    } catch (error) {
+      if (error instanceof OAuthLoginEndedError) {
+        endedError = error;
+      }
+      throw error;
+    }
+  };
+
+  return async ({ rejectedToken }) => {
+    if (endedError) {
+      throw endedError;
+    }
+    if (rejectedToken) {
+      return renew(rejectedToken);
+    }
+    if (!expiresWithin(tokens, RENEW_WITHIN_MS)) {
+      return tokens.access_token;
+    }
+    if (!tokens.refresh_token) {
+      if (!expiresWithin(tokens, 0)) {
+        return tokens.access_token;
+      }
+      endedError = loginWithoutStayConnectedEnded(region);
+      throw endedError;
+    }
+    try {
+      return await renew();
+    } catch (error) {
+      // A temporary failure must not fail requests the current token can still serve.
+      if (error instanceof OAuthLoginEndedError || expiresWithin(tokens, 0)) {
+        throw error;
+      }
+      getLogger().warn("Could not renew the OAuth login", { message: (error as Error).message });
+      return tokens.access_token;
+    }
   };
 };

@@ -6,22 +6,18 @@ import { grantCovers } from "./space-region";
 
 const describeRegion = (region: RegionCode): string => `${regionNames[region]} (${region})`;
 
-// OAuth login is not available in China (ADR-0036).
+// OAuth login is not available in China.
 export const loginCommandFor = (region: RegionCode): string =>
   region === "cn"
     ? "storyblok login --token <token> --region cn"
     : `storyblok login --oauth --region ${region}`;
 
-// EU shares the plain space ID range with China, so an ID that reads as EU may be a China space.
 const regionOutsideLogin = (
   space: string | number,
   loginRegion: RegionCode,
 ): RegionCode | undefined => {
   const spaceRegion = getRegion(space);
-  const mayBeLoginRegion = spaceRegion === "eu" && loginRegion === "cn";
-  return spaceRegion && !mayBeLoginRegion && !grantCovers(loginRegion, spaceRegion)
-    ? spaceRegion
-    : undefined;
+  return spaceRegion && !grantCovers(loginRegion, spaceRegion) ? spaceRegion : undefined;
 };
 
 /**

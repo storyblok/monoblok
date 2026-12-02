@@ -1,129 +1,221 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { vol } from "memfs";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { inSeconds, seedOAuthSession } from "../../../test/oauth";
 import type { OAuthTokens } from "./store";
+import { readOAuthSession } from "./store";
+import { createOAuthTokenProvider, OAuthLoginEndedError } from "./token-provider";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
 
-const refreshOAuthTokens = vi.fn();
-vi.mock("./refresh", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./refresh")>()),
-  refreshOAuthTokens: (...args: unknown[]) => refreshOAuthTokens(...args),
-}));
+const TOKEN_ENDPOINT = "https://mapi.storyblok.com/oauth/token";
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
 
-const { createOAuthTokenProvider } = await import("./token-provider");
-const { OAuthSessionExpiredError } = await import("./refresh");
+const tokenEndpoint = (response: () => Response): { calls: number } => {
+  const counter = { calls: 0 };
+  server.use(
+    http.post(TOKEN_ENDPOINT, () => {
+      counter.calls++;
+      return response();
+    }),
+  );
+  return counter;
+};
 
-const inSeconds = (seconds: number): string => new Date(Date.now() + seconds * 1000).toISOString();
+const renewsTo = (accessToken: string) => () =>
+  HttpResponse.json({
+    access_token: accessToken,
+    refresh_token: "sb_ort_renewed",
+    token_type: "bearer",
+    expires_in: 900,
+  });
 
-const refreshedTo = (accessToken: string): OAuthTokens => ({
-  auth_type: "oauth",
-  access_token: accessToken,
-  refresh_token: "sb_ort_new",
-  expires_at: inSeconds(900),
-});
+// Seeds the login and builds the provider from it, as a command does.
+const providerFor = async (tokens: Partial<OAuthTokens>) => {
+  seedOAuthSession({ tokens });
+  const session = await readOAuthSession();
+  if (!session) {
+    throw new Error("The seeded login did not load.");
+  }
+  return createOAuthTokenProvider(session);
+};
+
+const failureOf = (promise: Promise<unknown>): Promise<Error> =>
+  promise.then(
+    () => {
+      throw new Error("Expected the provider to fail.");
+    },
+    (error: Error) => error,
+  );
 
 describe("OAuth token provider", () => {
-  beforeEach(() => {
-    refreshOAuthTokens.mockReset();
-    vol.reset();
-    vol.fromJSON({
-      [`${process.env.HOME}/.storyblok/oauth.json`]: JSON.stringify({
-        version: 1,
-        activeRegion: "eu",
-        regions: { eu: { tokens: refreshedTo("sb_oat_old") } },
-      }),
+  beforeEach(() => vol.reset());
+  afterEach(() => vi.useRealTimers());
+
+  it("should serve the token without renewing it while it is valid for more than a minute", async () => {
+    const endpoint = tokenEndpoint(renewsTo("sb_oat_renewed"));
+    const provideToken = await providerFor({ expires_at: inSeconds(61) });
+
+    await expect(provideToken({})).resolves.toBe("sb_oat_current");
+    expect(endpoint.calls).toBe(0);
+  });
+
+  it("should renew the token within a minute of its expiry and store the rotated tokens", async () => {
+    tokenEndpoint(renewsTo("sb_oat_renewed"));
+    const provideToken = await providerFor({ expires_at: inSeconds(59) });
+
+    await expect(provideToken({})).resolves.toBe("sb_oat_renewed");
+    expect((await readOAuthSession())?.tokens).toMatchObject({
+      access_token: "sb_oat_renewed",
+      refresh_token: "sb_ort_renewed",
     });
   });
 
-  it("should serve the stored token without refreshing while it is fresh", async () => {
-    const state = { oauthAccessToken: "sb_oat_current", oauthExpiresAt: inSeconds(600) };
+  it("should renew once for concurrent requests", async () => {
+    const endpoint = tokenEndpoint(renewsTo("sb_oat_renewed"));
+    const provideToken = await providerFor({ expires_at: inSeconds(30) });
 
-    await expect(createOAuthTokenProvider("eu", state)()).resolves.toBe("sb_oat_current");
-    expect(refreshOAuthTokens).not.toHaveBeenCalled();
+    const tokens = await Promise.all(Array.from({ length: 5 }, () => provideToken({})));
+
+    expect(tokens).toEqual(Array(5).fill("sb_oat_renewed"));
+    expect(endpoint.calls).toBe(1);
   });
 
-  it("should wait for a refresh when the token is about to expire", async () => {
-    refreshOAuthTokens.mockResolvedValue(refreshedTo("sb_oat_new"));
-    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(30) };
+  it("should use the tokens another process renewed instead of renewing them again", async () => {
+    const endpoint = tokenEndpoint(renewsTo("sb_oat_mine"));
+    const provideToken = await providerFor({ expires_at: inSeconds(30) });
+    seedOAuthSession({ tokens: { access_token: "sb_oat_theirs", expires_at: inSeconds(900) } });
 
-    await expect(createOAuthTokenProvider("eu", state)()).resolves.toBe("sb_oat_new");
-    expect(state.oauthAccessToken).toBe("sb_oat_new");
+    await expect(provideToken({})).resolves.toBe("sb_oat_theirs");
+    expect(endpoint.calls).toBe(0);
   });
 
-  it("should keep serving the current token while refreshing in the background", async () => {
-    let completeRefresh: (tokens: OAuthTokens) => void = () => {};
-    refreshOAuthTokens.mockReturnValue(
-      new Promise<OAuthTokens>((resolve) => {
-        completeRefresh = resolve;
-      }),
-    );
-    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(120) };
-    const provideToken = createOAuthTokenProvider("eu", state);
+  describe("when Storyblok refuses the renewal", () => {
+    it.each([
+      ["invalid_grant", 400],
+      ["invalid_client", 401],
+      ["unauthorized_client", 400],
+      ["invalid_scope", 400],
+      ["unsupported_grant_type", 400],
+      ["invalid_request", 400],
+    ])("should end the login on %s", async (code, status) => {
+      tokenEndpoint(() => HttpResponse.json({ error: code }, { status }));
+      const provideToken = await providerFor({ expires_at: inSeconds(30) });
 
-    // The request is served immediately, without waiting for the refresh.
-    await expect(provideToken()).resolves.toBe("sb_oat_old");
-    await expect(provideToken()).resolves.toBe("sb_oat_old");
-    expect(refreshOAuthTokens).toHaveBeenCalledTimes(1);
+      const error = await failureOf(provideToken({}));
 
-    completeRefresh(refreshedTo("sb_oat_new"));
-    await vi.waitFor(() => expect(state.oauthAccessToken).toBe("sb_oat_new"));
-    await expect(provideToken()).resolves.toBe("sb_oat_new");
+      expect(error).toBeInstanceOf(OAuthLoginEndedError);
+      expect(error.message).toContain(code);
+      expect(error.message).toContain(
+        "Run `storyblok logout`, then `storyblok login --oauth --region eu`.",
+      );
+    });
+
+    it("should fail later requests with the same error without asking Storyblok again", async () => {
+      const endpoint = tokenEndpoint(() =>
+        HttpResponse.json({ error: "invalid_grant" }, { status: 400 }),
+      );
+      const provideToken = await providerFor({ expires_at: inSeconds(30) });
+
+      const first = await failureOf(provideToken({}));
+      const second = await failureOf(provideToken({}));
+
+      expect(second).toBe(first);
+      expect(endpoint.calls).toBe(1);
+    });
   });
 
-  it("should not fail a request when the background refresh fails", async () => {
-    refreshOAuthTokens.mockRejectedValue(new Error("network down"));
-    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(120) };
+  describe("when the renewal fails temporarily", () => {
+    it.each([
+      ["a server error", () => new HttpResponse("Bad Gateway", { status: 502 })],
+      ["a rate limit", () => new HttpResponse("Too Many Requests", { status: 429 })],
+      ["a timeout", () => HttpResponse.json({ error: "timeout" }, { status: 408 })],
+      ["a client error without an OAuth code", () => HttpResponse.json({}, { status: 400 })],
+      ["a network error", () => HttpResponse.error()],
+    ])("should keep serving the current token after %s until it expires", async (_, response) => {
+      tokenEndpoint(response);
+      const provideToken = await providerFor({ expires_at: inSeconds(30) });
 
-    await expect(createOAuthTokenProvider("eu", state)()).resolves.toBe("sb_oat_old");
+      await expect(provideToken({})).resolves.toBe("sb_oat_current");
+    });
+
+    it("should fail once the token expired, without ending the login", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      tokenEndpoint(() => new HttpResponse("Service Unavailable", { status: 503 }));
+      const provideToken = await providerFor({ expires_at: inSeconds(30) });
+      vi.setSystemTime(Date.now() + 31_000);
+
+      const error = await failureOf(provideToken({}));
+
+      expect(error).not.toBeInstanceOf(OAuthLoginEndedError);
+      expect(error.message).toMatch(/could not renew the OAuth login .*temporary.*try again/i);
+
+      tokenEndpoint(renewsTo("sb_oat_renewed"));
+      await expect(provideToken({})).resolves.toBe("sb_oat_renewed");
+    });
   });
 
-  it("should keep serving the current token when a refresh fails before it expires", async () => {
-    refreshOAuthTokens.mockRejectedValue(new Error("Token endpoint error (502)"));
-    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(30) };
-    const provideToken = createOAuthTokenProvider("eu", state);
+  describe('when the login has no refresh token ("Stay connected" was off)', () => {
+    it("should serve the token until it expires without asking Storyblok", async () => {
+      const endpoint = tokenEndpoint(renewsTo("sb_oat_renewed"));
+      const provideToken = await providerFor({
+        refresh_token: undefined,
+        expires_at: inSeconds(5),
+      });
 
-    const tokens = await Promise.all(Array.from({ length: 10 }, () => provideToken()));
+      await expect(provideToken({})).resolves.toBe("sb_oat_current");
+      expect(endpoint.calls).toBe(0);
+    });
 
-    expect(tokens).toEqual(Array.from({ length: 10 }, () => "sb_oat_old"));
+    it("should end the login once the token expired", async () => {
+      const provideToken = await providerFor({
+        refresh_token: undefined,
+        expires_at: inSeconds(-1),
+      });
+
+      const error = await failureOf(provideToken({}));
+
+      expect(error).toBeInstanceOf(OAuthLoginEndedError);
+      expect(error.message).toContain('authorized without "Stay connected"');
+      expect(error.message).toContain(
+        "Run `storyblok logout`, then `storyblok login --oauth --region eu`",
+      );
+    });
   });
 
-  it("should fail when a refresh fails after the token expired", async () => {
-    refreshOAuthTokens.mockRejectedValue(new Error("Token endpoint error (502)"));
-    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(-1) };
+  describe("when the API rejects the token", () => {
+    it("should hand out the tokens another process rotated to", async () => {
+      const endpoint = tokenEndpoint(renewsTo("sb_oat_mine"));
+      const provideToken = await providerFor({});
+      seedOAuthSession({ tokens: { access_token: "sb_oat_rotated" } });
 
-    await expect(createOAuthTokenProvider("eu", state)()).rejects.toThrow("Token endpoint error");
-  });
+      await expect(provideToken({ rejectedToken: "sb_oat_current" })).resolves.toBe(
+        "sb_oat_rotated",
+      );
+      expect(endpoint.calls).toBe(0);
+    });
 
-  it("should report a failed refresh to the user, once, as well as throwing", async () => {
-    refreshOAuthTokens.mockRejectedValue(
-      new OAuthSessionExpiredError(
-        "Your OAuth login has expired or was revoked. Run `storyblok logout`, then `storyblok login --oauth`.",
-      ),
-    );
-    const { getUI } = await import("../ui");
-    const warn = vi.spyOn(getUI(), "warn").mockImplementation(() => {});
-    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(10) };
-    const provideToken = createOAuthTokenProvider("eu", state);
+    it("should renew a stored token that is still valid", async () => {
+      tokenEndpoint(renewsTo("sb_oat_renewed"));
+      const provideToken = await providerFor({});
 
-    await expect(provideToken()).rejects.toThrow("storyblok login");
-    await expect(provideToken()).rejects.toThrow("storyblok login");
+      await expect(provideToken({ rejectedToken: "sb_oat_current" })).resolves.toBe(
+        "sb_oat_renewed",
+      );
+    });
 
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain("storyblok login --oauth");
-    warn.mockRestore();
-  });
+    it("should end a login without a refresh token as revoked", async () => {
+      const provideToken = await providerFor({ refresh_token: undefined });
 
-  it("should surface a session that can no longer be refreshed before the token expires", async () => {
-    refreshOAuthTokens.mockRejectedValue(
-      new OAuthSessionExpiredError(
-        "Your OAuth login has expired or was revoked. Run `storyblok logout`, then `storyblok login --oauth`.",
-      ),
-    );
-    const state = { oauthAccessToken: "sb_oat_old", oauthExpiresAt: inSeconds(10) };
+      const error = await failureOf(provideToken({ rejectedToken: "sb_oat_current" }));
 
-    await expect(createOAuthTokenProvider("eu", state)()).rejects.toThrow(
-      "storyblok login --oauth",
-    );
+      expect(error).toBeInstanceOf(OAuthLoginEndedError);
+      expect(error.message).toContain("revoked or is no longer valid");
+    });
   });
 });

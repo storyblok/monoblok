@@ -53,11 +53,15 @@ storyblok login --token PERSONAL_ACCESS_TOKEN --region us
 storyblok login --oauth
 ```
 
-One OAuth login covers the authorized spaces in every region except China: the CLI sends each
-request to the region the space belongs to. OAuth login is not available in China; log in there with
-`storyblok login --token <token> --region cn`. Without `--region`, `login --oauth` asks for the
-region in an interactive terminal and logs in to `eu` otherwise. `storyblok create` creates new
-spaces in the region you logged in to.
+One OAuth login covers the authorized spaces in Europe, United States, Canada, and Australia: the
+CLI sends each request to the region the space belongs to. OAuth login is not available in China;
+log in there with `storyblok login --token <token> --region cn`. Without `--region`, `login --oauth`
+asks for the region in an interactive terminal and logs in to `eu` otherwise. `storyblok create`
+creates new spaces in the region you logged in to.
+
+Keep **Stay connected** selected on the consent page. Without it, the login ends when its access
+token expires, after about 15 minutes. A personal access token, stored or set through
+`STORYBLOK_LOGIN`/`STORYBLOK_TOKEN`, takes precedence over an OAuth login; the CLI warns about it.
 
 The CLI ships with its own OAuth app, so there is nothing to configure. The app's client secret is
 visible in the published package by design: PKCE protects the login, not the secret. To authorize

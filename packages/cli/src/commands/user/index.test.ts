@@ -63,25 +63,23 @@ describe("userCommand", () => {
     );
   });
 
-  it("should fetch the user with the OAuth access token for an OAuth session", async () => {
-    // Far-future expiry so the program preAction hook does not attempt a token refresh.
+  it("should fetch the user with the OAuth token provider for an OAuth session", async () => {
+    const oauthTokenProvider = async () => "oat-token";
     const oauthState = {
       isLoggedIn: true,
       region: "eu" as const,
       authType: "oauth" as const,
-      oauthAccessToken: "oat-token",
-      oauthExpiresAt: "2099-01-01T00:00:00.000Z",
+      oauthTokenProvider,
       envLogin: false,
     };
     vi.mocked(session().initializeSession).mockImplementation(async () => {
       session().state = { ...oauthState };
     });
-    session().state = { ...oauthState };
     vi.mocked(getUser).mockResolvedValue(mockUser);
 
     await userCommand.parseAsync(["node", "test"]);
 
-    expect(getUser).toHaveBeenCalledWith({ oauthToken: "oat-token" }, "eu");
+    expect(getUser).toHaveBeenCalledWith({ oauthToken: oauthTokenProvider }, "eu");
   });
 
   it("should show an error if the user is not logged in", async () => {

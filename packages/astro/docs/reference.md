@@ -16,6 +16,9 @@ The package doesn’t fetch content. Fetch stories with your own client, such as
 [@storyblok/api-client](https://www.storyblok.com/docs/libraries/js/content-delivery-api-client),
 and render them with the `StoryblokBlock` component returned by `defineStoryblokBlocks()`.
 
+To upgrade from version 8.x, 9.x, or 10.x, follow the
+[migration guide](https://www.storyblok.com/docs/libraries/js/astro-sdk/migration-from-v8).
+
 ## Requirements
 
 - **Astro** version 5, 6, or 7

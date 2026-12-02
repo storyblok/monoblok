@@ -744,6 +744,12 @@ client.getStories({token: 'public'...}).then(publicResponse => ... ).catch()
 - Do you have questions about Storyblok or you need help?
   [Join our Discord Community](https://storyblok.com/join-discord).
 
+## Versioning
+
+This package follows [Semantic Versioning](https://semver.org/). Before you upgrade to a new major
+version, read the migration guide in the
+[package documentation](https://www.storyblok.com/docs/libraries/js/universal-api-client).
+
 ## Contributing
 
 Please see our

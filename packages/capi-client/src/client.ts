@@ -246,7 +246,8 @@ export interface CacheConfig {
    * - `'manual'`: a version change never invalidates a cached entry, and the client never
    *   checks the known `cv` (see `cv`); call `client.flushCache()` explicitly, for example
    *   from a webhook. A newer `cv` the client learns, e.g. from a draft read, still applies to
-   *   requests that miss the cache, while cached entries serve the old snapshot until then.
+   *   requests that miss the cache, while cached entries keep serving the old snapshot until
+   *   `flushCache()`.
    *
    * In either mode, a response that was in flight across a publish or a `flushCache()` is
    * not cached. One issued before any `cv` was known is caught only by a moved space
@@ -335,9 +336,9 @@ export interface ContentApiClientConfig<
    * Keep `response.url`: the client learns the current `cv` from the URL the API redirected a
    * request to. A rebuilt `Response` (e.g. `new Response(r.body, r)`) drops it; then only
    * story responses teach a `cv`, from their body, and an app that reads no stories caches with
-   * TTL-only invalidation, which the `cv` check doesn't change. Interceptors and
-   * framework caches that rebuild the `Response` do the same, e.g. Next.js `cacheComponents`
-   * prerender caches return `url: ""`.
+   * TTL-only invalidation and never checks the `cv`. Interceptors and framework caches that
+   * rebuild the `Response` do the same, e.g. Next.js `cacheComponents` prerender caches return
+   * `url: ""`.
    *
    * @default globalThis.fetch
    */
@@ -518,8 +519,8 @@ export const createApiClientBase = <
     }),
   );
 
-  // The URLs of an error response and its request, which a `ClientError` doesn't carry, for
-  // the `cv` it was redirected to.
+  // `ClientError` doesn't carry the response URL, which holds the `cv` an error response was
+  // redirected to.
   const errorResponseUrls = new WeakMap<ClientError, { request?: string; response: string }>();
 
   client.interceptors.error.use(
@@ -807,9 +808,8 @@ export const createApiClientBase = <
 
     if (!cacheEnabled) {
       // No `cv` is attached: on `/cdn/spaces/me` it would fragment the edge cache polling
-      // depends on, and drafts ignore it. A draft's `cv` is still a publish signal, the
-      // only one for apps that never poll `/cdn/spaces/me`. Drafts come from the origin, so
-      // their `cv` is current; other uncached responses teach none.
+      // depends on, and drafts ignore it. A draft's `cv` is still a publish signal. Drafts
+      // come from the origin, so their `cv` is current; other uncached responses teach none.
       const versionsAtIssue = readVersions(cacheProvider, watermarksKey);
       // Awaited after the request; prevents an unhandled rejection meanwhile.
       versionsAtIssue.catch(() => undefined);

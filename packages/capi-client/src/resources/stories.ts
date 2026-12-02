@@ -696,9 +696,8 @@ export function createStoriesResource<
   };
 
   /**
-   * The query follow-up requests send: under `cv: 'auto'`, a read that went out without a `cv`,
-   * cold or checking the known one, passes on the `cv` its response reported, so they read the
-   * same snapshot.
+   * Under `cv: 'auto'`, follow-up requests send the `cv` the story response reported, so they
+   * read its snapshot.
    */
   const snapshotQuery = (
     requestQuery: Record<string, unknown>,

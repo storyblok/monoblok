@@ -2,8 +2,18 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { getMapiClient } from "../../api";
-import { downloadFile, fetchAllSpaceAssetIds, transferAsset, transferAssets } from "./actions";
-import { APIError } from "../../utils/error/api-error";
+import {
+  downloadFile,
+  fetchAllSpaceAssetIds,
+  getSharedAsset,
+  getSharedAssetFolder,
+  transferAsset,
+  transferAssets,
+} from "./actions";
+import { makeGetAssetAPITransport } from "./streams";
+import { APIError, isFatalCredentialError } from "../../utils/error/api-error";
+import { OAuthLoginEndedError } from "../../lib/oauth/token-provider";
+import { resetCredentialContext, setCredentialContext } from "../../utils/error/credential-context";
 
 const server = setupServer();
 
@@ -103,6 +113,47 @@ describe("fetchAllSpaceAssetIds", () => {
   });
 });
 
+describe("a space the OAuth login's API cannot find", () => {
+  const provideToken = async () => "sb_oat_x";
+
+  beforeEach(() => {
+    getMapiClient({ oauthToken: provideToken, region: "eu" });
+    setCredentialContext({ kind: "oauth", credential: provideToken, region: "eu" });
+    server.use(
+      http.get("https://*/v1/spaces/:spaceId/assets", () =>
+        HttpResponse.json(["This record could not be found"], { status: 404 }),
+      ),
+    );
+  });
+  afterEach(() => resetCredentialContext());
+
+  it("should suggest a token login for a space ID that may belong to China", async () => {
+    const error = await fetchAllSpaceAssetIds("123").catch((e) => e);
+
+    expect(error.message).toContain(
+      "Space 123 may be in China, which needs a token login. Run `storyblok logout`, then `storyblok login --token <token> --region cn`.",
+    );
+  });
+
+  it("should not suggest China for a space ID that names its region", async () => {
+    const usSpace = "1500000";
+    const error = await fetchAllSpaceAssetIds(usSpace).catch((e) => e);
+
+    expect(error.code).toBe(404);
+    expect(error.message).not.toContain("China");
+  });
+
+  it("should not suggest China for a personal access token", async () => {
+    getMapiClient({ personalAccessToken: "valid-token", region: "eu" });
+    setCredentialContext({ kind: "pat", credential: "valid-token", region: "eu" });
+
+    const error = await fetchAllSpaceAssetIds("123").catch((e) => e);
+
+    expect(error.code).toBe(404);
+    expect(error.message).not.toContain("China");
+  });
+});
+
 describe("transferAssets", () => {
   it("should report progress once per asset and preserve input order", async () => {
     server.use(
@@ -144,6 +195,33 @@ describe("transferAssets", () => {
     expect(results.find((r) => r.assetId === 2)?.status).toBe("failed");
     expect(results.filter((r) => r.status === "transferred")).toHaveLength(2);
   });
+
+  it("should send no transfer still waiting for the rate limit after a permission error", async () => {
+    getMapiClient({ personalAccessToken: "valid-token", region: "eu", rateLimit: 2 });
+    setCredentialContext({ kind: "pat", credential: "valid-token" });
+    const convertRequests: number[] = [];
+    server.use(
+      http.post(
+        "https://mapi.storyblok.com/v1/spaces/123/assets/:assetId/convert",
+        ({ params }) => {
+          convertRequests.push(Number(params.assetId));
+          return HttpResponse.json(
+            { error: "Insufficient scope: assets:write is required" },
+            { status: 403 },
+          );
+        },
+      ),
+    );
+
+    try {
+      const results = await transferAssets("123", [1, 2, 3, 4, 5, 6], 7);
+
+      expect(convertRequests.length).toBeLessThan(3);
+      expect(results.every((r) => r.status !== "transferred")).toBe(true);
+    } finally {
+      resetCredentialContext();
+    }
+  });
 });
 
 describe("downloadFile", () => {
@@ -169,5 +247,30 @@ describe("downloadFile", () => {
     await expect(downloadFile("../../etc/passwd")).rejects.toThrow(
       "only http(s) URLs are supported",
     );
+  });
+});
+
+describe("single asset lookups with an OAuth login that has ended", () => {
+  const LOGIN_ENDED =
+    "Your OAuth login is no longer valid. Run `storyblok logout`, then `storyblok login --oauth --region eu` to log in again.";
+
+  beforeEach(() => {
+    getMapiClient({
+      oauthToken: async () => {
+        throw new OAuthLoginEndedError(LOGIN_ENDED);
+      },
+      region: "eu",
+    });
+  });
+
+  it.each([
+    ["an asset", () => makeGetAssetAPITransport({ spaceId: "123" })(42)],
+    ["a library asset", () => getSharedAsset(42, { spaceId: "123" })],
+    ["a library folder", () => getSharedAssetFolder(42, { spaceId: "123" })],
+  ])("should stop with the remedy when looking up %s", async (_, lookUp) => {
+    const error = await lookUp().catch((e) => e);
+
+    expect(error.message).toBe(LOGIN_ENDED);
+    expect(isFatalCredentialError(error)).toBe(true);
   });
 });

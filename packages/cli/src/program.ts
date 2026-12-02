@@ -20,8 +20,10 @@ import { FileTransport } from "./lib/logger/logger-transport-file";
 import { ConsoleTransport } from "./lib/logger/logger-transport-console";
 import { getRunFileName, resolveCommandPath } from "./utils/filesystem";
 import { session, warnIfOAuthLoginShadowed } from "./session";
+import { assertOAuthRegionCovered, isRegionGuardExempt } from "./lib/oauth/region-guard";
 import { assertSpaceAllowed } from "./lib/oauth/space-guard";
 import { configureMapiClientForSession } from "./session-client";
+import { setCredentialContext } from "./utils/error/credential-context";
 import {
   applyConfigToCommander,
   getCommandAncestry,
@@ -31,6 +33,15 @@ import {
 } from "./lib/config";
 
 const packageJson = getPackageJson();
+
+/** The top-level command name (`stories` for `storyblok stories pull`). */
+function getRootCommandName(command: Command): string {
+  let current = command;
+  while (current.parent?.parent) {
+    current = current.parent as Command;
+  }
+  return current.name();
+}
 
 /** Config, session, logger, UI and reporter, in that order, before a command's action runs. */
 async function initializeRun(targetCommand: Command): Promise<void> {
@@ -47,17 +58,32 @@ async function initializeRun(targetCommand: Command): Promise<void> {
 
   const { state, initializeSession } = session();
   await initializeSession();
-  configureMapiClientForSession(state, resolvedConfig.region);
   if (targetCommand.name() !== commands.LOGOUT) {
     await warnIfOAuthLoginShadowed(state);
   }
 
-  // Guard OAuth sessions against operating on spaces outside their consent grant.
-  // A thrown CommandError here propagates out of the preAction hook, rejecting
-  // `program.parseAsync()` in index.ts, which handles it once at the top level.
+  // Stop before any request when the OAuth login can't reach the requested region or
+  // space. A thrown CommandError rejects `program.parseAsync()` in index.ts, which
+  // handles it once at the top level.
   if (state.authType === "oauth" && state.region) {
+    if (!isRegionGuardExempt(getRootCommandName(targetCommand))) {
+      assertOAuthRegionCovered(resolvedConfig.region, state.region);
+    }
     assertSpaceAllowed(targetCommand.optsWithGlobals().space, state.oauthSpaces, state.region);
   }
+
+  configureMapiClientForSession(state, resolvedConfig.region);
+
+  // Tell the error layer which credential is in play so 401/403 responses can name
+  // the right remedy. Set for every credential kind, including none at all.
+  setCredentialContext({
+    kind: state.authType ?? "unknown",
+    spaces: state.oauthSpaces,
+    space: targetCommand.optsWithGlobals().space,
+    fromEnvironment: state.envLogin,
+    credential: state.authType === "oauth" ? state.oauthTokenProvider : state.password,
+    region: state.region,
+  });
 
   // Step 2: Setup logging, UI, and reporting with resolved config
   const options = targetCommand.optsWithGlobals();

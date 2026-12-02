@@ -1,10 +1,13 @@
 import { createApiClient } from "@storyblok/api-client";
 import { getMapiClient } from "../../api";
 import { createPipelineBackpressureLock } from "../../utils/backpressure-lock";
-import { handleAPIError } from "../../utils/error/api-error";
+import {
+  handleAPIError,
+  isFatalCredentialError,
+  requestFailure,
+} from "../../utils/error/api-error";
 import { getResponseStatus, toError } from "../../utils/error/error";
 import { redactClientError } from "../../utils/error/redact";
-import { FetchError } from "../../utils/fetch";
 import { fetchAllPages } from "../../utils/pagination";
 import type { RegionCode } from "../../constants";
 import { isRemoteSource } from "./utils";
@@ -190,7 +193,9 @@ export const getSignedAssetUrl = async (
 
     return signedUrl;
   } catch (maybeError) {
-    handleAPIError("pull_asset", redactClientError(maybeError));
+    handleAPIError("pull_asset", redactClientError(maybeError), undefined, {
+      kind: "asset_token",
+    });
   }
 };
 
@@ -363,11 +368,13 @@ export const transferAsset = async (
   spaceId: string,
   assetId: number,
   folderId: number,
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<Asset> => {
   try {
     const { data } = await getMapiClient().assets.convertToShared(assetId, {
       path: { space_id: Number(spaceId) },
       query: { target_asset_folder_id: folderId },
+      signal,
       throwOnError: true,
     });
     return data;
@@ -386,7 +393,8 @@ export const transferAsset = async (
 
 export interface TransferResult {
   assetId: number;
-  status: "transferred" | "failed";
+  /** `not_sent`: an earlier transfer hit a credential failure before this one was sent. */
+  status: "transferred" | "failed" | "not_sent";
   filename?: string;
   reason?: string;
 }
@@ -420,6 +428,8 @@ export const transferAssets = async (
   const lock = createPipelineBackpressureLock();
   const results: TransferResult[] = [];
   let completed = 0;
+  // Also aborts the transfers waiting for the rate limit.
+  const credentialFailure = new AbortController();
 
   for (let start = 0; start < assetIds.length; start += TRANSFER_CHUNK_SIZE) {
     const chunk = assetIds.slice(start, start + TRANSFER_CHUNK_SIZE);
@@ -427,11 +437,19 @@ export const transferAssets = async (
       chunk.map(async (assetId): Promise<TransferResult> => {
         await lock.acquire();
         try {
-          const asset = await transferAsset(spaceId, assetId, folderId);
+          if (credentialFailure.signal.aborted) {
+            return { assetId, status: "not_sent" };
+          }
+          const asset = await transferAsset(spaceId, assetId, folderId, {
+            signal: credentialFailure.signal,
+          });
           callbacks.onSuccess?.({ assetId, filename: asset.filename });
           return { assetId, status: "transferred", filename: asset.filename };
         } catch (maybeError) {
           const error = toError(maybeError);
+          if (isFatalCredentialError(error) && !credentialFailure.signal.aborted) {
+            credentialFailure.abort(error);
+          }
           callbacks.onError?.(error, assetId);
           return { assetId, status: "failed", reason: error.message };
         } finally {
@@ -523,7 +541,7 @@ export const fetchSharedAssetFolders = async ({
     }
     return { asset_folders: all.filter((folder) => keep.has(folder.id)) };
   } catch (maybeError) {
-    handleAPIError("pull_shared_asset_folders", toError(maybeError));
+    handleAPIError("list_shared_asset_folders", toError(maybeError));
   }
 };
 
@@ -578,21 +596,21 @@ export const updateSharedAssetFolder = async (
 // resource as a normal "not found" and rely on `undefined`. We therefore
 // inspect `response.ok` by hand and only fail on non-404 errors.
 export const getSharedAssetFolder = async (folderId: number, { spaceId }: { spaceId: string }) => {
-  const { data, response } = await getMapiClient().sharedAssetFolders.get(folderId, {
+  const { data, error, response } = await getMapiClient().sharedAssetFolders.get(folderId, {
     path: { space_id: Number(spaceId) },
   });
   if (!response.ok && response.status !== 404) {
-    handleAPIError("pull_shared_asset_folder", new FetchError(response.statusText, response));
+    handleAPIError("pull_shared_asset_folder", requestFailure({ error, response }));
   }
   return data?.shared_asset_folder;
 };
 
 export const getSharedAsset = async (assetId: number, { spaceId }: { spaceId: string }) => {
-  const { data, response } = await getMapiClient().sharedAssets.get(assetId, {
+  const { data, error, response } = await getMapiClient().sharedAssets.get(assetId, {
     path: { space_id: Number(spaceId) },
   });
   if (!response.ok && response.status !== 404) {
-    handleAPIError("pull_shared_asset", new FetchError(response.statusText, response));
+    handleAPIError("pull_shared_asset", requestFailure({ error, response }));
   }
   return data;
 };

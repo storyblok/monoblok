@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
 import "../index";
@@ -40,6 +40,26 @@ const preconditions = {
         HttpResponse.json({ error: "Forbidden" }, { status: 403 }),
       ),
     );
+  },
+  lacksPermissionToTransfer({ space = DEFAULT_SPACE }: { space?: string } = {}) {
+    const transferRequests: number[] = [];
+    server.use(
+      http.post(
+        `https://mapi.storyblok.com/v1/spaces/${space}/assets/:assetId/convert`,
+        async ({ params }) => {
+          transferRequests.push(Number(params.assetId));
+          // Every request but the first is still in flight when the first one fails.
+          if (transferRequests.length > 1) {
+            await delay(50);
+          }
+          return HttpResponse.json(
+            { error: "Insufficient scope: assets:write is required" },
+            { status: 403 },
+          );
+        },
+      ),
+    );
+    return transferRequests;
   },
   canListAssets(
     assets: Array<{ id: number }>,
@@ -212,6 +232,29 @@ describe("assets transfer command", () => {
       expect.stringContaining("0 transferred, 3 failed (of 3)"),
     );
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("3 assets"));
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should stop transferring when the credential lacks a permission", async () => {
+    const assetIds = Array.from({ length: 25 }, (_, index) => String(100 + index));
+    const transferRequests = preconditions.lacksPermissionToTransfer();
+
+    await assetsCommand.parseAsync([
+      "node",
+      "test",
+      "transfer",
+      ...assetIds,
+      "--space",
+      DEFAULT_SPACE,
+      "--folder-id",
+      "7",
+    ]);
+
+    expect(transferRequests.length).toBeLessThan(assetIds.length);
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/\d+ not sent \(of 25\)/));
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('is missing the "assets:write" scope'),
+    );
     expect(process.exitCode).toBe(1);
   });
 

@@ -12,6 +12,11 @@ import { getActiveConfig } from "../../../../lib/config";
 import { getUI } from "../../../../lib/ui";
 import type { ProgressBar } from "../../../../lib/ui";
 import { getLogger } from "../../../../lib/logger/logger";
+import { isFatalCredentialError } from "../../../../utils/error/api-error";
+
+function findCredentialFailure(results: PushResults): unknown {
+  return results.failed.map(({ error }) => error).find(isFatalCredentialError);
+}
 
 // =============================================================================
 // RESOURCE PROCESSING
@@ -77,6 +82,10 @@ export async function processAllResources(
       } else {
         const levelResults = await processLevel(level.nodes, graph, space, backpressure, bars);
         mergeResults(results, levelResults);
+      }
+      const credentialFailure = findCredentialFailure(results);
+      if (credentialFailure) {
+        throw credentialFailure;
       }
     }
     const linkResults = await linkPendingPresets(graph, space);
@@ -229,13 +238,18 @@ async function processLevel(
   );
   const promises: Promise<NodeProcessingResult>[] = [];
 
+  let credentialFailed = false;
   for (let i = 0; i < level.length; i++) {
     const nodeId = level[i];
 
     // Wait for an available slot
     const slotIndex = i % backpressure;
     if (i >= backpressure && semaphore[slotIndex]) {
-      await semaphore[slotIndex];
+      const settled = await semaphore[slotIndex];
+      credentialFailed ||= isFatalCredentialError(settled.error);
+    }
+    if (credentialFailed) {
+      break;
     }
 
     // Start processing the node

@@ -1,4 +1,3 @@
-import { APIError } from "../../../utils/error";
 import { FailureReasonGroup } from "../../../utils/failure-reason-group";
 
 /** A story that couldn't be fetched, migrated, or updated, as written to the report. */
@@ -37,12 +36,4 @@ export function listFailedStories(failed: FailedStoryReport[]): string[] {
     );
   }
   return group.toListLines("migrate", ["story", "stories"]);
-}
-
-/**
- * Whether an error would fail every remaining story the same way (revoked
- * credentials), so continuing the run would only repeat it for each story.
- */
-export function isSystemicError(error: unknown): error is APIError {
-  return error instanceof APIError && error.errorId === "unauthorized";
 }

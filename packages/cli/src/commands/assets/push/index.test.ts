@@ -471,6 +471,16 @@ const preconditions = {
       [filePath]: content,
     });
   },
+  forbidsLibraryDiscovery({
+    space = DEFAULT_SPACE,
+    error = "This endpoint does not support this token type",
+  }: { space?: string; error?: string } = {}) {
+    server.use(
+      http.get(`https://mapi.storyblok.com/v1/spaces/${space}/shared_asset_folders`, () =>
+        HttpResponse.json({ error }, { status: 403 }),
+      ),
+    );
+  },
   hasLibraries(
     libraries: { id: number; name: string; accessLevel: "read" | "write" }[],
     { space = DEFAULT_SPACE }: { space?: string } = {},
@@ -2583,6 +2593,69 @@ describe("assets push command", () => {
       expect(
         stderrCalls.some((msg: unknown) => typeof msg === "string" && msg.includes("ENOENT")),
       ).toBe(false);
+    });
+
+    it.each([
+      "This endpoint does not support this token type",
+      "Insufficient scope: asset_folders:read is required",
+    ])(
+      "should push space assets and warn when library discovery is refused with %j",
+      async (error) => {
+        preconditions.forbidsLibraryDiscovery({ error });
+        const asset = makeMockAsset();
+        preconditions.canLoadFolders([]);
+        preconditions.canLoadAssets([asset]);
+        preconditions.canUpsertRemoteAssets([asset]);
+
+        await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+        expect(console.warn).toHaveBeenCalledWith(
+          expect.stringContaining("Shared libraries are unavailable"),
+        );
+        expect(process.exitCode).toBe(0);
+      },
+    );
+
+    it("should name the missing permission and the remedy when library discovery lacks it", async () => {
+      preconditions.forbidsLibraryDiscovery({
+        error: "Insufficient scope: asset_folders:read is required",
+      });
+      const asset = makeMockAsset();
+      preconditions.canLoadFolders([]);
+      preconditions.canLoadAssets([asset]);
+      preconditions.canUpsertRemoteAssets([asset]);
+
+      await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+      expect(console.warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'Shared libraries are unavailable, so only space assets are pushed. Your personal access token is missing the "asset_folders:read" scope.',
+        ),
+      );
+    });
+
+    it("should fail when libraries were explicitly requested but are forbidden", async () => {
+      preconditions.forbidsLibraryDiscovery();
+
+      await assetsCommand.parseAsync([
+        "node",
+        "test",
+        "push",
+        "--space",
+        DEFAULT_SPACE,
+        "--target",
+        "shared",
+      ]);
+
+      expect(
+        vi
+          .mocked(console.error)
+          .mock.calls.flat()
+          .some(
+            (arg) => typeof arg === "string" && arg.includes("This command is not available with"),
+          ),
+      ).toBe(true);
+      expect(process.exitCode).toBe(1);
     });
   });
 });

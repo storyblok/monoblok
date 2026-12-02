@@ -3,7 +3,6 @@ import { connect } from "node:net";
 import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
 import { OAUTH_CALLBACK_TIMEOUT_MS } from "./constants";
-import { describePortConflict } from "./port";
 import { toPrintable } from "./printable";
 import { loginCommandFor } from "./space-guard";
 
@@ -29,6 +28,18 @@ const acceptsConnections = (host: string, port: number): Promise<boolean> =>
 const isPortTaken = async (port: number): Promise<boolean> => {
   const results = await Promise.all(LOOPBACK_HOSTS.map((host) => acceptsConnections(host, port)));
   return results.includes(true);
+};
+
+// The OAuth app registers one exact redirect URI, so the CLI cannot fall back to a free port.
+const portConflict = (port: number, loginCommand: string): CommandError => {
+  const findHolder =
+    process.platform === "win32"
+      ? `netstat -ano -p TCP | findstr :${port}`
+      : `lsof -nP -iTCP:${port} -sTCP:LISTEN`;
+  return new CommandError(
+    `Port ${port} is already in use, so the CLI cannot receive the OAuth callback. ` +
+      `Find the process with \`${findHolder}\`, stop it, and run \`${loginCommand}\` again.`,
+  );
 };
 
 const page = (heading: string, message: string): string =>
@@ -73,7 +84,7 @@ export const startCallbackServer = async (
 ): Promise<CallbackListener> => {
   const loginCommand = loginCommandFor(region);
   if (await isPortTaken(port)) {
-    throw new CommandError(await describePortConflict(port, loginCommand));
+    throw portConflict(port, loginCommand);
   }
 
   return new Promise((ready, failToStart) => {
@@ -140,10 +151,7 @@ export const startCallbackServer = async (
       clearTimeout(timer);
       const reject = listening ? failCallback : failToStart;
       if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") {
-        describePortConflict(port, loginCommand).then(
-          (message) => reject(new CommandError(message)),
-          () => reject(err),
-        );
+        reject(portConflict(port, loginCommand));
         return;
       }
       reject(err);

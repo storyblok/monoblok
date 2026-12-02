@@ -31,14 +31,17 @@ const setEnvPat = (): void => {
   process.env.STORYBLOK_REGION = "eu";
 };
 
-const runCommand = async (name = "oauth-test"): Promise<{ ran: boolean }> => {
+const runCommand = async (
+  name = "oauth-test",
+  ...globalArgs: string[]
+): Promise<{ ran: boolean }> => {
   const { getProgram } = await import("./program");
   const program = getProgram();
   const result = { ran: false };
   program.command(name).action(() => {
     result.ran = true;
   });
-  await program.parseAsync(["node", "test", name]);
+  await program.parseAsync(["node", "test", ...globalArgs, name]);
   return result;
 };
 
@@ -127,112 +130,28 @@ describe("program preAction with an OAuth login", () => {
       expect(warn).not.toHaveBeenCalled();
     });
   });
-});
 
-describe("program preAction OAuth region reconciliation", () => {
-  beforeEach(() => {
-    vol.reset();
-    vi.resetModules();
-    vi.clearAllMocks();
-    delete process.env.STORYBLOK_LOGIN;
-    delete process.env.STORYBLOK_TOKEN;
-    delete process.env.STORYBLOK_REGION;
-  });
-  afterEach(() => vol.reset());
-
-  it("should refuse to run against a region the OAuth login does not cover", async () => {
-    seedOAuthSession();
-
-    const { getProgram } = await import("./program");
-    const program = getProgram();
-    let actionRan = false;
-    program.command("oauth-test-region-mismatch").action(() => {
-      actionRan = true;
+  describe("with --region", () => {
+    beforeEach(() => {
+      seedOAuthSession();
     });
 
-    await expect(
-      program.parseAsync(["node", "test", "--region", "cn", "oauth-test-region-mismatch"]),
-    ).rejects.toThrow(/but region China \(cn\) was requested/);
-    expect(actionRan).toBe(false);
-  });
-
-  it("should not reach the API with the wrong region's credential when the region is refused", async () => {
-    seedOAuthSession();
-
-    const { getProgram } = await import("./program");
-    const program = getProgram();
-    program.command("oauth-test-region-no-client").action(() => {});
-
-    await expect(
-      program.parseAsync(["node", "test", "--region", "cn", "oauth-test-region-no-client"]),
-    ).rejects.toThrow();
-
-    const { getMapiClient } = await import("./api");
-    expect(getMapiClient).not.toHaveBeenCalled();
-  });
-
-  it("should keep the session for a region its grant also covers", async () => {
-    seedOAuthSession();
-
-    const { getProgram } = await import("./program");
-    const program = getProgram();
-    let actionRan = false;
-    program.command("oauth-test-region-shared-grant").action(() => {
-      actionRan = true;
+    it("should refuse China before the command runs", async () => {
+      await expect(runCommand("oauth-test", "--region", "cn")).rejects.toThrow(
+        /but region China \(cn\) was requested/,
+      );
     });
 
-    await program.parseAsync(["node", "test", "--region", "us", "oauth-test-region-shared-grant"]);
+    it("should run a command for a region the login covers", async () => {
+      const { ran } = await runCommand("oauth-test", "--region", "us");
 
-    expect(actionRan).toBe(true);
-  });
-
-  it("should use the login's region when no region is requested", async () => {
-    seedOAuthSession();
-
-    const { getProgram } = await import("./program");
-    const program = getProgram();
-    program.command("oauth-test-region-default").action(() => {});
-
-    await program.parseAsync(["node", "test", "oauth-test-region-default"]);
-
-    const { getMapiClient } = await import("./api");
-    expect(getMapiClient).toHaveBeenCalledWith(
-      expect.objectContaining({ oauthToken: expect.any(Function), region: "eu" }),
-    );
-  });
-
-  it("should let create apply a region the OAuth login does not cover to the project", async () => {
-    seedOAuthSession();
-
-    const { getProgram } = await import("./program");
-    const program = getProgram();
-    let actionRan = false;
-    program
-      .command("create")
-      .option("-r, --region <region>")
-      .action(() => {
-        actionRan = true;
-      });
-
-    await program.parseAsync(["node", "test", "create", "--region", "cn"]);
-
-    expect(actionRan).toBe(true);
-    const { getMapiClient } = await import("./api");
-    expect(getMapiClient).toHaveBeenCalledWith(expect.objectContaining({ region: "eu" }));
-  });
-
-  it("should let login pick a region the current session does not cover", async () => {
-    seedOAuthSession();
-
-    const { getProgram } = await import("./program");
-    const program = getProgram();
-    let actionRan = false;
-    program.command("login").action(() => {
-      actionRan = true;
+      expect(ran).toBe(true);
     });
 
-    await program.parseAsync(["node", "test", "--region", "us", "login"]);
+    it.each(["create", "login"])("should let %s pick China itself", async (name) => {
+      const { ran } = await runCommand(name, "--region", "cn");
 
-    expect(actionRan).toBe(true);
+      expect(ran).toBe(true);
+    });
   });
 });

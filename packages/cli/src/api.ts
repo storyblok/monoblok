@@ -7,7 +7,7 @@ import {
 import { getActiveConfig } from "./lib/config";
 import { getTelemetryTraceHeaders } from "./lib/telemetry/run";
 import { routeToSpaceRegion } from "./lib/oauth/space-region";
-import { recordRequestCredential, recordRequestPath } from "./utils/error/credential-context";
+import { recordRequestCredential } from "./utils/error/credential-context";
 
 let instance: ManagementApiClient | null = null;
 let storedConfig: ManagementApiClientConfig | null = null;
@@ -43,11 +43,8 @@ export function createMapiClient(options: ManagementApiClientConfig) {
 
   // Lets the error layer name the remedy for the credential that made a failed request.
   const credential = options.oauthToken ?? options.personalAccessToken;
-  client.interceptors.error.use((error, response, request) => {
+  client.interceptors.error.use((error, response) => {
     recordRequestCredential(credential, error, response);
-    if (request) {
-      recordRequestPath(new URL(request.url).pathname, error, response);
-    }
     return error;
   });
   return client;

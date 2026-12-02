@@ -113,47 +113,6 @@ describe("fetchAllSpaceAssetIds", () => {
   });
 });
 
-describe("a space the OAuth login's API cannot find", () => {
-  const provideToken = async () => "sb_oat_x";
-
-  beforeEach(() => {
-    getMapiClient({ oauthToken: provideToken, region: "eu" });
-    setCredentialContext({ kind: "oauth", credential: provideToken, region: "eu" });
-    server.use(
-      http.get("https://*/v1/spaces/:spaceId/assets", () =>
-        HttpResponse.json(["This record could not be found"], { status: 404 }),
-      ),
-    );
-  });
-  afterEach(() => resetCredentialContext());
-
-  it("should suggest a token login for a space ID that may belong to China", async () => {
-    const error = await fetchAllSpaceAssetIds("123").catch((e) => e);
-
-    expect(error.message).toContain(
-      "Space 123 may be in China, which needs a token login. Run `storyblok logout`, then `storyblok login --token <token> --region cn`.",
-    );
-  });
-
-  it("should not suggest China for a space ID that names its region", async () => {
-    const usSpace = "1500000";
-    const error = await fetchAllSpaceAssetIds(usSpace).catch((e) => e);
-
-    expect(error.code).toBe(404);
-    expect(error.message).not.toContain("China");
-  });
-
-  it("should not suggest China for a personal access token", async () => {
-    getMapiClient({ personalAccessToken: "valid-token", region: "eu" });
-    setCredentialContext({ kind: "pat", credential: "valid-token", region: "eu" });
-
-    const error = await fetchAllSpaceAssetIds("123").catch((e) => e);
-
-    expect(error.code).toBe(404);
-    expect(error.message).not.toContain("China");
-  });
-});
-
 describe("transferAssets", () => {
   it("should report progress once per asset and preserve input order", async () => {
     server.use(

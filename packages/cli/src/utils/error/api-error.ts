@@ -1,7 +1,7 @@
 import type { CredentialContext } from "./credential-context";
-import { getRequestCredentialContext, getRequestPath } from "./credential-context";
+import { getRequestCredentialContext } from "./credential-context";
 import { CommandError } from "./command-error";
-import { formatChinaSpaceHint, matchCredentialError } from "./credential-hint";
+import { matchCredentialError } from "./credential-hint";
 import { FetchError } from "../fetch";
 
 export const API_ACTIONS = {
@@ -188,15 +188,6 @@ function unwrapSessionFailure(error: unknown): unknown {
   return cause instanceof CommandError ? cause : error;
 }
 
-function withChinaSpaceHint(apiError: APIError, requestPath: string | undefined): APIError {
-  const hint = formatChinaSpaceHint(apiError.code, requestPath, apiError.credential);
-  if (hint) {
-    apiError.message = `${apiError.message} ${hint}`;
-    apiError.messageStack.push(hint);
-  }
-  return apiError;
-}
-
 /**
  * @param credential - The credential that made the failed request, which picks the remedy for
  *   a 401/403. Defaults to the session's credential when the session's API client made it.
@@ -230,10 +221,7 @@ export function handleAPIError(
 
   if (error instanceof FetchError) {
     const errorId = getErrorId(error.response.status);
-    throw withChinaSpaceHint(
-      new APIError(errorId, action, error, customMessage, credential),
-      getRequestPath(error),
-    );
+    throw new APIError(errorId, action, error, customMessage, credential);
   }
 
   // Handle non-FetchError objects with a response property (e.g. mapi-client ClientError).
@@ -250,10 +238,7 @@ export function handleAPIError(
       },
     );
     const errorId = getErrorId(response.status);
-    throw withChinaSpaceHint(
-      new APIError(errorId, action, wrappedError, customMessage, credential),
-      getRequestPath(error),
-    );
+    throw new APIError(errorId, action, wrappedError, customMessage, credential);
   }
 
   throw new APIError("generic", action, error as FetchError, customMessage, credential);

@@ -60,6 +60,7 @@ export const fetchStoriesStream = ({
   onStoryListed,
   onPageSuccess,
   onPageError,
+  signal,
 }: {
   spaceId: string;
   params?: StoriesQueryParams;
@@ -77,6 +78,8 @@ export const fetchStoriesStream = ({
   onStoryListed?: (story: Story) => void;
   onPageSuccess?: (page: number, total: number) => void;
   onPageError?: (error: Error, page: number, total: number) => void;
+  /** Stops requesting further pages. */
+  signal?: AbortSignal;
 }) => {
   const listGenerator = async function* storyListIterator() {
     let perPage = LIST_PAGE_SIZE;
@@ -85,7 +88,7 @@ export const fetchStoriesStream = ({
     // Set a default for total pages in case the first request fails.
     setTotalPages?.(totalPages);
 
-    while (page <= totalPages) {
+    while (page <= totalPages && !signal?.aborted) {
       try {
         onPageStart?.(page);
         const result = await fetchStories(spaceId, {
@@ -226,6 +229,7 @@ export const readLocalStoriesStream = ({
   onIncrement,
   onStorySuccess,
   onStoryError,
+  shouldStop,
 }: {
   directoryPath: string;
   /**
@@ -240,6 +244,8 @@ export const readLocalStoriesStream = ({
   onIncrement?: () => void;
   onStorySuccess?: (story: Story) => void;
   onStoryError?: (error: Error, filename: string) => void;
+  /** Checked before each file is read. Once it returns `true`, the stream ends. */
+  shouldStop?: () => boolean;
 }) => {
   const listGenerator = async function* localStoryIterator() {
     const files = (await readDirectory(directoryPath)).filter(
@@ -248,6 +254,9 @@ export const readLocalStoriesStream = ({
     setTotalStories?.(files.length);
 
     for (const file of files) {
+      if (shouldStop?.()) {
+        break;
+      }
       try {
         const filePath = join(directoryPath, file);
         const fileContent = await readFile(filePath, "utf-8");
@@ -271,16 +280,23 @@ export const mapReferencesStream = ({
   onIncrement,
   onStorySuccess,
   onStoryError,
+  shouldStop,
 }: {
   schemas: ComponentSchemas;
   maps: RefMaps;
   onIncrement?: () => void;
   onStorySuccess?: (localStory: Story) => void;
   onStoryError?: (error: Error, story: Story) => void;
+  /** Checked before each story is mapped. Once it returns `true`, the story is dropped. */
+  shouldStop?: () => boolean;
 }) => {
   return new Transform({
     objectMode: true,
     transform(localStory: Story, _encoding, callback) {
+      if (shouldStop?.()) {
+        callback();
+        return;
+      }
       try {
         const mappedStory = storyRefMapper(localStory, { schemas, maps });
         onStorySuccess?.(mappedStory);
@@ -443,6 +459,7 @@ export const createStoriesForLevel = async ({
   onStorySuccess,
   onStorySkipped,
   onStoryError,
+  shouldStop,
 }: {
   level: StoryIndexEntry[];
   spaceId: string;
@@ -455,10 +472,15 @@ export const createStoriesForLevel = async ({
   onStorySuccess?: (entry: StoryIndexEntry, remoteStory: Story) => void;
   onStorySkipped?: (entry: StoryIndexEntry, remoteStory: TargetStoryRef, reason: string) => void;
   onStoryError?: (error: Error, entry: StoryIndexEntry) => void;
+  /** Checked once an entry has a pipeline slot. Once it returns `true`, the entry is dropped. */
+  shouldStop?: () => boolean;
 }): Promise<void> => {
   const processEntry = async (entry: StoryIndexEntry) => {
     await getPipelineSlot().acquire();
     try {
+      if (shouldStop?.()) {
+        return;
+      }
       // Primary: check manifest mapping (from a previous push).
       const mappedStoryId = maps.stories?.get(entry.id);
       const mappedRemoteStory = mappedStoryId
@@ -612,6 +634,7 @@ export const writeStoryStream = ({
   onIncrement,
   onStorySuccess,
   onStoryError,
+  shouldStop,
 }: {
   transports: {
     writeStory: WriteStoryTransport;
@@ -620,13 +643,28 @@ export const writeStoryStream = ({
   onIncrement?: () => void;
   onStorySuccess?: (mappedLocalStory: Story, remoteStory: Story) => void;
   onStoryError?: (error: Error, story: Story) => void;
+  /**
+   * Checked before each write is sent. Once it returns `true`, the story is dropped; writes
+   * already sent run to completion.
+   */
+  shouldStop?: () => boolean;
 }) => {
   const processing = new Set<Promise<void>>();
 
   return new Writable({
     objectMode: true,
     async write(mappedLocalStory: Story, _encoding, callback) {
+      if (shouldStop?.()) {
+        callback();
+        return;
+      }
       await getPipelineSlot().acquire();
+      // The stop may have been set while this write waited for a slot.
+      if (shouldStop?.()) {
+        getPipelineSlot().release();
+        callback();
+        return;
+      }
 
       const task = (async () => {
         try {

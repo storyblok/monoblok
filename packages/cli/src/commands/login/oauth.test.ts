@@ -74,6 +74,36 @@ describe("login --oauth", () => {
     });
   });
 
+  it("should report the granted permissions and that a grant without a space list covers all spaces", async () => {
+    const output = vi.spyOn(console, "error").mockImplementation(() => {});
+    server.use(
+      http.post("https://mapi.storyblok.com/oauth/token", () =>
+        HttpResponse.json({
+          access_token: "sb_oat_x",
+          refresh_token: "sb_ort_x",
+          token_type: "bearer",
+          expires_in: 900,
+        }),
+      ),
+      http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
+        HttpResponse.json({
+          grant: {
+            scopes: ["stories:read", "offline_access"],
+            app: { client_id: "cid", name: "Storyblok CLI" },
+            spaces: [],
+          },
+        }),
+      ),
+    );
+
+    await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
+
+    const rendered = output.mock.calls.flat().join("\n");
+    expect(rendered).toContain("Granted permissions: stories:read, offline_access");
+    expect(rendered).toContain("Authorized spaces: all spaces");
+    output.mockRestore();
+  });
+
   const grantScopes = (scopes: string[]) => [
     http.post("https://mapi.storyblok.com/oauth/token", () =>
       HttpResponse.json({

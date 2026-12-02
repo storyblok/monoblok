@@ -1,3 +1,7 @@
+import type { CredentialContext } from "./credential-context";
+import { getRequestCredentialContext, getRequestPath } from "./credential-context";
+import { CommandError } from "./command-error";
+import { formatChinaSpaceHint, matchCredentialError } from "./credential-hint";
 import { FetchError } from "../fetch";
 
 export const API_ACTIONS = {
@@ -41,7 +45,9 @@ export const API_ACTIONS = {
   transfer_asset: "Failed to transfer asset",
   pull_shared_assets: "Failed to pull library assets",
   pull_shared_asset: "Failed to pull library asset",
-  pull_shared_asset_folders: "Failed to pull library folders",
+  // Folder discovery runs on both the pull and the push path, so this stays verb-neutral:
+  // a push must not report a failure to "pull" anything.
+  list_shared_asset_folders: "Failed to list library folders",
   pull_shared_asset_folder: "Failed to pull library folder",
   pull_shared_internal_tags: "Failed to pull library tags",
   push_shared_asset_create: "Failed to create library asset",
@@ -71,6 +77,8 @@ export const API_ERRORS = {
   not_found: "The requested resource was not found",
   unprocessable_entity:
     "The request was well-formed but was unable to be followed due to semantic errors",
+  forbidden: "The user is not allowed to perform this action",
+  insufficient_scope: "The credential is missing a required permission",
 } as const;
 
 function getErrorId(status: number): keyof typeof API_ERRORS {
@@ -81,6 +89,8 @@ function getErrorId(status: number): keyof typeof API_ERRORS {
       return "not_found";
     case 422:
       return "unprocessable_entity";
+    case 403:
+      return "forbidden";
     default:
       return status >= 500 ? "server_error" : "generic";
   }
@@ -145,14 +155,85 @@ function replaceOrAppend(stack: string[], target: string, replacement: string): 
   }
 }
 
+// A session that can no longer produce a credential: an OAuth login that has ended, or a
+// renewal the token endpoint refused. Matched by name so the error layer does not import the
+// OAuth modules.
+const SESSION_FAILURE_NAMES = new Set(["OAuthLoginEndedError"]);
+
+function isSessionFailure(error: unknown): error is Error {
+  return error instanceof Error && SESSION_FAILURE_NAMES.has(error.name);
+}
+
+/** A failure that every later request would repeat, so a bulk run should stop on it. */
+export function isFatalCredentialError(error: unknown): boolean {
+  return (error instanceof APIError && error.fatal) || isSessionFailure(error);
+}
+
+/**
+ * The failure of a request made without `throwOnError`. Without an HTTP response, the
+ * client's error says why, e.g. an OAuth login that ended before the request was sent.
+ */
+export function requestFailure(result: {
+  error?: unknown;
+  response: { status: number; statusText: string };
+}): unknown {
+  const { error, response } = result;
+  return response.status === 0 && error ? error : new FetchError(response.statusText, response);
+}
+
+/** The session failure a client error wraps, when it stopped the request from being sent. */
+function unwrapSessionFailure(error: unknown): unknown {
+  const cause =
+    typeof error === "object" && error !== null ? (error as { cause?: unknown }).cause : undefined;
+  return cause instanceof CommandError ? cause : error;
+}
+
+function withChinaSpaceHint(apiError: APIError, requestPath: string | undefined): APIError {
+  const hint = formatChinaSpaceHint(apiError.code, requestPath, apiError.credential);
+  if (hint) {
+    apiError.message = `${apiError.message} ${hint}`;
+    apiError.messageStack.push(hint);
+  }
+  return apiError;
+}
+
+/**
+ * @param credential - The credential that made the failed request, which picks the remedy for
+ *   a 401/403. Defaults to the session's credential when the session's API client made it.
+ */
 export function handleAPIError(
   action: keyof typeof API_ACTIONS,
   error: unknown,
   customMessage?: string,
+  credential: CredentialContext = error instanceof APIError
+    ? error.credential
+    : getRequestCredentialContext(error),
 ): never {
+  const sessionFailure = unwrapSessionFailure(error);
+  // The session failed before a request went out, e.g. a token renewal the token endpoint
+  // refused or could not answer. Its message is the only one that says what to do.
+  if (sessionFailure instanceof CommandError) {
+    const fatal = isSessionFailure(sessionFailure);
+    const apiError = new APIError(
+      fatal ? "unauthorized" : "generic",
+      action,
+      undefined,
+      undefined,
+      credential,
+    );
+    apiError.message = sessionFailure.message;
+    apiError.cause = sessionFailure.message;
+    apiError.messageStack = [API_ACTIONS[action], sessionFailure.message];
+    apiError.fatal = fatal;
+    throw apiError;
+  }
+
   if (error instanceof FetchError) {
     const errorId = getErrorId(error.response.status);
-    throw new APIError(errorId, action, error, customMessage);
+    throw withChinaSpaceHint(
+      new APIError(errorId, action, error, customMessage, credential),
+      getRequestPath(error),
+    );
   }
 
   // Handle non-FetchError objects with a response property (e.g. mapi-client ClientError).
@@ -169,10 +250,13 @@ export function handleAPIError(
       },
     );
     const errorId = getErrorId(response.status);
-    throw new APIError(errorId, action, wrappedError, customMessage);
+    throw withChinaSpaceHint(
+      new APIError(errorId, action, wrappedError, customMessage, credential),
+      getRequestPath(error),
+    );
   }
 
-  throw new APIError("generic", action, error as FetchError, customMessage);
+  throw new APIError("generic", action, error as FetchError, customMessage, credential);
 }
 
 export class APIError extends Error {
@@ -182,11 +266,26 @@ export class APIError extends Error {
   messageStack: string[];
   error: FetchError | undefined;
   response: FetchError["response"] | undefined;
+  /** True when the failure is credential-level, so bulk loops should stop instead of retrying. */
+  fatal: boolean;
+  /**
+   * The raw `data.error`/`data.message` string extracted from the response, before any
+   * rewrite. Undefined when none was present.
+   * Callers that need to distinguish specific server signatures (e.g. the unsupported-token-type
+   * 403) beyond the generic `errorId`/`fatal` classification should match on this.
+   */
+  serverError: string | undefined;
+  /**
+   * The credential that made the failed request, kept so a rethrow names the same remedy.
+   * Non-enumerable: it can hold a raw token, which must not reach logs or serialized errors.
+   */
+  declare credential: CredentialContext;
   constructor(
     errorId: keyof typeof API_ERRORS,
     action: keyof typeof API_ACTIONS,
     error?: FetchError,
     customMessage?: string,
+    credential: CredentialContext = { kind: "unknown" },
   ) {
     super(customMessage || API_ERRORS[errorId]);
     this.name = "API Error";
@@ -196,6 +295,9 @@ export class APIError extends Error {
     this.messageStack = [];
     this.error = error;
     this.response = error?.response;
+    this.fatal = false;
+    this.serverError = undefined;
+    Object.defineProperty(this, "credential", { value: credential, enumerable: false });
 
     if (!customMessage) {
       this.messageStack.push(API_ACTIONS[action]);
@@ -205,9 +307,8 @@ export class APIError extends Error {
     const responseData = this.response?.data as Record<string, unknown> | undefined;
     const statusText = this.response?.statusText;
 
-    const serverMessage = customMessage
-      ? undefined
-      : extractServerString(responseData ?? {}, this.code, statusText);
+    const serverMessage = extractServerString(responseData ?? {}, this.code, statusText);
+    this.serverError = serverMessage;
 
     const stackLengthBefore422 = this.messageStack.length;
 
@@ -244,6 +345,18 @@ export class APIError extends Error {
         this.message = stripBasePrefix(this.messageStack[stackLengthBefore422]);
         this.cause = this.message;
       }
+    }
+
+    // A credential-level 401/403 gets a rewritten, actionable message, even below a
+    // `customMessage`, because the remedy is the only way out. The custom message or failed
+    // action stays above it as context.
+    const hint = matchCredentialError(this.code, serverMessage, credential);
+    if (hint) {
+      this.errorId = hint.errorId;
+      this.message = hint.message;
+      this.cause = hint.message;
+      this.fatal = hint.fatal;
+      this.messageStack = [customMessage || API_ACTIONS[action], hint.message];
     }
   }
 

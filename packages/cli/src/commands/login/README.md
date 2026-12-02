@@ -79,6 +79,9 @@ against your own OAuth app instead, for example while developing against a self-
 - If you're already logged in, you'll need to logout first to switch accounts
 - For CI environments, it's recommended to use the `--token` option
 - The CLI supports two-factor authentication (2FA) when using email login
+- If a command reports a missing permission, the message names it and the fix. For an OAuth login,
+  run `storyblok logout`, then `storyblok login --oauth`, and grant the permission on the consent
+  page. For a personal access token, create a new token with that scope.
 
 > If you sign in with SSO (e.g., Google, GitHub, Azure AD), log in with `storyblok login --oauth`,
 > which signs you in through your browser. A Personal Access Token works as well, e.g. for CI.

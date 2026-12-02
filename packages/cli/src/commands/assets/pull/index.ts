@@ -7,9 +7,11 @@ import { assetsCommand } from "../command";
 import { getUI } from "../../../lib/ui";
 import { session } from "../../../session";
 import { resolveCommandPath } from "../../../utils/filesystem";
+import type { LogContext } from "../../../lib/logger/logger";
 import { getLogger } from "../../../lib/logger/logger";
 import { getReporter } from "../../../lib/reporter/reporter";
 import { requireAuthentication } from "../../../utils/auth";
+import { isFatalCredentialError } from "../../../utils/error/api-error";
 import { CommandError } from "../../../utils/error/command-error";
 import { handleError, logOnlyError, toError } from "../../../utils/error/error";
 import {
@@ -27,9 +29,11 @@ import type { Asset } from "../types";
 import { getSharedAsset } from "../actions";
 import {
   buildLibraryRootResolver,
+  isLibraryDiscoveryRefused,
   listReadableLibraries,
   resolveScopeBaseDir,
   type Scope,
+  warnLibrariesUnavailable,
 } from "../scope";
 import { collectReferencedAssetIds, readLocalStoryContents } from "../referenced";
 import { regionOfSpace } from "../../../lib/oauth/space-region";
@@ -108,6 +112,26 @@ pullCmd.action(async (options, command) => {
   const summary = createSummary();
   let fatalError = false;
 
+  // A credential failure stops the pull and reaches the user instead of only the log file.
+  let credentialFailure: Error | undefined;
+  const logOrHoldCredentialFailure = (error: Error, context?: LogContext): void => {
+    if (isFatalCredentialError(error)) {
+      credentialFailure ??= error;
+      return;
+    }
+    logOnlyError(error, context);
+  };
+  let downloadsNotSent = 0;
+  const skipDownload = (): void => {
+    downloadsNotSent += 1;
+    summary.save.total -= 1;
+  };
+  const stopOnCredentialFailure = (): void => {
+    if (credentialFailure) {
+      throw credentialFailure;
+    }
+  };
+
   /** Pulls a full scope: its folders and all of its assets. */
   const pullScopeFull = async (scope: Scope): Promise<Set<number>> => {
     const directoryPath = resolveScopeBaseDir(scope, basePath);
@@ -130,7 +154,7 @@ pullCmd.action(async (options, command) => {
         summary.folderResults.failed += 1;
         summary.folderResults.total = summary.folderResults.total || 1;
         folderProgress.setTotal(summary.folderResults.total);
-        logOnlyError(error);
+        logOrHoldCredentialFailure(error);
       },
     };
     const foldersStream =
@@ -166,6 +190,7 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
+    stopOnCredentialFailure();
 
     // Capture per-scope bases so repeated setter calls assign (idempotent)
     // within a scope while still accumulating across scopes.
@@ -193,7 +218,7 @@ pullCmd.action(async (options, command) => {
       },
       onPageError: (error: Error, page: number, totalPages: number) => {
         summary.fetchAssetPages.failed += 1;
-        logOnlyError(error, { page, totalPages });
+        logOrHoldCredentialFailure(error, { page, totalPages });
       },
     };
     const assetsStream =
@@ -206,6 +231,8 @@ pullCmd.action(async (options, command) => {
       downloadAssetStream({
         assetToken,
         region,
+        shouldStop: () => credentialFailure !== undefined,
+        onAssetNotSent: skipDownload,
         onIncrement: () => fetchAssetsProgress.increment(),
         onAssetSuccess: (asset) => {
           logger.info("Fetched asset", { assetId: asset.id });
@@ -216,7 +243,7 @@ pullCmd.action(async (options, command) => {
           summary.fetchAssets.failed += 1;
           summary.save.total -= 1;
           saveProgress.setTotal(summary.save.total);
-          logOnlyError(error, { assetId: asset.id });
+          logOrHoldCredentialFailure(error, { assetId: asset.id });
         },
       }),
       writeAssetStream({
@@ -234,6 +261,7 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
+    stopOnCredentialFailure();
 
     return collectedIds;
   };
@@ -253,7 +281,7 @@ pullCmd.action(async (options, command) => {
         spaceId: space,
         libraryId,
         setTotalFolders: (total) => folderProgress.setTotal(total),
-        onError: (error) => logOnlyError(error),
+        onError: (error) => logOrHoldCredentialFailure(error),
       }),
       writeAssetFolderStream({
         writeAssetFolder: options.dryRun
@@ -271,6 +299,7 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
+    stopOnCredentialFailure();
 
     const saveProgress = ui.createProgressBar({ title: "Saving Assets...".padEnd(24) });
     summary.fetchAssets.total += assets.length;
@@ -282,6 +311,8 @@ pullCmd.action(async (options, command) => {
       downloadAssetStream({
         assetToken,
         region,
+        shouldStop: () => credentialFailure !== undefined,
+        onAssetNotSent: skipDownload,
         onAssetSuccess: (asset) => {
           logger.info("Fetched library asset", { assetId: asset.id });
           summary.fetchAssets.succeeded += 1;
@@ -290,7 +321,7 @@ pullCmd.action(async (options, command) => {
           summary.fetchAssets.failed += 1;
           summary.save.total -= 1;
           saveProgress.setTotal(summary.save.total);
-          logOnlyError(error, { assetId: asset.id });
+          logOrHoldCredentialFailure(error, { assetId: asset.id });
         },
       }),
       writeAssetStream({
@@ -308,6 +339,7 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
+    stopOnCredentialFailure();
   };
 
   try {
@@ -353,16 +385,30 @@ pullCmd.action(async (options, command) => {
           const sharedAssets = resolved.filter((asset): asset is Asset => Boolean(asset?.id));
 
           if (sharedAssets.length > 0) {
-            const resolveRoot = await buildLibraryRootResolver(space);
-            const byLibrary = new Map<number, Asset[]>();
-            for (const asset of sharedAssets) {
-              const libraryId = resolveRoot(asset.asset_folder_id ?? 0);
-              const bucket = byLibrary.get(libraryId) ?? [];
-              bucket.push(asset);
-              byLibrary.set(libraryId, bucket);
+            // `with-referenced` is implicit: the user asked to pull assets, not libraries. A
+            // credential that cannot reach library discovery degrades to the space-only pull
+            // with a warning rather than failing the whole command. An explicit `--target
+            // shared`/`--target all` still fails via `listReadableLibraries`.
+            let resolveRoot: ((assetFolderId: number) => number) | undefined;
+            try {
+              resolveRoot = await buildLibraryRootResolver(space);
+            } catch (error) {
+              if (!isLibraryDiscoveryRefused(error)) {
+                throw error;
+              }
+              warnLibrariesUnavailable(error, "referenced library assets are skipped");
             }
-            for (const [libraryId, assets] of byLibrary) {
-              await pullReferencedAssets(libraryId, assets);
+            if (resolveRoot) {
+              const byLibrary = new Map<number, Asset[]>();
+              for (const asset of sharedAssets) {
+                const libraryId = resolveRoot(asset.asset_folder_id ?? 0);
+                const bucket = byLibrary.get(libraryId) ?? [];
+                bucket.push(asset);
+                byLibrary.set(libraryId, bucket);
+              }
+              for (const [libraryId, assets] of byLibrary) {
+                await pullReferencedAssets(libraryId, assets);
+              }
             }
           }
         }
@@ -380,11 +426,14 @@ pullCmd.action(async (options, command) => {
       succeeded: summary.folderResults.succeeded,
       failed: summary.folderResults.failed,
     };
-    ui.info(`Pull results: ${summary.save.total} assets pulled, ${failedAssets} assets failed`);
+    const notSent = downloadsNotSent > 0 ? `, ${downloadsNotSent} not sent` : "";
+    ui.info(
+      `Pull results: ${summary.save.total} assets pulled, ${failedAssets} assets failed${notSent}`,
+    );
     ui.list([
       `Folders: ${folderSummary.succeeded}/${folderSummary.total} succeeded, ${folderSummary.failed} failed.`,
       `Fetching pages: ${summary.fetchAssetPages.succeeded}/${summary.fetchAssetPages.total} succeeded, ${summary.fetchAssetPages.failed} failed.`,
-      `Fetching assets: ${summary.fetchAssets.succeeded}/${summary.fetchAssets.total} succeeded, ${summary.fetchAssets.failed} failed.`,
+      `Fetching assets: ${summary.fetchAssets.succeeded}/${summary.fetchAssets.total} succeeded, ${summary.fetchAssets.failed} failed${notSent}.`,
       `Saving assets: ${summary.save.succeeded}/${summary.save.total} succeeded, ${summary.save.failed} failed.`,
     ]);
 

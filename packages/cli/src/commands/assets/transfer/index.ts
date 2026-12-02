@@ -8,7 +8,7 @@ import { requireAuthentication } from "../../../utils/auth";
 import { CommandError } from "../../../utils/error/command-error";
 import { handleError, logOnlyError, toError } from "../../../utils/error/error";
 import { FailureReasonGroup } from "../../../utils/failure-reason-group";
-import { fetchAllSpaceAssetIds, transferAssets } from "../actions";
+import { fetchAllSpaceAssetIds, type TransferResult, transferAssets } from "../actions";
 
 const transferCmd = assetsCommand
   .command("transfer [asset-id...]")
@@ -139,11 +139,17 @@ transferCmd.action(async (assetIds: string[], options, command) => {
 
   ui.stopAllProgressBars();
 
-  const succeeded = results.filter((result) => result.status === "transferred").length;
-  const summary = { total: results.length, succeeded, failed: results.length - succeeded };
+  const countOf = (status: TransferResult["status"]) =>
+    results.filter((result) => result.status === status).length;
+  const summary = {
+    total: results.length,
+    succeeded: countOf("transferred"),
+    failed: countOf("failed"),
+    notSent: countOf("not_sent"),
+  };
 
   ui.info(
-    `Transfer results: ${summary.succeeded} transferred, ${summary.failed} failed (of ${summary.total}).`,
+    `Transfer results: ${summary.succeeded} transferred, ${summary.failed} failed${summary.notSent > 0 ? `, ${summary.notSent} not sent` : ""} (of ${summary.total}).`,
   );
 
   if (summary.failed > 0) {
@@ -160,5 +166,5 @@ transferCmd.action(async (assetIds: string[], options, command) => {
   reporter.finalize();
   logger.info("Transferring assets finished", { summary });
 
-  process.exitCode = summary.failed > 0 ? 1 : 0;
+  process.exitCode = summary.failed > 0 || summary.notSent > 0 ? 1 : 0;
 });

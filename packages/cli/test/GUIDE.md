@@ -79,8 +79,7 @@ revokes the grant server-side.
   `PATH` swallows the launch. The authorize URL is also printed to stderr, so you can paste it into
   a browser yourself to finish consent.
 - **Occupy port 4900** with `node -e "require('http').createServer().listen(4900)"` to check the
-  port conflict. It listens on every address, the case a loopback-only bind would miss. The CLI
-  fails before it opens a browser, naming the blocking process and its PID.
+  port conflict. It listens on every address, the case a loopback-only bind would miss.
 
 Worth checking manually: port 4900 occupied, denied consent, out-of-grant space (restrict
 `permitted_space_ids` via `PUT /v1/oauth_clients/<id>`), and refresh (set `expires_at` to the past,

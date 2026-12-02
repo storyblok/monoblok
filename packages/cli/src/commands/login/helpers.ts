@@ -12,8 +12,8 @@ import { toPrintable } from "../../lib/oauth/printable";
 
 /**
  * Result of an interactive login. OAuth logins carry no token here (the access
- * token lives in the OAuth credential store); PAT and email logins carry the
- * personal access token.
+ * token lives in the OAuth credential store); token and email logins carry the
+ * access token they stored.
  */
 export type InteractiveLoginResult =
   | { authType: "oauth"; region: RegionCode }
@@ -242,7 +242,7 @@ export async function performOAuthLoginStrategy(options: {
     const result = await performOAuthLogin(region);
     const spaceList = result.spaces.length
       ? result.spaces.map((space) => toPrintable(`${space.id} (${space.region})`)).join(", ")
-      : "all spaces";
+      : "all (the login is not restricted to spaces)";
     ui.ok(
       `Successfully logged in with OAuth in region ${chalk.hex(colorPalette.PRIMARY)(`${regionNames[region]} (${region})`)}.\n` +
         `Granted permissions: ${toPrintable(result.scopes.join(", "))}\n` +

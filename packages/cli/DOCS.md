@@ -2,12 +2,11 @@
 
 <!-- target: src/content/docs/docs/tooling/cli/account/login.mdx (replace the description and the first paragraph) -->
 
-Authenticates a Storyblok user with OAuth in the browser, by email and password (supporting
-two-factor authentication), or with a
-[personal access token](/docs/concepts/access-tokens#personal-access-token). The CLI stores an OAuth
+Authenticates a Storyblok user with OAuth in the browser, a
+[personal access token](/docs/concepts/access-tokens#personal-access-token), or email and password
+(with two-factor authentication). Accounts that use SSO log in with OAuth or a personal access
+token; for CI/CD environments, a personal access token is _recommended_. The CLI stores an OAuth
 login in `~/.storyblok/oauth.json` and other credentials in `~/.storyblok/credentials.json`.
-Accounts that use SSO log in with OAuth or a personal access token. A personal access token is
-_recommended_ for CI/CD environments.
 
 <!-- target: src/content/docs/docs/tooling/cli/account/login.mdx#flags (add the `--oauth` row below the `--token` row) -->
 
@@ -21,99 +20,40 @@ _recommended_ for CI/CD environments.
 
 _Introduced in_ <Badge text="4.29.0" variant="success" />
 
-Log in with OAuth to grant the CLI only the permissions and spaces it needs:
-
 ```bash
 storyblok login --oauth
 ```
 
-The CLI opens the Storyblok consent page in your browser and prints the page’s URL, so you can also
-open it yourself. On the consent page, review the permissions the CLI requests, clear the ones it
-doesn’t need, and select the spaces it may access. The CLI requests every permission its commands
-use, so a command fails if you clear a permission it needs. After you approve, the CLI lists the
-granted permissions and the authorized spaces.
+The CLI opens the Storyblok consent page in your browser and prints its URL. Select the spaces the
+CLI may access, and clear any permission you don't want to grant; a command that needs a cleared
+permission fails and names it. Without `asset_folders:read`, `assets pull` skips folders and shared
+libraries, and `assets push` skips shared libraries. To change the spaces or permissions later, run
+`storyblok logout`, then `storyblok login --oauth` again.
 
-The CLI receives the approval on `http://localhost:4900/oauth/callback`. Keep port 4900 free while
-you log in: if another process uses the port, the CLI stops before it opens the browser and tells
-you how to find that process.
+The CLI receives the approval on `http://localhost:4900/oauth/callback`, so port 4900 must be free
+while you log in.
 
-One OAuth login covers spaces in the EU, US, Canada, and Australia regions: the CLI sends each
-request to the region the space belongs to. OAuth login isn’t available in China. To work with
-spaces in China, run `storyblok logout` first, then log in with a personal access token:
+One OAuth login covers spaces in the EU, US, Canada, and Australia. OAuth isn't available in China;
+for spaces there, log in with a personal access token:
 
 ```bash
 storyblok login --token <token> --region cn
 ```
 
-Without `--region`, `storyblok login --oauth` asks for the region in an interactive terminal, and
-uses Europe otherwise.
+With **Stay connected** selected on the consent page, the CLI renews the login before it expires.
+Otherwise the login ends after about 15 minutes.
 
-With an OAuth login, a command run with `--region cn` stops before it sends any request, and exits
-with code `2`. `storyblok create` creates the new space in the region of the OAuth login.
-
-With **Stay connected** selected on the consent page, the CLI renews the login shortly before it
-expires, so long-running commands keep working. Without it, the login ends after about 15 minutes.
-If Storyblok refuses to renew the login, the command stops at once and asks you to log in again. A
-temporary renewal failure, such as a network error, fails only the requests that need the renewed
-login.
-
-A personal access token takes precedence over an OAuth login, whether it’s stored by
-`storyblok login --token` or set in the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`, and `STORYBLOK_REGION`
-environment variables. To use the OAuth login, run `storyblok logout` or unset those environment
-variables.
-
-<Aside type="caution">
-  A command that targets a space outside the OAuth login stops before it sends any request, and lists the authorized spaces. To add a space, run `storyblok logout`, then `storyblok login --oauth`, and select the space on the consent page.
-</Aside>
-
-<!-- target: src/content/docs/docs/tooling/cli/account/login.mdx#permission-errors (new section after Log in with OAuth) -->
-
-## Permission errors
-
-_Introduced in_ <Badge text="4.29.0" variant="success" />
-
-When Storyblok refuses a request because of the login, the CLI names the cause and the fix. When the
-reason is one a new login doesn’t fix, such as a space that requires two-factor authentication, the
-CLI shows Storyblok’s message instead.
-
-`stories pull`, `stories push`, `components push`, `assets pull`, `assets transfer`, and
-`migrations run` stop at the first such error instead of repeating it for every item, say that they
-stopped, and exit with code `1`.
-
-| Message starts with                                                        | Fix                                                                                                                                          |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Your OAuth login is missing                                                | Run `storyblok logout`, then `storyblok login --oauth`, and grant the permission on the consent page.                                        |
-| Your OAuth login has ended / was revoked / is no longer valid              | Run `storyblok logout`, then `storyblok login --oauth`.                                                                                      |
-| Space … is not covered by your OAuth login                                 | Run `storyblok logout`, then `storyblok login --oauth`, and select the space on the consent page.                                            |
-| This command is not available with an OAuth login                          | Run `storyblok logout`, then `storyblok login --token` with a personal access token.                                                         |
-| Your OAuth login is for region …                                           | For China, run `storyblok logout`, then `storyblok login --token <token> --region cn`. Otherwise, drop `--region`.                           |
-| Your personal access token is missing                                      | Create a token with the scope under **My account** → **Personal access tokens**, then run `storyblok logout` and `storyblok login --token`.  |
-| Your personal access token was rejected                                    | Create a new token, then run `storyblok logout` and `storyblok login --token`.                                                               |
-| Space … is not covered by your personal access token                       | Create a token that covers the space, then run `storyblok logout` and `storyblok login --token`.                                             |
-| This command is not available with a personal access token                 | Run `storyblok logout`, then `storyblok login`, and log in with your email and password.                                                     |
-| Your personal access token from the `STORYBLOK_TOKEN` environment variable | Create a new token with the missing scope or space, and set it as `STORYBLOK_TOKEN`. `storyblok logout` doesn’t clear environment variables. |
-| The asset token passed with `--asset-token` was rejected                   | Create an asset access token in the space under **Settings** → **Access Tokens**, and pass it with `--asset-token`.                          |
+A personal access token, whether stored or set through environment variables, takes precedence over
+an OAuth login.
 
 <!-- target: src/content/docs/docs/tooling/cli/account/logout.mdx (replace the description and the first paragraph) -->
 
-Removes the credential the CLI currently uses: a stored personal access token, or the OAuth login.
-For an OAuth login, the command also revokes the login in Storyblok, so the stored tokens stop
-working even if a copy exists elsewhere. If the CLI can’t reach Storyblok, or Storyblok doesn’t
-revoke the login, the command still removes the login from the CLI and warns that the login stays
-active in Storyblok.
+Removes the credential the CLI uses: a stored personal access token or the OAuth login. It also
+revokes an OAuth login in Storyblok; if that fails, it still removes the login from the CLI and
+warns that the login stays active in Storyblok.
 
 _Updated in_ <Badge text="4.29.0" variant="note" />
 
-If something else still logs the CLI in, such as an OAuth login next to a personal access token, or
-a token in the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`, and `STORYBLOK_REGION` environment variables,
-the command names it instead of reporting success. `storyblok logout` doesn’t affect environment
-variables. Unset them to stop using a token from the environment.
-
-<!-- target: src/content/docs/docs/tooling/cli/assets/push.mdx#shared-asset-libraries (append after the list) -->
-
-Finding the shared libraries requires the `asset_folders:read` permission. If the login lacks it,
-`assets push` warns, names the permission, and pushes the space’s assets only. With an explicit
-`--target shared` or `--library`, `assets push` fails instead. Without the permission, `assets pull`
-pulls the space’s assets but not their folders, and can’t pull shared libraries. To grant it, run
-`storyblok logout`, then `storyblok login --oauth`, and keep the `asset_folders:read` permission on
-the consent page.
+If another credential still logs the CLI in, such as an OAuth login next to the removed token or a
+token from environment variables, `storyblok logout` says so instead of reporting success. It
+doesn't unset environment variables.

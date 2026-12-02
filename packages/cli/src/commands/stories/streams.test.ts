@@ -386,7 +386,7 @@ const makeRemoteStory = ({
   published_at: null,
   is_folder: false,
   content: {},
-  published: null,
+  published: false,
   path: null,
   full_slug: slug ?? "",
   default_root: null,

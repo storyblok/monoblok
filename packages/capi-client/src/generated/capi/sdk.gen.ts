@@ -171,7 +171,7 @@ export const listStories = <ThrowOnError extends boolean = false>(options?: Opti
 /**
  * Strata delivery search: semantic search over the Strata index
  *
- * Search the space's content by meaning. The space is resolved from the delivery token. A public token can search published content only. A preview token can also request draft content. A token limited to specific stories or folders searches only within them. Responses are not cached. The hit envelope shape (excerpt/score/story) is not yet stable and may change.
+ * Search the space's content by meaning. The space is resolved from the delivery token. A public token can search published content only. A preview token can also request draft content. A token limited to specific stories or folders searches only within them. Responses are not cached.
  */
 export const searchCdnV2StrataIndex = <ThrowOnError extends boolean = false>(options?: Options<SearchCdnV2StrataIndexData, ThrowOnError>): RequestResult<SearchCdnV2StrataIndexResponses, SearchCdnV2StrataIndexErrors, ThrowOnError> => (options?.client ?? client).get<SearchCdnV2StrataIndexResponses, SearchCdnV2StrataIndexErrors, ThrowOnError>({
     security: [{

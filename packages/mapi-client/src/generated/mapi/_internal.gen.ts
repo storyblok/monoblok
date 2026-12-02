@@ -44,7 +44,7 @@ export type MapiStory = {
         component?: string;
         [key: string]: unknown;
     };
-    published: boolean | null;
+    published: boolean;
     /**
      * URL-friendly identifier for the app category.
      */
@@ -286,7 +286,7 @@ export type Alternate = {
      * URL-friendly identifier for the app category.
      */
     slug: string;
-    published: boolean | null;
+    published: boolean;
     full_slug: string;
     /**
      * true if the instance constitutes a folder.

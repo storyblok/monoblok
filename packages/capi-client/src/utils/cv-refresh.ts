@@ -2,15 +2,10 @@ import type { CacheProvider } from "./cache";
 
 /**
  * How long the known `cv` is sent before a published read goes out without it, so the origin
- * redirects it to the current one. Without this check a publish stays invisible until a poll,
- * a draft read, or `flushCache()`. See ADR-0036.
+ * redirects it to the current one. See ADR-0036.
  */
 export const DEFAULT_CV_CHECK_INTERVAL_MS = 60_000;
 
-/**
- * A browser tab learns the current `cv` when it loads, and every check is a request to the
- * origin, so checks across many tabs cost more than they show.
- */
 export const defaultCvCheckIntervalMs = (): number | false =>
   typeof window === "undefined" ? DEFAULT_CV_CHECK_INTERVAL_MS : false;
 

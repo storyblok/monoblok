@@ -1556,6 +1556,57 @@ describe("cv pinning while the cv is unknown", () => {
     expect(cvs).toEqual([null, "42", "42"]);
   });
 
+  it("should learn the cv a story reports behind a proxy that follows the redirect", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://proxy.example.com/v2/cdn/stories/*", ({ request }) => {
+        cvs.push(new URL(request.url).searchParams.get("cv"));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({
+      accessToken: "proxy-token",
+      baseUrl: "https://proxy.example.com",
+    });
+
+    await client.stories.get("a");
+    await client.stories.get("b");
+
+    expect(cvs).toEqual([null, "42"]);
+  });
+
+  it("should not learn a cv carried in the path of a rejected request", async () => {
+    const listCvs: (string | null)[] = [];
+    const origin = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (!url.searchParams.has("token")) {
+        return HttpResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      if (url.pathname === "/v2/cdn/stories") {
+        listCvs.push(url.searchParams.get("cv"));
+      }
+      return (
+        redirectToCurrentCv(request, 2000) ??
+        HttpResponse.json({ stories: [], cv: Number(url.searchParams.get("cv")) })
+      );
+    };
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories", origin),
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", origin),
+    );
+    const client = createApiClient({ accessToken: "path-cv-token" });
+
+    const rejected = await client.get("/v2/cdn/stories/x?cv=1000&");
+    await client.stories.list();
+    await client.stories.list({ query: { page: 2 } });
+
+    expect(rejected.response.status).toBe(401);
+    expect(listCvs).toEqual([null, "2000", "2000"]);
+  });
+
   it("should send only one unpinned request while the cv is unknown", async () => {
     const cvs: (string | null)[] = [];
     server.use(

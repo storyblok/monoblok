@@ -159,7 +159,9 @@ describe("login --oauth", () => {
 
       await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
 
-      expect(info.mock.calls.flat().join("\n")).toContain("storyblok login --token <token>");
+      expect(info.mock.calls.flat().join("\n")).toContain(
+        "storyblok login --token <token> --region eu",
+      );
       expect(await readOAuthSession()).toMatchObject({
         region: "eu",
         tokens: { access_token: "sb_oat_x" },
@@ -256,7 +258,7 @@ describe("login --oauth", () => {
 
       const prompt = vi.mocked(select).mock.calls[0][0];
       expect(prompt.message).toMatch(/new spaces/i);
-      expect(prompt.message).toMatch(/EU, US, CA and AP/);
+      expect(prompt.message).toContain("Europe, United States, Canada, and Australia");
       expect(prompt.choices.map((choice) => (choice as { value: string }).value)).toEqual([
         "eu",
         "us",

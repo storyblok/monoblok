@@ -2,21 +2,33 @@ import type { RegionCode } from "../../constants";
 import { managementApiRegions } from "../../constants";
 import { CommandError } from "../../utils";
 import { customFetch, FetchError } from "../../utils/fetch";
+import { resolveOAuthClient } from "./constants";
 import { logInAgain, oauthRequestError } from "./request-error";
+import type { OAuthTokens } from "./store";
 
-export interface TokenResponse {
-  access_token: string;
-  refresh_token?: string;
-  expires_in: number;
-  scope?: string;
+// The RFC 6749 §5.2 codes. Storyblok answers with one only when it refuses the grant itself;
+// any other failure is temporary.
+const OAUTH_ERROR_CODES = new Set([
+  "invalid_request",
+  "invalid_client",
+  "invalid_grant",
+  "unauthorized_client",
+  "unsupported_grant_type",
+  "invalid_scope",
+]);
+
+/** Storyblok refused a token request, so retrying it cannot succeed. */
+export class TokenRequestRefusedError extends CommandError {
+  constructor(
+    message: string,
+    readonly reason: string,
+  ) {
+    super(message);
+  }
 }
 
-// An OAuth error response (RFC 6749 §5.2) names the reason in `error` and explains it in
-// `error_description`.
-const describeOAuthError = (
-  data: Record<string, unknown> | null | undefined,
-): string | undefined => {
-  if (typeof data?.error !== "string") {
+const describeRefusal = (data: Record<string, unknown> | null | undefined): string | undefined => {
+  if (typeof data?.error !== "string" || !OAUTH_ERROR_CODES.has(data.error)) {
     return undefined;
   }
   return typeof data.error_description === "string"
@@ -24,83 +36,78 @@ const describeOAuthError = (
     : data.error;
 };
 
+/**
+ * Requests tokens from the token endpoint, which lives at the API root rather than under
+ * `/v1`. Throws `TokenRequestRefusedError` when Storyblok refuses the grant.
+ */
 export const exchangeToken = async (
   region: RegionCode,
-  params: Record<string, string>,
-): Promise<TokenResponse> => {
+  grant: Record<string, string>,
+): Promise<OAuthTokens> => {
   const action =
-    params.grant_type === "refresh_token" ? "renew the OAuth login" : "complete the login";
-  // The token endpoint lives at the API root, not under `/v1`, so build the URL
-  // from the region host directly rather than via `getStoryblokUrl`.
-  let raw: Record<string, unknown>;
+    grant.grant_type === "refresh_token" ? "renew the OAuth login" : "complete the login";
+  const { client_id, client_secret } = resolveOAuthClient();
+  let data: Record<string, unknown>;
   try {
-    const { perPage, total, ...data } = await customFetch<Record<string, unknown>>(
+    data = await customFetch<Record<string, unknown>>(
       `https://${managementApiRegions[region]}/oauth/token`,
       {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(params).toString(),
+        body: new URLSearchParams({ ...grant, client_id, client_secret }).toString(),
       },
     );
-    raw = data;
   } catch (error) {
-    if (error instanceof FetchError) {
-      throw oauthRequestError({
-        action,
-        status: error.response.status,
-        cause: error.message,
-        reason: describeOAuthError(error.response.data),
-        remedy: logInAgain(region),
-      });
+    if (!(error instanceof FetchError)) {
+      throw error;
     }
-    throw error;
+    const refusal = describeRefusal(error.response.data);
+    const { message } = oauthRequestError({
+      action,
+      status: error.response.status,
+      cause: error.message,
+      refusal,
+      remedy: logInAgain(region),
+    });
+    throw refusal ? new TokenRequestRefusedError(message, refusal) : new CommandError(message);
   }
 
-  if (typeof raw.access_token !== "string" || typeof raw.expires_in !== "number") {
-    throw new CommandError(
-      `Storyblok sent a response without the expected tokens when asked to ${action}. ${logInAgain(region)}`,
-    );
+  if (typeof data.access_token !== "string" || typeof data.expires_in !== "number") {
+    throw oauthRequestError({ action, status: 200 });
   }
-
   return {
-    access_token: raw.access_token,
-    refresh_token: typeof raw.refresh_token === "string" ? raw.refresh_token : undefined,
-    expires_in: raw.expires_in,
-    scope: typeof raw.scope === "string" ? raw.scope : undefined,
+    access_token: data.access_token,
+    refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : undefined,
+    expires_at: new Date(Date.now() + data.expires_in * 1000).toISOString(),
   };
 };
 
-// Revokes a token server-side (RFC 7009). Revoking the refresh token invalidates the
-// whole grant, so a logged-out session can no longer mint new tokens. Like the token
-// endpoint, `/oauth/revoke` lives at the API root rather than under `/v1`.
-// Uses a raw fetch rather than `customFetch`: a successful revocation returns `200` with
-// an empty body (RFC 7009 §2.2), which `customFetch` would reject
-// as a non-JSON response.
 // Revocation is best effort, so a stalled endpoint must not hold up the local logout.
 const REVOKE_TIMEOUT_MS = 10_000;
 
-export const revokeToken = async (
-  region: RegionCode,
-  token: string,
-  client: { client_id: string; client_secret: string },
-): Promise<void> => {
+/**
+ * Revokes a token (RFC 7009). Revoking the refresh token ends the whole grant. Uses a raw
+ * fetch because a successful revocation has an empty body, which `customFetch` rejects.
+ */
+export const revokeToken = async (region: RegionCode, token: string): Promise<void> => {
   const action = "revoke the OAuth login";
   let response: Response;
   try {
     response = await fetch(`https://${managementApiRegions[region]}/oauth/revoke`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        token,
-        client_id: client.client_id,
-        client_secret: client.client_secret,
-      }).toString(),
+      body: new URLSearchParams({ token, ...resolveOAuthClient() }).toString(),
       signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
     });
   } catch (error) {
     throw oauthRequestError({ action, status: 0, cause: (error as Error).message });
   }
   if (!response.ok) {
-    throw oauthRequestError({ action, status: response.status });
+    const { status } = response;
+    throw oauthRequestError({
+      action,
+      status,
+      refusal: status < 500 ? `HTTP ${status}` : undefined,
+    });
   }
 };

@@ -2,9 +2,8 @@ import { createServer } from "node:http";
 import { connect } from "node:net";
 import type { RegionCode } from "../../constants";
 import { CommandError } from "../../utils";
-import { OAUTH_CALLBACK_TIMEOUT_MS } from "./constants";
+import { OAUTH_CALLBACK_PATH, OAUTH_CALLBACK_TIMEOUT_MS } from "./constants";
 import { toPrintable } from "./printable";
-import { loginCommandFor } from "./space-guard";
 
 const LOOPBACK_HOSTS = ["127.0.0.1", "::1"];
 const PROBE_TIMEOUT_MS = 1000;
@@ -62,13 +61,6 @@ const FOREIGN_STATE_PAGE = page(
   "This authorization is not for the login the CLI is waiting for, so the CLI ignored it. Authorize again from the link in your terminal.",
 );
 
-export interface CallbackListener {
-  /** Settles when the browser returns with this login's `state`, or the wait times out. */
-  callback: Promise<{ code: string; state: string }>;
-  /** Stops listening. Safe to call after `callback` has already settled. */
-  close: () => void;
-}
-
 /**
  * Binds the loopback callback server and resolves once it is listening, so a port conflict
  * fails before the user is sent to the consent page. `callback` settles with the code of the
@@ -77,12 +69,11 @@ export interface CallbackListener {
  */
 export const startCallbackServer = async (
   port: number,
-  path: string,
   expectedState: string,
   region: RegionCode,
   timeoutMs = OAUTH_CALLBACK_TIMEOUT_MS,
-): Promise<CallbackListener> => {
-  const loginCommand = loginCommandFor(region);
+): Promise<{ callback: Promise<{ code: string }> }> => {
+  const loginCommand = `storyblok login --oauth --region ${region}`;
   if (await isPortTaken(port)) {
     throw portConflict(port, loginCommand);
   }
@@ -90,16 +81,16 @@ export const startCallbackServer = async (
   return new Promise((ready, failToStart) => {
     let listening = false;
     let timer: NodeJS.Timeout;
-    let settleCallback: (result: { code: string; state: string }) => void;
+    let settleCallback: (result: { code: string }) => void;
     let failCallback: (error: Error) => void;
-    const callback = new Promise<{ code: string; state: string }>((resolve, reject) => {
+    const callback = new Promise<{ code: string }>((resolve, reject) => {
       settleCallback = resolve;
       failCallback = reject;
     });
 
     const server = createServer((req, res) => {
       const url = new URL(req.url ?? "/", `http://localhost:${port}`);
-      if (url.pathname !== path) {
+      if (url.pathname !== OAUTH_CALLBACK_PATH) {
         res.writeHead(404);
         res.end();
         return;
@@ -144,7 +135,7 @@ export const startCallbackServer = async (
 
       res.writeHead(200, { "Content-Type": "text/html" });
       res.end(CALLBACK_PAGE);
-      settleCallback({ code, state });
+      settleCallback({ code });
     });
 
     server.on("error", (err) => {
@@ -168,13 +159,7 @@ export const startCallbackServer = async (
         );
       }, timeoutMs);
       timer.unref?.();
-      ready({
-        callback,
-        close: () => {
-          clearTimeout(timer);
-          server.close();
-        },
-      });
+      ready({ callback });
     });
 
     // Bind to loopback only so the authorization code is never accepted from other hosts.

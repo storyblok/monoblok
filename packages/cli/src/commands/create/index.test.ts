@@ -897,8 +897,7 @@ describe("createCommand", () => {
       preconditions.hasSessionState({
         authType: "oauth",
         password: undefined,
-        oauthAccessToken: "oauth-access-token",
-        oauthExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        oauthTokenProvider: async () => "oauth-access-token",
       });
       vi.mocked(createSpace).mockResolvedValue(createMockSpace());
       vi.mocked(fetchBlueprintRepositories).mockResolvedValue([
@@ -2036,8 +2035,7 @@ describe("createCommand", () => {
       preconditions.hasSessionState({
         authType: "oauth",
         password: undefined,
-        oauthAccessToken: "oauth-access-token",
-        oauthExpiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        oauthTokenProvider: async () => "oauth-access-token",
       });
       vi.mocked(fetchBlueprintRepositories).mockResolvedValue([
         {

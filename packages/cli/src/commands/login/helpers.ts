@@ -6,8 +6,8 @@ import { handleError } from "../../utils";
 import { loginWithEmailAndPassword, loginWithOtp, loginWithToken } from "./actions";
 import { session } from "../../session";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
+import type { GrantIntrospection } from "../../lib/oauth/grant";
 import { performOAuthLogin } from "../../lib/oauth/login-flow";
-import type { OAuthLoginResult } from "../../lib/oauth/login-flow";
 import { toPrintable } from "../../lib/oauth/printable";
 
 /**
@@ -229,7 +229,7 @@ export async function resolveOAuthLoginRegion(region?: RegionCode): Promise<Regi
 export async function performOAuthLoginStrategy(options: {
   region: RegionCode;
   verbose?: boolean;
-}): Promise<OAuthLoginResult | null> {
+}): Promise<GrantIntrospection | null> {
   const { region, verbose = false } = options;
   const ui = getUI();
   if (process.env.CI) {
@@ -238,7 +238,7 @@ export async function performOAuthLoginStrategy(options: {
     );
   }
   try {
-    const result = await performOAuthLogin({ region });
+    const result = await performOAuthLogin(region);
     const spaceList = result.spaces.length
       ? result.spaces.map((space) => toPrintable(`${space.id} (${space.region})`)).join(", ")
       : "none (grant is not space-scoped)";

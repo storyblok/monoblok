@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { SessionState } from "../session";
 import { requireAuthentication, sessionCredential } from "./auth";
 
+const provideToken = async () => "sb_oat_current";
+
 vi.mock("./error", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./error")>();
   return { ...actual, handleError: vi.fn() };
@@ -18,12 +20,12 @@ describe("requireAuthentication", () => {
     expect(requireAuthentication(state)).toBe(true);
   });
 
-  it("should accept an OAuth session (no password, has access token)", () => {
+  it("should accept an OAuth session", () => {
     const state: SessionState = {
       isLoggedIn: true,
       region: "eu",
       authType: "oauth",
-      oauthAccessToken: "oat-token",
+      oauthTokenProvider: provideToken,
     };
     expect(requireAuthentication(state)).toBe(true);
   });
@@ -32,7 +34,7 @@ describe("requireAuthentication", () => {
     expect(requireAuthentication({ isLoggedIn: false })).toBe(false);
   });
 
-  it("should reject an OAuth session without an access token", () => {
+  it("should reject an OAuth session without a token provider", () => {
     expect(requireAuthentication({ isLoggedIn: true, region: "eu", authType: "oauth" })).toBe(
       false,
     );
@@ -44,14 +46,14 @@ describe("requireAuthentication", () => {
 });
 
 describe("sessionCredential", () => {
-  it("should return an oauthToken credential for OAuth sessions", () => {
+  it("should hand out the token provider for OAuth sessions", () => {
     const state: SessionState = {
       isLoggedIn: true,
       region: "eu",
       authType: "oauth",
-      oauthAccessToken: "oat-token",
+      oauthTokenProvider: provideToken,
     };
-    expect(sessionCredential(state)).toEqual({ oauthToken: "oat-token" });
+    expect(sessionCredential(state)).toEqual({ oauthToken: provideToken });
   });
 
   it("should return a personalAccessToken credential for PAT sessions", () => {
@@ -66,20 +68,5 @@ describe("sessionCredential", () => {
 
   it("should return undefined when no credential is present", () => {
     expect(sessionCredential({ isLoggedIn: false })).toBeUndefined();
-  });
-});
-
-describe("sessionCredential with a token provider", () => {
-  it("should hand out the provider so the credential refreshes mid-command", () => {
-    const provideToken = async () => "sb_oat_refreshed";
-    const credential = sessionCredential({
-      isLoggedIn: true,
-      authType: "oauth",
-      region: "eu",
-      oauthAccessToken: "sb_oat_stale",
-      oauthTokenProvider: provideToken,
-    });
-
-    expect(credential).toEqual({ oauthToken: provideToken });
   });
 });

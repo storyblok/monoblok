@@ -14,7 +14,7 @@ const isPatEntry = (entry: unknown): entry is StoryblokCredentials =>
 
 /**
  * Reads the personal access token entries of the credentials file, keyed by machine name.
- * OAuth sessions live in their own file (see `oauthPath`). Returns null when none is stored.
+ * Returns null when none is stored.
  */
 export const getCredentials = async (
   filePath = credentialsPath(),
@@ -50,8 +50,7 @@ export const addCredentials = async ({
   }
 };
 
-// Clears the PAT machine entries. OAuth sessions live in their own file, so logging out of
-// a PAT session no longer has to preserve anything here.
+// Clears the PAT entries. The OAuth login lives in `oauth.json`.
 export const removeAllCredentials = async (filepath: string = getStoryblokGlobalPath()) => {
   await updateCredentialsFile(() => ({}), join(filepath, "credentials.json"));
 };

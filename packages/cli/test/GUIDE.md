@@ -59,9 +59,9 @@ set -a && source ./.env.qa-engineer-manual && set +a
 
 Consent runs in the browser, the callback lands on port 4900, and tokens go to
 `~/.storyblok/oauth.json`, shaped
-`{ "version": 1, "activeRegion": "<region>", "regions": { "<region>": { "tokens": …, "spaces": … } } }`.
-The CLI reads a file in any other shape as holding no session. Back that file up: login and logout
-rewrite it, and `logout` revokes the grant server-side.
+`{ "version": 1, "region": "<region>", "tokens": …, "spaces": … }`. The CLI reads a file in any
+other shape as holding no login. Back that file up: login and logout rewrite it, and `logout`
+revokes the grant server-side.
 
 - **Consent as the app's org.** The "QA Manual" app is a private client, so consent accepts only
   users of the owning org (see the app's `creator` in `GET /v1/oauth_clients/<id>`). Signing in to

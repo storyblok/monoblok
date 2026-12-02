@@ -2,7 +2,7 @@ import { getRegion } from "@storyblok/region-helper";
 import type { RegionCode } from "../../constants";
 import { managementApiRegions } from "../../constants";
 
-// The API of each of these regions accepts a grant from any of them (ADR-0037).
+// The API of each of these regions accepts a grant from any of them.
 const REGIONS_SHARING_GRANTS: ReadonlySet<RegionCode> = new Set(["eu", "us", "ca", "ap"]);
 const SPACE_PATH = /^\/v1\/spaces\/(\d+)(?:\/|$)/;
 

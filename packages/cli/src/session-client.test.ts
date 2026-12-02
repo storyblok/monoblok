@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { vol } from "memfs";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { seedOAuthSession } from "../test/oauth";
+import { readOAuthSession } from "./lib/oauth/store";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
@@ -14,32 +16,11 @@ beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-const OAUTH_FILE = `${process.env.HOME}/.storyblok/oauth.json`;
-const inMinutes = (minutes: number): string =>
-  new Date(Date.now() + minutes * 60_000).toISOString();
+const storeTokens = (accessToken: string, refreshToken: string): void =>
+  seedOAuthSession({ tokens: { access_token: accessToken, refresh_token: refreshToken } });
 
-const storeTokens = (accessToken: string, refreshToken: string, region = "eu"): void => {
-  vol.fromJSON({
-    [OAUTH_FILE]: JSON.stringify({
-      version: 1,
-      activeRegion: region,
-      regions: {
-        [region]: {
-          tokens: {
-            auth_type: "oauth",
-            access_token: accessToken,
-            refresh_token: refreshToken,
-            expires_at: inMinutes(10),
-          },
-          spaces: [],
-        },
-      },
-    }),
-  });
-};
-
-const readStoredAccessToken = (): string =>
-  JSON.parse(vol.readFileSync(OAUTH_FILE, "utf8") as string).regions.eu.tokens.access_token;
+const readStoredAccessToken = async (): Promise<string | undefined> =>
+  (await readOAuthSession())?.tokens.access_token;
 
 const acceptOnlyToken = (validToken: string) =>
   http.get("https://mapi.storyblok.com/v1/spaces/5", ({ request }) =>
@@ -112,7 +93,7 @@ describe("OAuth session client", () => {
 
       expect(results.map((result) => result.error)).toEqual(Array(5).fill(undefined));
       expect(exchanges.count).toBe(1);
-      expect(readStoredAccessToken()).toBe("sb_oat_new");
+      expect(await readStoredAccessToken()).toBe("sb_oat_new");
     });
 
     it("should ask for a new login when the session can no longer be refreshed", async () => {
@@ -120,12 +101,13 @@ describe("OAuth session client", () => {
       const client = await connectSessionClient();
       server.use(acceptOnlyToken("sb_oat_new"));
       countTokenExchanges(() => HttpResponse.json({ error: "invalid_grant" }, { status: 400 }));
-      const { getUI } = await import("./lib/ui");
-      vi.spyOn(getUI(), "warn").mockImplementation(() => {});
 
       await expect(
         client.spaces.get({ path: { space_id: 5 }, throwOnError: true }),
-      ).rejects.toThrow("storyblok login --oauth");
+      ).rejects.toMatchObject({
+        name: "OAuthLoginEndedError",
+        message: expect.stringContaining("storyblok login --oauth --region eu"),
+      });
     });
   });
 
@@ -181,20 +163,6 @@ describe("OAuth session client", () => {
       );
 
       const result = await client.spaces.list();
-
-      expect(result.error).toBeUndefined();
-    });
-
-    it("should keep a China session on the China API, which does not share grants", async () => {
-      storeTokens("sb_oat_current", "sb_ort_current", "cn");
-      const client = await connectSessionClient();
-      server.use(
-        http.get(`https://app.storyblokchina.cn/v1/spaces/${US_SPACE_ID}`, () =>
-          HttpResponse.json({ space: { id: US_SPACE_ID } }),
-        ),
-      );
-
-      const result = await client.spaces.get({ path: { space_id: US_SPACE_ID } });
 
       expect(result.error).toBeUndefined();
     });

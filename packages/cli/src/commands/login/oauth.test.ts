@@ -5,7 +5,7 @@ import { setupServer } from "msw/node";
 
 import "../../index";
 import { loginCommand } from "./index";
-import { getOAuthEntry } from "../../lib/oauth/store";
+import { readOAuthSession } from "../../lib/oauth/store";
 import { getUI } from "../../lib/ui";
 import { select } from "@inquirer/prompts";
 import { startCallbackServer } from "../../lib/oauth/server";
@@ -18,10 +18,7 @@ vi.mock("node:fs/promises");
 vi.mock("open", () => ({ default: vi.fn(async () => undefined) }));
 vi.mock("@inquirer/prompts", () => ({ select: vi.fn() }));
 vi.mock("../../lib/oauth/server", () => ({
-  startCallbackServer: vi.fn(async () => ({
-    callback: Promise.resolve({ code: "auth-code", state: "ignored" }),
-    close: vi.fn(),
-  })),
+  startCallbackServer: vi.fn(async () => ({ callback: Promise.resolve({ code: "auth-code" }) })),
 }));
 
 const server = setupServer();
@@ -62,8 +59,6 @@ describe("login --oauth", () => {
         HttpResponse.json({
           grant: {
             scopes: ["stories:read", "offline_access"],
-            expires_at: "2026-07-20T12:00:00.000Z",
-            app: { client_id: "cid", name: "Storyblok CLI" },
             spaces: [{ id: 99, region: "eu" }],
           },
         }),
@@ -72,9 +67,11 @@ describe("login --oauth", () => {
 
     await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
 
-    const entry = await getOAuthEntry("eu");
-    expect(entry.tokens?.access_token).toBe("sb_oat_x");
-    expect(entry.spaces).toEqual([{ id: 99, region: "eu" }]);
+    expect(await readOAuthSession()).toMatchObject({
+      region: "eu",
+      tokens: { access_token: "sb_oat_x" },
+      spaces: [{ id: 99, region: "eu" }],
+    });
   });
 
   const grantScopes = (scopes: string[]) => [
@@ -91,7 +88,6 @@ describe("login --oauth", () => {
       HttpResponse.json({
         grant: {
           scopes,
-          app: { client_id: "cid", name: "Storyblok CLI" },
           spaces: [],
         },
       }),
@@ -134,7 +130,6 @@ describe("login --oauth", () => {
         HttpResponse.json({
           grant: {
             scopes: ["stories:read\u001b[2J", "offline_access"],
-            app: { client_id: "cid", name: "Storyblok CLI" },
             spaces: [{ id: 99, region: "eu\u001b]0;title\u0007" }],
           },
         }),
@@ -165,7 +160,10 @@ describe("login --oauth", () => {
       await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "eu"]);
 
       expect(info.mock.calls.flat().join("\n")).toContain("storyblok login --token <token>");
-      expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("sb_oat_x");
+      expect(await readOAuthSession()).toMatchObject({
+        region: "eu",
+        tokens: { access_token: "sb_oat_x" },
+      });
     });
 
     it("should not point to a token login outside CI", async () => {
@@ -201,7 +199,7 @@ describe("login --oauth", () => {
 
     expect(errors.mock.calls.flat().join("\n")).toContain("two different login methods");
     // Neither method may have run.
-    expect(await getOAuthEntry("eu")).toEqual({});
+    expect(await readOAuthSession()).toBeUndefined();
     errors.mockRestore();
   });
 
@@ -223,7 +221,6 @@ describe("login --oauth", () => {
         HttpResponse.json({
           grant: {
             scopes: ["stories:read", "offline_access"],
-            app: { client_id: "cid", name: "Storyblok CLI" },
             spaces: [],
           },
         }),
@@ -244,7 +241,10 @@ describe("login --oauth", () => {
       await loginCommand.parseAsync(["node", "test", "--oauth"]);
 
       expect(select).toHaveBeenCalledTimes(1);
-      expect((await getOAuthEntry("us")).tokens?.access_token).toBe("sb_oat_x");
+      expect(await readOAuthSession()).toMatchObject({
+        region: "us",
+        tokens: { access_token: "sb_oat_x" },
+      });
     });
 
     it("should say what the region decides and offer only the regions one login covers", async () => {
@@ -273,15 +273,16 @@ describe("login --oauth", () => {
       await loginCommand.parseAsync(["node", "test", "--oauth"]);
 
       expect(select).not.toHaveBeenCalled();
-      expect((await getOAuthEntry("eu")).tokens?.access_token).toBe("sb_oat_x");
+      expect(await readOAuthSession()).toMatchObject({
+        region: "eu",
+        tokens: { access_token: "sb_oat_x" },
+      });
       expect(info.mock.calls.flat().join("\n")).toMatch(/Europe \(eu\).*--region/s);
     });
   });
 
   describe("in China", () => {
-    it("should stop before opening the browser and point to a personal access token", async () => {
-      delete process.env.STORYBLOK_OAUTH_CLIENT_ID;
-      delete process.env.STORYBLOK_OAUTH_CLIENT_SECRET;
+    it("should point to a personal access token before opening the browser, even with an OAuth app from the environment", async () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       vi.mocked(startCallbackServer).mockClear();
 
@@ -292,21 +293,6 @@ describe("login --oauth", () => {
         "storyblok login --token <token> --region cn",
       );
       errors.mockRestore();
-    });
-
-    it("should run the login with an OAuth app configured through the environment", async () => {
-      vi.mocked(startCallbackServer).mockClear();
-      vi.spyOn(console, "error").mockImplementation(() => {});
-      server.use(
-        http.post("https://app.storyblokchina.cn/oauth/token", () =>
-          HttpResponse.json({ error: "invalid_grant" }, { status: 400 }),
-        ),
-      );
-
-      await loginCommand.parseAsync(["node", "test", "--oauth", "--region", "cn"]);
-
-      expect(startCallbackServer).toHaveBeenCalled();
-      vi.restoreAllMocks();
     });
   });
 });

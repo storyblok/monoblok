@@ -29,7 +29,7 @@ export const isStoriesRequest = (path: string) => STORIES_PATH.test(normalizePat
 export const cdnResourceOf = (path: string) =>
   normalizePath(path)
     .replace(/^\/v2\/cdn\//, "")
-    .split("/")[0] ?? "";
+    .split(/[/?]/)[0] ?? "";
 
 /**
  * Recursively normalizes query values by sorting object keys.

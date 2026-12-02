@@ -156,32 +156,23 @@ export const downloadAssetStream = ({
   onAssetSuccess,
   onAssetError,
   shouldStop,
-  onAssetNotSent,
 }: {
   assetToken?: string;
   region?: RegionCode;
   onIncrement?: () => void;
   onAssetSuccess?: (asset: Asset) => void;
   onAssetError?: (error: Error, asset: Asset) => void;
-  /** Checked before each download is sent. Once it returns `true`, the asset is dropped. */
+  /** Checked once a download has a pipeline slot. Once it returns `true`, the asset is dropped. */
   shouldStop?: () => boolean;
-  onAssetNotSent?: (asset: Asset) => void;
 }) => {
   const processing = new Set<Promise<unknown>>();
 
   return new Transform({
     objectMode: true,
     async transform(asset: Asset, _encoding, callback) {
-      if (shouldStop?.()) {
-        onAssetNotSent?.(asset);
-        callback();
-        return;
-      }
       await getPipelineSlot().acquire();
-      // The stop may have been set while this download waited for a slot.
       if (shouldStop?.()) {
         getPipelineSlot().release();
-        onAssetNotSent?.(asset);
         callback();
         return;
       }

@@ -5,6 +5,7 @@ import { PUSH_VALIDATE_MODES, type Story } from "../constants";
 import { colorPalette, commands, directories } from "../../../constants";
 import {
   CommandError,
+  CREDENTIAL_STOP_MESSAGE,
   EXIT_CODE_RUNTIME_ERROR,
   handleError,
   logOnlyError,
@@ -34,15 +35,6 @@ import { loadAssetMap } from "../../assets/utils";
 import { prefetchTargetStoriesByKeys } from "../actions";
 import { collectSchemaIssues, formatSchemaIssues, hasSchemaIssues } from "../validate-story";
 import { FailureCollector } from "./failure-report";
-
-/**
- * A fatal credential failure stops a phase mid-run. Naming the requests it never sent keeps
- * every phase line adding up to its total.
- */
-function formatNotSent(total: number, ...accounted: number[]): string {
-  const remaining = total - accounted.reduce((sum, count) => sum + count, 0);
-  return remaining > 0 ? `, ${remaining} not sent` : "";
-}
 
 const pushCmd = storiesCommand
   .command("push")
@@ -307,6 +299,11 @@ pushCmd.action(async (options, command) => {
       logger.warn(message);
     }
 
+    // Every update would fail the same way.
+    if (failures.hasFatal) {
+      return;
+    }
+
     /**
      * Pass 2: Update remote stories with corrected references.
      *
@@ -319,7 +316,6 @@ pushCmd.action(async (options, command) => {
       // Read local stories from `.json` files.
       readLocalStoriesStream({
         directoryPath: storiesDirectoryPath,
-        shouldStop: () => failures.hasFatal,
         fileFilter({ filename }) {
           // Only load files that were successfully created and mapped.
           const uuid = uuidByFilename.get(filename);
@@ -349,7 +345,6 @@ pushCmd.action(async (options, command) => {
       mapReferencesStream({
         schemas,
         maps,
-        shouldStop: () => failures.hasFatal,
         onIncrement() {
           processProgress.increment();
         },
@@ -416,20 +411,18 @@ pushCmd.action(async (options, command) => {
     ui.br();
 
     const failedCount = failures.size;
-    // Creation only reserves an id; a story's content is written by its update.
-    const pushedCount = summary.updateResults.succeeded;
-    const headlineNotSent = failures.hasFatal
-      ? formatNotSent(summary.creationResults.total, pushedCount, failedCount)
-      : "";
     ui.info(
-      `Push results: ${pushedCount} ${pushedCount === 1 ? "story" : "stories"} pushed, ${failedCount} ${failedCount === 1 ? "story" : "stories"} failed${headlineNotSent}`,
+      `Push results: ${summary.creationResults.total} ${summary.creationResults.total === 1 ? "story" : "stories"} pushed, ${failedCount} ${failedCount === 1 ? "story" : "stories"} failed`,
     );
     ui.list([
-      `Creating stories: ${summary.creationResults.succeeded}/${summary.creationResults.total} succeeded, ${summary.creationResults.failed} failed, ${summary.creationResults.skipped} skipped${formatNotSent(summary.creationResults.total, summary.creationResults.succeeded, summary.creationResults.failed, summary.creationResults.skipped)}.`,
-      `Processing stories: ${summary.processResults.succeeded}/${summary.processResults.total} succeeded, ${summary.processResults.failed} failed${formatNotSent(summary.processResults.total, summary.processResults.succeeded, summary.processResults.failed)}.`,
-      `Updating stories: ${summary.updateResults.succeeded}/${summary.updateResults.total} succeeded, ${summary.updateResults.failed} failed${formatNotSent(summary.updateResults.total, summary.updateResults.succeeded, summary.updateResults.failed)}.`,
+      `Creating stories: ${summary.creationResults.succeeded + summary.creationResults.skipped}/${summary.creationResults.total} succeeded, ${summary.creationResults.failed} failed.`,
+      `Processing stories: ${summary.processResults.succeeded}/${summary.processResults.total} succeeded, ${summary.processResults.failed} failed.`,
+      `Updating stories: ${summary.updateResults.succeeded}/${summary.updateResults.total} succeeded, ${summary.updateResults.failed} failed.`,
     ]);
 
+    if (failures.hasFatal) {
+      pendingWarnings.push(CREDENTIAL_STOP_MESSAGE);
+    }
     if (pendingWarnings.length > 0 || !failures.isEmpty) {
       ui.br();
     }
@@ -452,9 +445,8 @@ pushCmd.action(async (options, command) => {
     }
     reporter.finalize();
 
-    // Per-story failures only reach the log, so a run stopped by a credential failure sets
-    // the exit code here. Other story failures keep exit code 0.
-    if (failures.hasFatal && process.exitCode === undefined) {
+    // Other story failures keep exit code 0.
+    if (failures.hasFatal) {
       process.exitCode = EXIT_CODE_RUNTIME_ERROR;
     }
   }

@@ -338,27 +338,10 @@ describe("stories pull command", () => {
       .mock.calls.flat()
       .filter((line) => String(line).includes('is missing the "stories:read" scope'));
     expect(remedies).toHaveLength(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Stopped after a credential failure"),
+    );
     expect(process.exitCode).toBe(1);
-  });
-
-  it("should count the stories it did not request after a permission error as not sent", async () => {
-    const stories = Array.from({ length: 30 }, () => makeMockStory());
-    const storyRequests = preconditions.lacksPermissionToReadStories(stories);
-
-    await storiesCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
-
-    const notSent = stories.length - storyRequests.length;
-    expect(notSent).toBeGreaterThan(0);
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `Pull results: 0 stories pulled, ${storyRequests.length} stories failed, ${notSent} not sent`,
-      ),
-    );
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining(
-        `Fetching stories: 0/30 succeeded, ${storyRequests.length} failed, ${notSent} not sent.`,
-      ),
-    );
   });
 
   it("should stop fetching stories when listing them fails on a permission error", async () => {

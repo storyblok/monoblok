@@ -2,7 +2,13 @@ import type { PushComponentsOptions } from "./constants";
 import type { Command } from "commander";
 
 import { colorPalette, commands } from "../../../constants";
-import { CommandError, handleError, requireAuthentication } from "../../../utils";
+import {
+  CommandError,
+  CREDENTIAL_STOP_MESSAGE,
+  handleError,
+  isFatalCredentialError,
+  requireAuthentication,
+} from "../../../utils";
 import { session } from "../../../session";
 import { deleteComponentPreset, readComponentsFiles } from "./actions";
 import { componentsCommand } from "../command";
@@ -308,6 +314,9 @@ pushCmd.action(
       }
     } catch (error) {
       handleError(error as Error, verbose);
+      if (isFatalCredentialError(error)) {
+        ui.warn(CREDENTIAL_STOP_MESSAGE);
+      }
     } finally {
       logger.info("Pushing components finished", { space, fromSpace, componentName });
     }

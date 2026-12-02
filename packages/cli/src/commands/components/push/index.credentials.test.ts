@@ -59,6 +59,7 @@ const preconditions = {
 describe("components push credential failures", () => {
   it("should show the remedy and fail the run when the credential cannot write components", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     preconditions.hasLocalComponents(["hero", "teaser", "grid"]);
     preconditions.hasEmptyTargetSpace();
     preconditions.lacksComponentsWriteScope();
@@ -69,8 +70,9 @@ describe("components push credential failures", () => {
       .mocked(console.error)
       .mock.calls.map((call) => call.join(" "))
       .join("\n");
-    expect(rendered).toContain(
-      'Your personal access token is missing the "components:write" scope',
+    expect(rendered).toContain('Your personal access token is missing the "components:write"');
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Stopped after a credential failure"),
     );
     expect(process.exitCode).toBe(1);
   });

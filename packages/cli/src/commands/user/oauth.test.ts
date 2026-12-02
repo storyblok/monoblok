@@ -44,15 +44,11 @@ describe("user with an oauth session that cannot be renewed", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
-    process.env.STORYBLOK_OAUTH_CLIENT_ID = "cid";
-    process.env.STORYBLOK_OAUTH_CLIENT_SECRET = "secret";
     seedOAuthSession({ tokens: { expires_at: inSeconds(-1) } });
   });
   afterEach(() => {
     server.resetHandlers();
     vi.restoreAllMocks();
-    delete process.env.STORYBLOK_OAUTH_CLIENT_ID;
-    delete process.env.STORYBLOK_OAUTH_CLIENT_SECRET;
   });
 
   it("should tell the user to log in again exactly once", async () => {

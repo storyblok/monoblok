@@ -494,7 +494,7 @@ describe("stories find --mode semantic", () => {
     {
       status: 401,
       code: "unauthorized",
-      expected: "Your personal access token was rejected",
+      expected: "The user is not authorized to access the API",
     },
     {
       status: 503,

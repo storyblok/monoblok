@@ -91,7 +91,7 @@ export function isLibraryDiscoveryRefused(error: unknown): error is APIError {
   return (
     error instanceof APIError &&
     error.code === 403 &&
-    isEndpointRefusedToCredential(error.serverError)
+    isEndpointRefusedToCredential(error.response?.data)
   );
 }
 
@@ -100,11 +100,7 @@ export function isLibraryDiscoveryRefused(error: unknown): error is APIError {
  * credential remedy for that permission.
  */
 export function warnLibrariesUnavailable(error: APIError, consequence: string): void {
-  const remedy =
-    error.errorId === "insufficient_scope"
-      ? error.message
-      : "This login cannot list shared libraries.";
-  getUI().warn(`Shared libraries are unavailable, so ${consequence}. ${remedy}`);
+  getUI().warn(`Shared libraries are unavailable, so ${consequence}. ${error.message}`);
 }
 
 /**

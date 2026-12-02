@@ -8,10 +8,6 @@ import { FetchError } from "../../../../utils/fetch";
 import { resetLogger, setLoggerTransports } from "../../../../lib/logger/logger";
 import type { BlokContent } from "../../../stories/constants";
 import type { Story } from "../../../stories/constants";
-import type { CredentialContext } from "../../../../utils/error";
-
-// The session credential that made the request, which the real API client records.
-const PAT_SESSION: CredentialContext = { kind: "pat" };
 
 // Mock the updateStory action
 vi.mock("../../../stories/actions", () => ({
@@ -439,8 +435,6 @@ describe("updateStream", () => {
           "unauthorized",
           "update_story",
           new FetchError("Unauthorized", { status: 401, statusText: "Unauthorized" }),
-          undefined,
-          PAT_SESSION,
         ),
       );
       const updateStream = new UpdateStream({ space: "12345", publish: "all" });
@@ -482,8 +476,6 @@ describe("updateStream", () => {
           "unauthorized",
           "update_story",
           new FetchError("Unauthorized", { status: 401, statusText: "Unauthorized" }),
-          undefined,
-          PAT_SESSION,
         ),
       );
       await tick();

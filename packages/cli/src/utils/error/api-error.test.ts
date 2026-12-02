@@ -1,12 +1,7 @@
-import { inspect } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { ClientError } from "@storyblok/management-api-client";
-import { API_ACTIONS, API_ERRORS, APIError, handleAPIError } from "./api-error";
-import {
-  recordRequestCredential,
-  resetCredentialContext,
-  setCredentialContext,
-} from "./credential-context";
+import { API_ACTIONS, APIError, handleAPIError } from "./api-error";
+import { setCredentialContext } from "./credential-context";
 import { FetchError } from "../fetch";
 import { CommandError } from "./command-error";
 import { OAuthLoginEndedError } from "../../lib/oauth/token-provider";
@@ -425,233 +420,62 @@ describe("aPIError server message extraction", () => {
   });
 });
 
-const OAUTH_SESSION = { kind: "oauth" } as const;
+describe("handleAPIError for a refused credential", () => {
+  const thrownBy = (error: unknown, customMessage?: string): APIError => {
+    try {
+      handleAPIError("update_story", error, customMessage);
+    } catch (thrown) {
+      return thrown as APIError;
+    }
+    throw new Error("handleAPIError did not throw");
+  };
+  const refusal = (status: number, data: Record<string, unknown>) =>
+    new FetchError("Refused", { status, statusText: "", data });
+  const missingScope = () =>
+    refusal(403, { error: "Insufficient scope: stories:write is required" });
 
-describe("APIError credential rewrites", () => {
   afterEach(() => {
-    resetCredentialContext();
+    setCredentialContext(undefined);
   });
 
-  it("should classify a plain 403 as forbidden rather than generic", () => {
-    const error = new FetchError("Forbidden", {
-      status: 403,
-      statusText: "Forbidden",
-      data: {},
-    });
+  it("should stop a bulk run with the session credential's remedy", () => {
+    setCredentialContext({ kind: "oauth" });
 
-    try {
-      handleAPIError("push_component", error);
-    } catch (e) {
-      expect((e as APIError).errorId).toBe("forbidden");
-      expect((e as APIError).code).toBe(403);
-    }
+    const error = thrownBy(missingScope());
+
+    expect(error.fatal).toBe(true);
+    expect(error.message).toContain("Your OAuth login is missing");
+    expect(error.messageStack).toEqual([API_ACTIONS.update_story, error.message]);
   });
 
-  it("should rewrite an insufficient-scope 403 into an actionable message", () => {
-    const error = new FetchError("Forbidden", {
-      status: 403,
-      statusText: "Forbidden",
-      data: { error: "Insufficient scope: stories:write is required" },
-    });
+  it("should keep a custom message above the remedy", () => {
+    setCredentialContext({ kind: "pat" });
 
-    try {
-      handleAPIError("update_story", error, undefined, OAUTH_SESSION);
-    } catch (e) {
-      const apiError = e as APIError;
-      expect(apiError.errorId).toBe("insufficient_scope");
-      expect(apiError.fatal).toBe(true);
-      expect(apiError.message).toBe(
-        'Your OAuth login is missing the "stories:write" permission. Run `storyblok logout`, then `storyblok login --oauth` and grant it on the consent page.',
-      );
-    }
+    const error = thrownBy(missingScope(), "Failed to push story hero");
+
+    expect(error.messageStack[0]).toBe("Failed to push story hero");
+    expect(error.messageStack[1]).toContain("Your personal access token is missing");
   });
 
-  it("should keep the server's reason for a 401 that a new login would not fix", () => {
+  it("should stop a bulk run on a 401 that names another cause, with the server's reason", () => {
+    setCredentialContext({ kind: "oauth" });
     const needs2fa = "Unauthorized. Your user must have 2FA activated for the current space.";
-    const error = new FetchError("Unauthorized", {
-      status: 401,
-      statusText: "Unauthorized",
-      data: { error: needs2fa },
-    });
 
-    expect(() => handleAPIError("pull_stories", error, undefined, OAUTH_SESSION)).toThrow(
-      expect.objectContaining({ message: needs2fa, fatal: true }),
-    );
+    const error = thrownBy(refusal(401, { error: needs2fa }));
+
+    expect(error.fatal).toBe(true);
+    expect(error.message).toBe(needs2fa);
   });
 
-  it("should stop a bulk run on a 403 that accepts any of several permissions", () => {
-    const error = new FetchError("Forbidden", {
-      status: 403,
-      statusText: "Forbidden",
-      data: { error: "Insufficient scope: components:read or assets:read is required" },
-    });
+  it("should keep the server's message without a session credential", () => {
+    const error = thrownBy(missingScope());
 
-    expect(() =>
-      handleAPIError("pull_component_internal_tags", error, undefined, OAUTH_SESSION),
-    ).toThrow(
-      expect.objectContaining({
-        fatal: true,
-        message: expect.stringContaining('"components:read" or "assets:read"'),
-      }),
-    );
-  });
-
-  it("should keep the failed action as the first message stack entry", () => {
-    const error = new FetchError("Forbidden", {
-      status: 403,
-      statusText: "Forbidden",
-      data: { error: "Insufficient scope: stories:write is required" },
-    });
-
-    try {
-      handleAPIError("update_story", error, undefined, OAUTH_SESSION);
-    } catch (e) {
-      const apiError = e as APIError;
-      expect(apiError.messageStack[0]).toBe(API_ACTIONS.update_story);
-      expect(apiError.messageStack.at(-1)).toBe(apiError.message);
-    }
-  });
-
-  it("should leave the raw server string alone when the credential kind is unknown", () => {
-    const error = new FetchError("Forbidden", {
-      status: 403,
-      statusText: "Forbidden",
-      data: { error: "Insufficient scope: stories:write is required" },
-    });
-
-    try {
-      handleAPIError("update_story", error);
-    } catch (e) {
-      const apiError = e as APIError;
-      expect(apiError.message).toBe("Insufficient scope: stories:write is required");
-      expect(apiError.fatal).toBe(false);
-    }
-  });
-
-  it("should keep a customMessage as context above the credential remedy", () => {
-    const error = new FetchError("Forbidden", {
-      status: 403,
-      statusText: "Forbidden",
-      data: { error: "Insufficient scope: components:write is required" },
-    });
-
-    try {
-      handleAPIError("push_component", error, "Failed to push component hero", OAUTH_SESSION);
-    } catch (e) {
-      const apiError = e as APIError;
-      expect(apiError.fatal).toBe(true);
-      expect(apiError.messageStack).toEqual([
-        "Failed to push component hero",
-        'Your OAuth login is missing the "components:write" permission. Run `storyblok logout`, then `storyblok login --oauth` and grant it on the consent page.',
-      ]);
-    }
-  });
-
-  it("should keep the customMessage for a failure that is not credential-level", () => {
-    const error = new FetchError("Unprocessable", {
-      status: 422,
-      statusText: "Unprocessable Entity",
-      data: { name: ["is invalid"] },
-    });
-
-    try {
-      handleAPIError("push_component", error, "Failed to push component hero", OAUTH_SESSION);
-    } catch (e) {
-      expect((e as APIError).message).toBe("Failed to push component hero");
-      expect((e as APIError).fatal).toBe(false);
-    }
-  });
-
-  it("should not mark unrelated errors as fatal", () => {
-    const error = new FetchError("Unprocessable", {
-      status: 422,
-      statusText: "Unprocessable Entity",
-      data: { slug: ["has already been taken"] },
-    });
-
-    try {
-      handleAPIError("create_story", error, undefined, OAUTH_SESSION);
-    } catch (e) {
-      expect((e as APIError).fatal).toBe(false);
-    }
+    expect(error.fatal).toBe(false);
+    expect(error.message).toBe("Insufficient scope: stories:write is required");
   });
 });
 
-describe("APIError credential attribution", () => {
-  const sessionToken = "sb_pat_session";
-  const unauthorized = () =>
-    new FetchError("Unauthorized", { status: 401, statusText: "Unauthorized", data: {} });
-
-  afterEach(() => {
-    resetCredentialContext();
-  });
-
-  it("should name the session's remedy when the session's credential made the request", () => {
-    setCredentialContext({ kind: "pat", credential: sessionToken });
-    const error = unauthorized();
-    recordRequestCredential(sessionToken, error);
-
-    expect(() => handleAPIError("pull_stories", error)).toThrow(
-      "Your personal access token was rejected",
-    );
-  });
-
-  it("should match a request whose error was rebuilt from the recorded response", () => {
-    setCredentialContext({ kind: "pat", credential: sessionToken });
-    const response = { status: 401, statusText: "Unauthorized" };
-    recordRequestCredential(sessionToken, response);
-
-    expect(() =>
-      handleAPIError("pull_asset", new FetchError(response.statusText, response)),
-    ).toThrow("Your personal access token was rejected");
-  });
-
-  it("should not blame the session for a request made with another credential", () => {
-    setCredentialContext({ kind: "pat", credential: sessionToken });
-    const error = unauthorized();
-    recordRequestCredential("sb_pat_other", error);
-
-    try {
-      handleAPIError("pull_stories", error);
-    } catch (e) {
-      expect((e as APIError).message).toBe(API_ERRORS.unauthorized);
-      expect((e as APIError).fatal).toBe(false);
-    }
-  });
-
-  it("should keep the session's token out of a serialized or inspected error", () => {
-    setCredentialContext({ kind: "pat", credential: sessionToken });
-    const error = unauthorized();
-    recordRequestCredential(sessionToken, error);
-
-    let apiError: unknown;
-    try {
-      handleAPIError("pull_stories", error);
-    } catch (e) {
-      apiError = e;
-    }
-
-    expect(JSON.stringify(apiError)).not.toContain(sessionToken);
-    expect(inspect(apiError, { depth: Infinity })).not.toContain(sessionToken);
-    // A rethrow still names the remedy for the credential that made the request.
-    expect(() => handleAPIError("pull_stories", apiError)).toThrow(
-      "Your personal access token was rejected",
-    );
-  });
-
-  it("should not blame the session for a request outside the Management API client", () => {
-    setCredentialContext({ kind: "oauth", credential: sessionToken });
-
-    try {
-      handleAPIError("pull_asset", unauthorized());
-    } catch (e) {
-      expect((e as APIError).message).not.toContain("OAuth");
-      expect((e as APIError).fatal).toBe(false);
-    }
-  });
-});
-
-describe("handleAPIError for a session that failed before the request was sent", () => {
+describe("handleAPIError for an OAuth login that failed before the request was sent", () => {
   const thrownBy = (error: unknown): APIError => {
     try {
       handleAPIError("pull_stories", error);
@@ -660,41 +484,32 @@ describe("handleAPIError for a session that failed before the request was sent",
     }
     throw new Error("handleAPIError did not throw");
   };
-
-  it("should stop a bulk run on an ended OAuth login, with its message", () => {
-    const failure = new OAuthLoginEndedError("Your OAuth login was revoked or is no longer valid.");
-
-    const error = thrownBy(failure);
-
-    expect(error.fatal).toBe(true);
-    expect(error.message).toBe(failure.message);
-  });
+  const loginEnded = new OAuthLoginEndedError("Your OAuth login was revoked.");
 
   it.each([
+    ["thrown", loginEnded],
     [
-      "an unavailable token endpoint",
-      "Storyblok could not renew the OAuth login (HTTP 503). This is usually temporary, so try again in a moment.",
-    ],
-    [
-      "a network failure",
-      "Could not reach Storyblok to renew the OAuth login. Check your network connection and try again.",
-    ],
-  ])("should let a bulk run continue after %s", (_, message) => {
-    expect(thrownBy(new CommandError(message)).fatal).toBe(false);
-  });
-
-  it("should report the session failure an API client error wraps", () => {
-    const failure = new OAuthLoginEndedError("Your OAuth login was revoked or is no longer valid.");
-    const error = thrownBy(
+      "wrapped in a client error",
       new ClientError("API request failed", {
         status: 0,
         statusText: "",
         data: undefined,
-        cause: failure,
+        cause: loginEnded,
       }),
-    );
+    ],
+  ])("should stop a bulk run on an ended login %s, with its message", (_, failure) => {
+    const error = thrownBy(failure);
 
     expect(error.fatal).toBe(true);
-    expect(error.message).toBe(failure.message);
+    expect(error.message).toBe(loginEnded.message);
+  });
+
+  it("should let a bulk run continue after a temporary renewal failure, with its message", () => {
+    const message = "Storyblok could not renew the OAuth login (HTTP 503). Try again.";
+
+    const error = thrownBy(new CommandError(message));
+
+    expect(error.fatal).toBe(false);
+    expect(error.message).toBe(message);
   });
 });

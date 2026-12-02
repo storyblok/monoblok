@@ -5,7 +5,7 @@ import { FetchError } from "../../../utils/fetch";
 
 const insufficientScopeError = (): APIError =>
   new APIError(
-    "insufficient_scope",
+    "generic",
     "update_story",
     new FetchError("Forbidden", {
       status: 403,

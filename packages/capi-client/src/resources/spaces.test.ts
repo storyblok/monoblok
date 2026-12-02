@@ -1415,23 +1415,24 @@ describe("spaces.get() as a cache invalidation signal", () => {
       http.get("https://api.storyblok.com/v2/cdn/stories", () =>
         HttpResponse.json({ stories: [], cv: currentCv }),
       ),
-      http.get("https://api.storyblok.com/v2/cdn/links", async () => {
+      // Like a proxy that follows the redirect to the current `cv` and keeps its own URL.
+      http.get("https://api.storyblok.com/v2/cdn/stories/:slug", async () => {
         slowRequests++;
         await slow;
-        return HttpResponse.json({ links: {}, cv: currentCv });
+        return HttpResponse.json({ story: { id: 1, content: {} }, cv: currentCv });
       }),
     );
     const client = createApiClient({ accessToken: "superseded-but-current-token" });
 
     await client.get("v2/cdn/stories", { query: { version: "published" } });
 
-    const inFlight = client.get("v2/cdn/links", { query: { version: "published" } });
+    const inFlight = client.get("v2/cdn/stories/home", { query: { version: "published" } });
     currentCv = 2000; // published while that request is in flight
     await client.get("v2/cdn/stories", { query: { version: "published", page: "2" } });
     releaseSlow();
     await inFlight;
 
-    await client.get("v2/cdn/links", { query: { version: "published" } });
+    await client.get("v2/cdn/stories/home", { query: { version: "published" } });
     expect(slowRequests).toBe(1);
   });
 

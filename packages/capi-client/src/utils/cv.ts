@@ -63,12 +63,12 @@ export const extractServedCv = (
  *
  * Not every endpoint is redirected in every space (`/cdn/tags` never is), and the edge answers
  * a request it doesn't redirect from whatever it cached for that URL, up to a week ago. So a
- * body `cv`, or a URL `cv` equal to the one sent, proves nothing. The `cv` sent is read from
- * the request's URL, since a `get()` path can carry one too.
+ * body `cv`, or a URL `cv` equal to the one sent, proves nothing.
  *
  * A `Response` rebuilt on its way to the client has no URL, and a proxy that follows the
- * redirect itself returns its own URL without a `cv`. Then a stories body `cv` counts, which is
- * old only in a space whose API doesn't redirect.
+ * redirect itself returns its own URL, without a `cv` or with the one sent. Then a stories body
+ * `cv` counts when none was sent, which is old only in a space whose API doesn't redirect, or
+ * when it is higher than the one sent, which only a redirect serves.
  */
 export const extractCurrentCv = (
   result: {
@@ -83,12 +83,22 @@ export const extractCurrentCv = (
   }
   const url = result.response?.url;
   const urlCv = extractCvFromUrl(url);
-  const sentCv = result.request ? extractCvFromUrl(result.request.url) : toCv(request.query.cv);
-  if (!url || (urlCv === undefined && sentCv === undefined)) {
-    return isStoriesRequest(request.path) ? extractCv(result.data) : undefined;
+  const sentCv = extractSentCv(result, request.query);
+  if (url && urlCv !== sentCv) {
+    return urlCv;
   }
-  return urlCv !== sentCv ? urlCv : undefined;
+  const bodyCv = isStoriesRequest(request.path) ? extractCv(result.data) : undefined;
+  if (!url || sentCv === undefined) {
+    return bodyCv;
+  }
+  return bodyCv !== undefined && bodyCv > sentCv ? bodyCv : undefined;
 };
+
+/** The `cv` a request went out with, read from its URL: a `get()` path can carry one too. */
+export const extractSentCv = (
+  result: { request?: Pick<Request, "url"> },
+  query: Record<string, unknown>,
+) => (result.request ? extractCvFromUrl(result.request.url) : toCv(query.cv));
 
 /**
  * Reads `space.version` from a `/cdn/spaces/me` response. A change signal only, never sent

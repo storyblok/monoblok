@@ -1578,6 +1578,32 @@ describe("cv pinning while the cv is unknown", () => {
     expect(cvs).toEqual([null, "42"]);
   });
 
+  it("should learn a publish behind a proxy that follows the redirect of a known cv", async () => {
+    let currentCv = 42;
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://proxy.example.com/v2/cdn/stories/*", ({ request }) => {
+        cvs.push(new URL(request.url).searchParams.get("cv"));
+        // The proxy follows the origin's redirect of an old `cv` and keeps its own URL.
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: currentCv,
+        });
+      }),
+    );
+    const client = createApiClient({
+      accessToken: "proxy-publish-token",
+      baseUrl: "https://proxy.example.com",
+    });
+
+    await client.stories.get("a");
+    currentCv = 50;
+    await client.stories.get("b");
+    await client.stories.get("c");
+
+    expect(cvs).toEqual([null, "42", "50"]);
+  });
+
   it("should not learn a cv carried in the path of a rejected request", async () => {
     const listCvs: (string | null)[] = [];
     const origin = ({ request }: { request: Request }) => {

@@ -120,17 +120,17 @@ const waitForCvDiscovery = async (discovery: Promise<void>): Promise<void> => {
  * an HTTP error resolves rather than rejects — so without this they would only ever see a
  * transport-level failure.
  */
-const getFailure = (result: ApiResponse): StrategyFailure | undefined =>
-  result.error === undefined
-    ? undefined
-    : {
-        // The generated client resolves transport failures with no response. There
-        // was no origin answer to classify, so network-first must treat this as
-        // transient and use its cached value.
-        transient:
-          (result.response?.status ?? 0) === 0 || isTransientStatus(result.response?.status ?? 0),
-        error: result.error,
-      };
+const getFailure = (result: ApiResponse): StrategyFailure | undefined => {
+  if (result.error === undefined) {
+    return undefined;
+  }
+  // A failed follow-up request, such as for relations, carries the main response's 200.
+  // The generated client resolves transport failures with no response. There was no
+  // origin answer to classify, so network-first must treat this as transient and use its
+  // cached value.
+  const status = result.error.response?.status ?? result.response?.status ?? 0;
+  return { transient: status === 0 || isTransientStatus(status), error: result.error };
+};
 
 /**
  * Describes the failure a rejection represents. A `ClientError` is an HTTP answer the

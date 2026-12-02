@@ -25,6 +25,7 @@ import {
 } from "./utils/cv";
 import {
   claimCvCheck,
+  readSharedCvCheckTime,
   cvCheckedKey,
   defaultCvCheckIntervalMs,
   readCvClock,
@@ -850,7 +851,18 @@ export const createApiClientBase = <
     // shared, so it is skipped otherwise. A failed read only forgoes sharing.
     const readUnpinnedEntry = () =>
       cacheProvider.get<ApiResponse<TData, ThrowOnError>>(unpinnedKey);
-    const [unpinnedEntry, pinnedEntry, versions] = await Promise.all([
+    // A caller's own `cv` is sent as given, even when it matches the known one. A resource that
+    // taught no `cv` (e.g. links whose response URL was lost) would take every window's check.
+    const mayCheckCv =
+      cvCheckIntervalMs !== false &&
+      callerCv === undefined &&
+      isCvCheckRequest(path) &&
+      !resourcesTeachingNoCv.has(cdnResourceOf(path));
+    const checkNow = readCvClock();
+    const readSharedCheckTime = mayCheckCv
+      ? readSharedCvCheckTime(cacheProvider, checkKey, checkNow, cvCheckIntervalMs)
+      : undefined;
+    const [unpinnedEntry, pinnedEntry, versions, sharedCheckedAt] = await Promise.all([
       pinnedKey === undefined
         ? readUnpinnedEntry()
         : cvMode === "auto"
@@ -860,6 +872,7 @@ export const createApiClientBase = <
         ? undefined
         : cacheProvider.get<ApiResponse<TData, ThrowOnError>>(pinnedKey),
       readVersions(cacheProvider, watermarksKey),
+      readSharedCheckTime,
     ]);
     // Pinning the `cv` an unpinned request would send asks for the same snapshot, so it
     // shares the unpinned entry while that entry holds this snapshot.
@@ -882,15 +895,11 @@ export const createApiClientBase = <
       cachedEntry?.cv !== undefined &&
       cachedEntry.cv !== versions?.knownCv;
     const cachedResult = isStaleByCv ? undefined : cachedEntry?.value;
-    // A caller's own `cv` is sent as given, even when it matches the known one.
-    const mayCheckCv =
-      cvCheckIntervalMs !== false &&
-      callerCv === undefined &&
-      versions?.knownCv !== undefined &&
-      isCvCheckRequest(path);
-    const cvCheck = mayCheckCv
-      ? await claimCvCheck(cacheProvider, checkKey, readCvClock(), cvCheckIntervalMs)
-      : undefined;
+    // Without a known `cv`, the read goes out without one anyway.
+    const cvCheck =
+      mayCheckCv && versions?.knownCv !== undefined
+        ? claimCvCheck(cacheProvider, checkKey, checkNow, cvCheckIntervalMs, sharedCheckedAt)
+        : undefined;
     const isCvCheck = cvCheck !== undefined;
 
     let hasLoadedNetwork = false;
@@ -951,8 +960,13 @@ export const createApiClientBase = <
       };
 
       let result: ApiResponse<TData, ThrowOnError>;
+      let checkTaughtNoCv = false;
       try {
         result = await fetchFn(query);
+        checkTaughtNoCv =
+          isCvCheck &&
+          result.error === undefined &&
+          extractCurrentCv(result, { method, path, query }) === undefined;
       } catch (error) {
         const urls = error instanceof ClientError ? errorResponseUrls.get(error) : undefined;
         if (urls !== undefined) {
@@ -964,9 +978,12 @@ export const createApiClientBase = <
         }
         throw error;
       } finally {
-        // Recorded once the check is answered, whatever it learned, so a failing one costs one
-        // attempt per window.
-        if (cvCheck && cvCheckIntervalMs !== false) {
+        // Recorded once the check is answered, so a failing one costs one attempt per window. A
+        // resource that answered without teaching a `cv` won't check again; another one will.
+        if (checkTaughtNoCv) {
+          resourcesTeachingNoCv.add(cdnResourceOf(path));
+          cvCheck?.release();
+        } else if (cvCheck && cvCheckIntervalMs !== false) {
           await recordCvChecked(cacheProvider, checkKey, cvCheck.claimedAt, cvCheckIntervalMs);
         }
       }

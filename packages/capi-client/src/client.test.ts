@@ -797,6 +797,41 @@ describe("createApiClient cv refresh window", () => {
     expect(reads).toBe(10);
   });
 
+  it("should not wait for the check time when a provider object is created per read", async () => {
+    createCdn();
+    const providerOverStore = createStore();
+    const newClient = () =>
+      createApiClient({
+        accessToken: "provider-per-read",
+        cache: { provider: providerOverStore(), ttlMs: LONG_TTL_MS },
+      });
+    await newClient().stories.get("home");
+
+    let pendingReads = 0;
+    let maxPendingReads = 0;
+    const provider = providerOverStore();
+    const client = createApiClient({
+      accessToken: "provider-per-read",
+      cache: {
+        ttlMs: LONG_TTL_MS,
+        provider: {
+          ...provider,
+          get: async (key) => {
+            pendingReads++;
+            maxPendingReads = Math.max(maxPendingReads, pendingReads);
+            await Promise.resolve();
+            pendingReads--;
+            return provider.get(key);
+          },
+        },
+      },
+    });
+    await client.stories.get("home");
+
+    // The entry, the version watermarks and the check time, read together.
+    expect(maxPendingReads).toBe(3);
+  });
+
   it("should keep the cached entry when a check is answered by an older snapshot", async () => {
     const cdn = createCdn();
     const client = createApiClient({ accessToken: "stale-check", cache: { ttlMs: LONG_TTL_MS } });
@@ -813,7 +848,7 @@ describe("createApiClient cv refresh window", () => {
     expect(checked.data?.story.name).toBe(AFTER_PUBLISH);
   });
 
-  it("should keep links on the known cv's snapshot when a check loses the response URL", async () => {
+  it("should show a publish in links once a story check learned it when links lose the response URL", async () => {
     const cdn = createCdn();
     const client = createApiClient({
       accessToken: "links-check-url-loss",
@@ -829,10 +864,13 @@ describe("createApiClient cv refresh window", () => {
     cdn.publish();
     elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     await client.links.list();
-    const [links, stories] = await Promise.all([client.links.list(), client.stories.list()]);
+    const linksBefore = await client.links.list();
+    const stories = await client.stories.list();
+    const linksAfter = await client.links.list();
 
-    expect(links.data?.links?.home?.name).toBe(BEFORE_PUBLISH);
-    expect(stories.data?.stories[0]?.name).toBe(BEFORE_PUBLISH);
+    expect(linksBefore.data?.links?.home?.name).toBe(BEFORE_PUBLISH);
+    expect(stories.data?.stories[0]?.name).toBe(AFTER_PUBLISH);
+    expect(linksAfter.data?.links?.home?.name).toBe(AFTER_PUBLISH);
   });
 
   it("should read the relations of a story read without a known cv from its snapshot", async () => {
@@ -958,6 +996,27 @@ describe("createApiClient cv refresh window", () => {
     await client.datasources.list();
 
     expect(datasourceRequests).toBe(1);
+  });
+
+  it("should check stories in the next read when a links check loses the response URL", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({
+      accessToken: "links-check-then-stories",
+      cache: { ttlMs: LONG_TTL_MS },
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        return new Response(response.body, response);
+      },
+    });
+    await client.links.list();
+    await client.stories.get("home");
+
+    cdn.publish();
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    await client.links.list();
+    const story = await client.stories.get("home");
+
+    expect(story.data?.story.name).toBe(AFTER_PUBLISH);
   });
 
   it("should serve the cached story when a check's relations fail transiently", async () => {

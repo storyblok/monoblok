@@ -67,3 +67,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   migrations.
 - `adr-0034.md`: `schema push --migration-format typed` generates typed content migrations against
   committed schema snapshots; `.js` migrations are deprecated.
+- `adr-0035.md`: `@storyblok/api-client` sends the known `cv` and, under `flush: 'auto'`, checks it
+  against the origin at most once per window: 60 seconds by default, off by default in a browser.

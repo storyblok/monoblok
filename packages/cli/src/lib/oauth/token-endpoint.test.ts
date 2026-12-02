@@ -75,15 +75,21 @@ describe("exchangeToken", () => {
 });
 
 describe("revokeToken", () => {
-  const revoke = () => failureOf(revokeToken("eu", "sb_ort_x"));
+  const revoke = () => revokeToken("eu", "sb_ort_x");
+
+  it("should report nothing when Storyblok revokes the token", async () => {
+    server.use(http.post("https://mapi.storyblok.com/oauth/revoke", () => new HttpResponse(null)));
+
+    expect(await revoke()).toBeUndefined();
+  });
 
   it("should say Storyblok could not be reached when the request fails in transit", async () => {
     server.use(http.post("https://mapi.storyblok.com/oauth/revoke", () => HttpResponse.error()));
 
-    expect((await revoke())?.message).toMatch(/could not reach Storyblok/i);
+    expect(await revoke()).toMatch(/^Storyblok could not be reached/);
   });
 
-  it("should call a server error temporary", async () => {
+  it("should name the status Storyblok answered with", async () => {
     server.use(
       http.post(
         "https://mapi.storyblok.com/oauth/revoke",
@@ -91,6 +97,6 @@ describe("revokeToken", () => {
       ),
     );
 
-    expect((await revoke())?.message).toMatch(/temporary/);
+    expect(await revoke()).toBe("Storyblok answered with HTTP 503");
   });
 });

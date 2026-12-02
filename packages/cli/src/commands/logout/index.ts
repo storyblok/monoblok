@@ -17,7 +17,9 @@ const describeRemainingLogins = async (envLogin: boolean): Promise<string | unde
   const remaining: string[] = [];
   const steps: string[] = [];
   if (envLogin) {
-    remaining.push("the `STORYBLOK_LOGIN`/`STORYBLOK_TOKEN` environment variables");
+    remaining.push(
+      "the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN` and `STORYBLOK_REGION` environment variables",
+    );
     steps.push("unset those variables");
   }
   const hasPat = Boolean(await getCredentials());
@@ -40,17 +42,14 @@ const describeRemainingLogins = async (envLogin: boolean): Promise<string | unde
 
 // Revoking ends the grant in Storyblok, so copies of the tokens stop working too. It is best
 // effort: the local logout goes ahead either way.
-const revokeOAuthLogin = async (): Promise<void> => {
+// Returns why revoking failed, if it did.
+const revokeOAuthLogin = async (): Promise<string | undefined> => {
   const oauthSession = await readOAuthSession();
   if (!oauthSession) {
-    return;
+    return undefined;
   }
   const { region, tokens } = oauthSession;
-  try {
-    await revokeToken(region, tokens.refresh_token ?? tokens.access_token);
-  } catch (error) {
-    getUI().warn(`Could not revoke the OAuth login in Storyblok: ${(error as Error).message}`);
-  }
+  return revokeToken(region, tokens.refresh_token ?? tokens.access_token);
 };
 
 export const logoutCommand = program
@@ -68,17 +67,23 @@ export const logoutCommand = program
         ui.br();
         return;
       }
+      let revokeFailure: string | undefined;
       if (state.authType === "oauth") {
-        await revokeOAuthLogin();
+        revokeFailure = await revokeOAuthLogin();
         await deleteOAuthSession();
       } else {
         await removeAllCredentials();
       }
 
+      if (revokeFailure) {
+        ui.warn(
+          `Removed the OAuth login from the CLI, but could not revoke it in Storyblok: ${revokeFailure}. The login stays active in Storyblok.`,
+        );
+      }
       const remaining = await describeRemainingLogins(Boolean(state.envLogin));
       if (remaining) {
         ui.warn(remaining);
-      } else {
+      } else if (!revokeFailure) {
         ui.ok(`Successfully logged out.`, true);
       }
       ui.br();

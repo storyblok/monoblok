@@ -1,9 +1,10 @@
 import { join } from "pathe";
 import type { Component, Preset } from "../constants";
 import { directories } from "../../../constants";
-import { getMapiClient } from "../../../api";
 import { loadManifest, resolveCommandPath } from "../../../utils/filesystem";
 import { toError } from "../../../utils";
+import { getResponseStatus } from "../../../utils/error/error";
+import { getSharedAsset } from "../../assets/actions";
 import { makeGetAssetAPITransport } from "../../assets/streams";
 import { loadAssetMap } from "../../assets/utils";
 import { prefetchTargetStoriesByKeys } from "../../stories/actions";
@@ -109,20 +110,30 @@ const dropStaleAssetMappings = async (
 };
 
 /**
- * Returns the asset ids that belong to the shared asset library. They are valid
- * in every space that can access the library, so they need no mapping.
+ * Returns the asset ids that belong to a shared asset library the target space
+ * can access. They are valid in the target space, so they need no mapping. Also
+ * returns the first lookup error; an id that couldn't be checked isn't shared.
  */
-const findSharedAssetIds = async (ids: number[], space: string): Promise<Set<number>> => {
+const findSharedAssetIds = async (
+  ids: number[],
+  space: string,
+): Promise<{ shared: Set<number>; failure?: Error }> => {
   const shared = new Set<number>();
+  let failure: Error | undefined;
   for (const id of ids) {
-    const { data, response } = await getMapiClient().sharedAssets.get(id, {
-      path: { space_id: Number(space) },
-    });
-    if (response.ok && data && !data.deleted_at) {
-      shared.add(id);
+    try {
+      const asset = await getSharedAsset(id, { spaceId: space });
+      if (asset && !asset.deleted_at) {
+        shared.add(id);
+      }
+    } catch (error) {
+      // 403: the target space has no access to the library that holds the asset.
+      if (getResponseStatus(error) !== 403) {
+        failure ??= toError(error);
+      }
     }
   }
-  return shared;
+  return { shared, failure };
 };
 
 /**
@@ -251,12 +262,16 @@ export const remapPresetReferences = async ({
     }
   }
 
-  let sharedAssetIds = new Set<number>();
-  try {
-    sharedAssetIds = await findSharedAssetIds(assets.misses(), space);
-  } catch {
-    // Unchecked assets are reported as unresolved below.
+  const { shared: sharedAssetIds, failure: sharedCheckFailure } = await findSharedAssetIds(
+    assets.misses(),
+    space,
+  );
+  if (sharedCheckFailure) {
+    warnings.push(
+      `Couldn't check the shared asset libraries of space ${space}, so library assets may be reported as unmatched below: ${sharedCheckFailure.message}`,
+    );
   }
+  const source = isSpaceId(fromSpace) ? `space ${fromSpace}` : `"${fromSpace}"`;
 
   for (const preset of presetsWithContent) {
     const presetName = `${componentNames.get(preset.component_id) ?? preset.component_id}:${preset.name}`;
@@ -280,7 +295,7 @@ export const remapPresetReferences = async ({
         .filter(Boolean)
         .join(" and ");
       warnings.push(
-        `Preset "${presetName}" references ${missing} from space ${fromSpace}, which have no match in space ${space}, so they stay as they are. To fix them, push the stories and assets with "storyblok stories push" and "storyblok assets push", then run this command again.`,
+        `Preset "${presetName}" references ${missing} from ${source}, which have no match in space ${space}, so they stay as they are. To fix them, push the stories and assets with "storyblok stories push" and "storyblok assets push", then run this command again.`,
       );
     }
 
@@ -292,7 +307,7 @@ export const remapPresetReferences = async ({
     }
     for (const pluginName of findCustomPluginNames(preset.preset, schemas)) {
       warnings.push(
-        `Preset "${presetName}" uses the custom plugin "${pluginName}", which may contain references that require manual updates.`,
+        `Preset "${presetName}" uses the field plugin "${pluginName}", which may contain references that require manual updates.`,
       );
     }
   }

@@ -953,7 +953,7 @@ describe("push", () => {
       await pushCta();
 
       expect(ui.warn).toHaveBeenCalledWith(
-        expect.stringContaining('Preset "cta:Contact CTA" uses the custom plugin "story-picker"'),
+        expect.stringContaining('Preset "cta:Contact CTA" uses the field plugin "story-picker"'),
       );
     });
 
@@ -994,6 +994,14 @@ describe("push", () => {
           server.use(
             http.get(
               `https://mapi.storyblok.com/v1/spaces/${TARGET}/assets/50`,
+              () => new HttpResponse(null, { status }),
+            ),
+          );
+        },
+        sharedLibraryAnswers(status: number) {
+          server.use(
+            http.get(
+              `https://mapi.storyblok.com/v1/spaces/${TARGET}/shared_assets/:id`,
               () => new HttpResponse(null, { status }),
             ),
           );
@@ -1046,6 +1054,31 @@ describe("push", () => {
         expect(ui.warn).not.toHaveBeenCalledWith(expect.stringContaining("stories manifest"));
       });
 
+      it("should treat assets from a library the target space can't access as unmatched", async () => {
+        assetPreconditions.hasLocalImagePresetWithAssetsManifest();
+        assetPreconditions.targetLacksAsset();
+        assetPreconditions.sharedLibraryAnswers(403);
+
+        await pushCta();
+
+        expectPushedPreset(imagePreset(5, SOURCE_FILENAME));
+        expect(ui.warn).toHaveBeenCalledTimes(1);
+        expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("references assets 5"));
+      });
+
+      it("should warn when the shared asset libraries can't be checked", async () => {
+        assetPreconditions.hasLocalImagePresetWithAssetsManifest();
+        assetPreconditions.targetLacksAsset();
+        assetPreconditions.sharedLibraryAnswers(500);
+
+        await pushCta();
+
+        expectPushedPreset(imagePreset(5, SOURCE_FILENAME));
+        expect(ui.warn).toHaveBeenCalledWith(
+          expect.stringContaining("Couldn't check the shared asset libraries"),
+        );
+      });
+
       it("should keep shared asset library references without a warning", async () => {
         assetPreconditions.hasLocalImagePresetWithAssetsManifest();
         vol.writeFileSync(
@@ -1092,7 +1125,11 @@ describe("push", () => {
       expectPushedPreset(expectedPreset(SOURCE_UUID));
       // An unexpected request would fail and surface as a "Couldn't …" warning.
       expect(ui.warn).toHaveBeenCalledTimes(1);
-      expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("which have no match"));
+      expect(ui.warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `references stories ${SOURCE_UUID} from "dev", which have no match`,
+        ),
+      );
     });
 
     it("should leave presets untouched when pushing within the same space", async () => {

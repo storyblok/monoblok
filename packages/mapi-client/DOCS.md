@@ -1,31 +1,20 @@
 <!-- target: src/content/docs/docs/libraries/js/management-api-client/index.mdx#createmanagementapiclient (replace the `oauthToken` row of the options table) -->
 
-| Option       | Description                                                                                                                                             |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `oauthToken` | **Required** unless `personalAccessToken` is provided. OAuth bearer token used for authentication, or a function that returns one. See token providers. |
+| Option       | Description                                                                                                                                                                 |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oauthToken` | **Required** unless `personalAccessToken` is provided. OAuth bearer token used for authentication, or a function that returns one. See [token providers](#token-providers). |
 
 <!-- target: src/content/docs/docs/libraries/js/management-api-client/index.mdx#token-providers (new section after the `createManagementApiClient()` options, before "Per-request space override") -->
 
 ### Token providers
 
-OAuth access tokens expire after a few minutes. To use a client for longer than one token lives,
-pass a function as `oauthToken`. The client calls the function before every request, so a renewed
-token takes effect without creating a new client. The function can return the token or a promise of
+OAuth access tokens expire. To keep one client working across renewals, pass a function as
+`oauthToken`: the client calls it before every request, and it can return the token or a promise of
 it.
 
-```ts
-const client = createManagementApiClient({
-  oauthToken: () => getAccessToken(),
-  spaceId: 12345,
-});
-```
-
-A token can stop working before it expires, for example when another process renews it. When the API
-rejects the token, it answers `401` with the message `Unauthorized`, and the client calls the
-function again with `{ rejectedToken }`. If the function returns a different token, the client
-retries the request once with it. If it returns the rejected token again, the request fails with the
-`401`. A `401` with another message, such as for a space that requires two-factor authentication,
-fails the request without calling the function.
+When the API answers `401` with the message `Unauthorized`, the client calls the function again with
+`{ rejectedToken }` and retries the request once if it gets a different token. Other `401`
+responses, such as for a space that requires two-factor authentication, fail without calling it.
 
 ```ts
 let currentToken = await getAccessToken();
@@ -41,5 +30,5 @@ const client = createManagementApiClient({
 });
 ```
 
-If the function throws or returns anything but a non-empty string, the request fails without a
-retry. With `throwOnError`, it rejects with that error; otherwise `result.error.cause` holds it.
+If the function throws or returns no token, the request fails without a retry. With `throwOnError`
+it rejects with the function's error; otherwise `result.error.cause` holds it.

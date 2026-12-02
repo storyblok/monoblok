@@ -16,10 +16,9 @@ export type {
   ManagementApiClientConfig,
   MapiResourceDeps,
   RequestConfigOverrides,
-  TokenProvider,
   TokenProviderContext,
 } from "./client";
-export { ClientError, rejectsCredential } from "./error";
+export { ClientError } from "./error";
 export type { ApiErrorBody } from "./error";
 
 // MAPI-only endpoint-specific types (raw SDK types).

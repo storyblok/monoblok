@@ -15,18 +15,6 @@ export interface ApiErrorBody {
   [key: string]: unknown;
 }
 
-// The API answers every token it cannot accept (unknown, expired, revoked) with exactly this
-// message; other 401s name their cause (ADR-0037).
-const REJECTED_CREDENTIAL_MESSAGE = "Unauthorized";
-
-/** Whether an error response rejects the credential the request carried. */
-export const rejectsCredential = (status: number, body: unknown): boolean =>
-  status === 401 &&
-  typeof body === "object" &&
-  body !== null &&
-  "error" in body &&
-  body.error === REJECTED_CREDENTIAL_MESSAGE;
-
 /**
  * Structured error surfaced by the Management API client for a failed request.
  *
@@ -47,12 +35,6 @@ export class ClientError extends Error {
    * target, so this is declared and assigned as a plain own field instead.
    */
   readonly cause?: unknown;
-  /**
-   * Whether the API rejected the request's credential: an unknown, expired or revoked token,
-   * which a new token fixes. A 401 that names another cause, such as a space that requires
-   * 2FA, is not flagged.
-   */
-  readonly credentialRejected: boolean;
 
   constructor(
     message: string,
@@ -66,6 +48,5 @@ export class ClientError extends Error {
       statusText: options.statusText,
       data: options.data as ApiErrorBody | undefined,
     };
-    this.credentialRejected = rejectsCredential(options.status, options.data);
   }
 }

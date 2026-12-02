@@ -13,6 +13,7 @@ import {
   applyCvToQuery,
   extractCurrentCv,
   extractCv,
+  extractSentCv,
   extractServedCv,
   extractSpaceVersion,
   isCvPinned,
@@ -838,7 +839,12 @@ export const createApiClientBase = <
       const currentCv = isPinnedSnapshot
         ? undefined
         : extractCurrentCv(result, { method, path, query });
-      if (isDiscovery && result.error === undefined && currentCv === undefined) {
+      if (
+        isDiscovery &&
+        result.error === undefined &&
+        currentCv === undefined &&
+        extractSentCv(result, query) === undefined
+      ) {
         resourcesTeachingNoCv.add(cdnResourceOf(path));
       }
       const mayCache = await applyResponseVersions(path, result, {

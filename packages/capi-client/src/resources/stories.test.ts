@@ -1725,6 +1725,34 @@ describe("cv pinning while the cv is unknown", () => {
     expect(cvs).toEqual([null, "42", "42", "42"]);
   });
 
+  it("should keep holding back story requests after a get() path that carried a cv", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/x")) {
+          return HttpResponse.json({ story: makeStory("s1", { component: "page", _uid: "u1" }) });
+        }
+        cvs.push(url.searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, 42);
+        if (redirect) {
+          return redirect;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({ accessToken: "path-cv-discovery-token" });
+
+    await client.get("/v2/cdn/stories/x?cv=1000&", { query: { language: "de" } });
+    await Promise.all(["a", "b", "c"].map((slug) => client.stories.get(slug)));
+
+    expect(cvs).toEqual([null, "42", "42", "42"]);
+  });
+
   it("should keep holding back requests after a discovery that failed", async () => {
     const cvs: (string | null)[] = [];
     server.use(

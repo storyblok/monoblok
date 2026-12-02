@@ -121,11 +121,10 @@ read or write access. `assets pull` and `assets push` reach libraries through `-
 `--library`. Library assets live under `.storyblok/assets/shared/<library_id>/`, parallel to the
 space subtree at `.storyblok/assets/<space_id>/`, each with its own `manifest.jsonl`.
 
-With an OAuth login, library discovery needs the `asset_folders:read` scope, and shared internal
-tags need `assets:read`. If the grant lacks them, `assets push` warns and continues with the space
-scope; `assets push --target shared` and `--library` fail. `assets pull` fails outright without
-`asset_folders:read`, because listing the space's own asset folders needs it too. Drop those scopes
-during headless consent to test the fallback.
+With an OAuth login, library discovery needs the `asset_folders:read` scope. Without it,
+`assets push` warns and pushes the space's assets only, while `--target shared` and `--library`
+fail. `assets pull` fails outright, because listing the space's own asset folders needs the scope
+too. Drop it during headless consent to test this.
 
 ```bash
 # Pull only the readable libraries (writes .storyblok/assets/shared/<library_id>/).

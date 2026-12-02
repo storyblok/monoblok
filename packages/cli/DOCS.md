@@ -34,8 +34,8 @@ use, so a command fails if you clear a permission it needs. After you approve, t
 granted permissions and the authorized spaces.
 
 The CLI receives the approval on `http://localhost:4900/oauth/callback`. Keep port 4900 free while
-you log in: if another process uses the port, the CLI names that process and stops before it opens
-the browser.
+you log in: if another process uses the port, the CLI stops before it opens the browser and tells
+you how to find that process.
 
 One OAuth login covers spaces in the EU, US, Canada, and Asia Pacific regions: the CLI sends each
 request to the region the space belongs to. OAuth login isn’t available in China. To work with
@@ -52,12 +52,14 @@ With an OAuth login, a command run with `--region cn` stops before it sends any 
 with code `2`. `storyblok create` creates the new space in the region of the OAuth login.
 
 With **Stay connected** selected on the consent page, the CLI renews the login in the background, so
-long-running commands keep working. Without it, the login ends after about 15 minutes.
+long-running commands keep working. Without it, the login ends after about 15 minutes. If Storyblok
+refuses to renew the login, the command stops at once and asks you to log in again. A temporary
+renewal failure, such as a network error, fails only the requests that need the renewed login.
 
 A personal access token takes precedence over an OAuth login, whether it’s stored by
-`storyblok login --token` or set in the `STORYBLOK_TOKEN` environment variable. To use the OAuth
-login, run `storyblok logout` or unset the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`, and
-`STORYBLOK_REGION` environment variables.
+`storyblok login --token` or set in the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`, and `STORYBLOK_REGION`
+environment variables. To use the OAuth login, run `storyblok logout` or unset those environment
+variables.
 
 <Aside type="caution">
   A command that targets a space outside the OAuth login stops before it sends any request, and lists the authorized spaces. To add a space, run `storyblok logout`, then `storyblok login --oauth`, and select the space on the consent page.
@@ -69,20 +71,21 @@ login, run `storyblok logout` or unset the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`,
 
 _Introduced in_ <Badge text="4.29.0" variant="success" />
 
-When Storyblok refuses a request because of the login, the CLI names the cause and the fix. Commands
-that process many items, such as `stories pull`, `stories push`, `components push`, `assets pull`,
-`assets transfer`, and `migrations run`, stop at the first such error instead of repeating it for
-every item, and exit with code `1`. When the reason is one a new login doesn’t fix, such as a space
-that requires two-factor authentication, the CLI shows Storyblok’s message instead.
+When Storyblok refuses a request because of the login, the CLI names the cause and the fix. When the
+reason is one a new login doesn’t fix, such as a space that requires two-factor authentication, the
+CLI shows Storyblok’s message instead.
+
+`stories pull`, `stories push`, `components push`, `assets pull`, `assets transfer`, and
+`migrations run` stop at the first such error instead of repeating it for every item, say that they
+stopped, and exit with code `1`.
 
 | Message starts with                                                        | Fix                                                                                                                                          |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Your OAuth login is missing                                                | Run `storyblok logout`, then `storyblok login --oauth`, and grant the permission on the consent page.                                        |
-| Your OAuth login is no longer valid                                        | The login expired or was revoked. Run `storyblok logout`, then `storyblok login --oauth`.                                                    |
+| Your OAuth login has ended / was revoked / is no longer valid              | Run `storyblok logout`, then `storyblok login --oauth`.                                                                                      |
 | Space … is not covered by your OAuth login                                 | Run `storyblok logout`, then `storyblok login --oauth`, and select the space on the consent page.                                            |
-| This command is not available with an OAuth login yet                      | Run `storyblok logout`, then `storyblok login --token` with a personal access token.                                                         |
+| This command is not available with an OAuth login                          | Run `storyblok logout`, then `storyblok login --token` with a personal access token.                                                         |
 | Your OAuth login is for region …                                           | For China, run `storyblok logout`, then `storyblok login --token <token> --region cn`. Otherwise, drop `--region`.                           |
-| Space … may be in China                                                    | If the space is in China, run `storyblok logout`, then `storyblok login --token <token> --region cn`.                                        |
 | Your personal access token is missing                                      | Create a token with the scope under **My account** → **Personal access tokens**, then run `storyblok logout` and `storyblok login --token`.  |
 | Your personal access token was rejected                                    | Create a new token, then run `storyblok logout` and `storyblok login --token`.                                                               |
 | Space … is not covered by your personal access token                       | Create a token that covers the space, then run `storyblok logout` and `storyblok login --token`.                                             |
@@ -92,18 +95,18 @@ that requires two-factor authentication, the CLI shows Storyblok’s message ins
 
 <!-- target: src/content/docs/docs/tooling/cli/account/logout.mdx (replace the description and the first paragraph) -->
 
-Removes the credential the CLI currently uses: a stored personal access token, or the active OAuth
-login. For an OAuth login, the command also revokes the login in Storyblok, so the stored tokens
-stop working even if a copy exists elsewhere. If the CLI can’t reach Storyblok, or Storyblok doesn’t
+Removes the credential the CLI currently uses: a stored personal access token, or the OAuth login.
+For an OAuth login, the command also revokes the login in Storyblok, so the stored tokens stop
+working even if a copy exists elsewhere. If the CLI can’t reach Storyblok, or Storyblok doesn’t
 revoke the login, the command still removes the login from the CLI and warns that the login stays
 active in Storyblok.
 
 _Updated in_ <Badge text="4.29.0" variant="note" />
 
 If something else still logs the CLI in, such as an OAuth login next to a personal access token, or
-a token in the `STORYBLOK_LOGIN` and `STORYBLOK_TOKEN` environment variables, the command names it
-instead of reporting success. `storyblok logout` doesn’t affect environment variables. Unset them to
-stop using a token from the environment.
+a token in the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`, and `STORYBLOK_REGION` environment variables,
+the command names it instead of reporting success. `storyblok logout` doesn’t affect environment
+variables. Unset them to stop using a token from the environment.
 
 <!-- target: src/content/docs/docs/tooling/cli/assets/push.mdx#shared-asset-libraries (append after the list) -->
 

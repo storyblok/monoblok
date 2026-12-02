@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { session } from "../../../session";
 import { CommandError } from "../../../utils";
 import { vol } from "memfs";
@@ -63,6 +65,11 @@ const mockComponent: Component = {
   internal_tags_list: [],
   internal_tag_ids: [],
 };
+
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
 
 const preconditions = {
   loggedOut() {
@@ -655,6 +662,161 @@ describe("push", () => {
       const names = vi.mocked(upsertComponent).mock.calls.map((c) => c[1]?.name);
       expect(names).toContain("checkout-form");
       expect(names).not.toContain("hero");
+    });
+  });
+
+  describe("preset story references", () => {
+    const SOURCE = "111";
+    const TARGET = "222";
+    const SOURCE_UUID = "source-contact-uuid";
+    const TARGET_UUID = "target-contact-uuid";
+    const ctaComponent: Component = {
+      ...mockComponent,
+      id: 1,
+      name: "cta",
+      schema: {
+        link: { type: "multilink" },
+        related: { type: "options", source: "internal_stories" },
+        color: { type: "option", source: "self" },
+        items: { type: "bloks" },
+      },
+    };
+    // Not pushed with `cta`, but presets can nest its bloks.
+    const linkItemComponent: Component = {
+      ...mockComponent,
+      id: 2,
+      name: "link_item",
+      schema: { link: { type: "multilink" } },
+    };
+    const storyLink = (id: string) => ({
+      id,
+      url: "",
+      linktype: "story",
+      fieldtype: "multilink",
+      cached_url: "contact",
+    });
+    const ctaPreset = {
+      id: 10,
+      name: "Contact CTA",
+      component_id: 1,
+      preset: {
+        component: "cta",
+        link: storyLink(SOURCE_UUID),
+        related: [SOURCE_UUID],
+        color: SOURCE_UUID,
+        items: [{ component: "link_item", _uid: "nested", link: storyLink(SOURCE_UUID) }],
+      },
+      created_at: "2021-08-09T12:00:00Z",
+      updated_at: "2021-08-09T12:00:00Z",
+      space_id: 111,
+    };
+    const expectedPreset = (id: string) => ({
+      ...ctaPreset.preset,
+      link: storyLink(id),
+      related: [id],
+      items: [{ component: "link_item", _uid: "nested", link: storyLink(id) }],
+    });
+
+    const pushCta = () =>
+      componentsCommand.parseAsync([
+        "node",
+        "test",
+        "push",
+        "cta",
+        "--space",
+        TARGET,
+        "--from",
+        SOURCE,
+      ]);
+
+    const preconditions = {
+      hasLocalCtaWithPreset(extraFiles: Record<string, string> = {}) {
+        vol.fromJSON({
+          [`.storyblok/components/${SOURCE}/components.json`]: JSON.stringify([
+            ctaComponent,
+            linkItemComponent,
+          ]),
+          [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([ctaPreset]),
+          ...extraFiles,
+        });
+        vi.mocked(upsertComponent).mockResolvedValue({ ...ctaComponent, id: 100 });
+      },
+      hasStories({ source, target }: { source: object[]; target: object[] }) {
+        server.use(
+          http.get("https://mapi.storyblok.com/v1/spaces/:spaceId/stories", ({ params }) =>
+            HttpResponse.json({ stories: params.spaceId === SOURCE ? source : target }),
+          ),
+        );
+      },
+    };
+
+    it("should replace story references with the target story matching the full slug", async () => {
+      preconditions.hasLocalCtaWithPreset();
+      preconditions.hasStories({
+        source: [{ id: 1, uuid: SOURCE_UUID, full_slug: "contact", is_folder: false }],
+        target: [{ id: 2, uuid: TARGET_UUID, full_slug: "contact", is_folder: false }],
+      });
+
+      await pushCta();
+
+      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
+        TARGET,
+        expect.objectContaining({ preset: expectedPreset(TARGET_UUID) }),
+        undefined,
+      );
+      expect(ui.warn).not.toHaveBeenCalled();
+    });
+
+    it("should replace story references from the stories manifest without looking up stories", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/stories/${SOURCE}/manifest.jsonl`]: `${JSON.stringify({ old_id: SOURCE_UUID, new_id: TARGET_UUID })}\n`,
+      });
+
+      await pushCta();
+
+      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
+        TARGET,
+        expect.objectContaining({ preset: expectedPreset(TARGET_UUID) }),
+        undefined,
+      );
+    });
+
+    it("should warn and keep the reference when the target space has no matching story", async () => {
+      preconditions.hasLocalCtaWithPreset();
+      preconditions.hasStories({
+        source: [{ id: 1, uuid: SOURCE_UUID, full_slug: "contact", is_folder: false }],
+        target: [],
+      });
+
+      await pushCta();
+
+      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
+        TARGET,
+        expect.objectContaining({ preset: expectedPreset(SOURCE_UUID) }),
+        undefined,
+      );
+      expect(ui.warn).toHaveBeenCalledWith(
+        expect.stringContaining(`Preset "cta:Contact CTA" references stories that don't exist`),
+      );
+    });
+
+    it("should leave presets untouched when pushing within the same space", async () => {
+      vol.fromJSON({
+        [`.storyblok/components/${TARGET}/components.json`]: JSON.stringify([
+          ctaComponent,
+          linkItemComponent,
+        ]),
+        [`.storyblok/components/${TARGET}/presets.json`]: JSON.stringify([ctaPreset]),
+      });
+      vi.mocked(upsertComponent).mockResolvedValue({ ...ctaComponent, id: 100 });
+
+      await componentsCommand.parseAsync(["node", "test", "push", "cta", "--space", TARGET]);
+
+      expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
+        TARGET,
+        expect.objectContaining({ preset: ctaPreset.preset }),
+        undefined,
+      );
     });
   });
 });

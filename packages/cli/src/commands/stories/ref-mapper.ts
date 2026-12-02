@@ -264,6 +264,15 @@ const fieldRefMappers = {
 } as const;
 
 /**
+ * Maps story and asset references in a blok tree, such as a story's `content`
+ * or a component preset's `preset`.
+ */
+export const contentRefMapper = (
+  content: any,
+  { schemas, maps }: { schemas: ComponentSchemas; maps: RefMaps },
+): any => traverseAndMapBySchema(content, { schemas, maps, fieldRefMappers });
+
+/**
  * Story field reference mapper.
  */
 export const storyRefMapper = (
@@ -288,11 +297,7 @@ export const storyRefMapper = (
   return {
     ...story,
     content: story.content?.component
-      ? traverseAndMapBySchema(story.content, {
-          schemas,
-          maps,
-          fieldRefMappers,
-        })
+      ? contentRefMapper(story.content, { schemas, maps })
       : story.content,
     id: Number(maps.stories?.get(story.id) ?? story.id),
     uuid: String(maps.stories?.get(story.uuid) ?? story.uuid),

@@ -20,16 +20,16 @@ The API behavior these signals describe, verified against the live CDN:
   to a week. This is the only path to stale content. On the wire it looks exactly like a response to
   a caller who pinned that `cv` on purpose; only the caller's intent separates the two.
 - A response body's `cv` identifies the snapshot that was actually served. Only a redirect proves
-  that snapshot current. Not every endpoint is redirected in every space: `/cdn/tags` never is, and
-  `/cdn/datasource_entries` only in spaces created since May 2025. The edge answers a request it
-  doesn't redirect from whatever it cached for that URL, so a request without a `cv` can get a body
-  `cv` from when the edge cached that URL, up to a week ago.
+  that snapshot current. Not every endpoint is redirected in every space: `/cdn/tags` and
+  `/cdn/datasources` never are, whatever `cv` they are sent with, and `/cdn/datasource_entries` only
+  in spaces created since May 2025. The edge answers a request it doesn't redirect from whatever it
+  cached for that URL, so a request without a `cv` can get a body `cv` from when the edge cached
+  that URL, up to a week ago.
 - Draft requests ignore `cv` entirely and are never redirected.
 - `/cdn/links` and `/cdn/tags` report no `cv` in the body. A redirected `/cdn/links` request's final
-  URL carries the `cv` it was redirected to. `/cdn/tags` is never redirected, whatever `cv` it is
-  sent with.
-- In some spaces the API doesn't redirect at all, so the redirects above don't happen there and a
-  `/cdn/links` response never reports a `cv`.
+  URL carries the `cv` it was redirected to.
+- In some spaces the API doesn't redirect at all, so a `/cdn/links` response there never reports a
+  new `cv`.
 - With several `cv` parameters, the CDN serves the last one.
 - Without a Minimum Cache TTL, `space.version` and `cv` report the same raw version. With one, the
   `cv` is floored into TTL-sized buckets and lags permanently, so only same-signal comparisons carry
@@ -50,19 +50,23 @@ version watermarks in the cache provider. Invalidation is a mismatch, not a flus
    hold, so it is rejected where the body is read. No numeric sentinel ever reaches the wire.
 2. **Only a proven-current `cv` is learned; entries are tagged.** A cacheable published response
    teaches the `cv` in its final URL when that differs from the `cv` it was sent with, which only an
-   origin redirect to the current `cv` produces. A body `cv`, or a URL `cv` equal to the one sent,
-   only names the snapshot served: it still exposes a stale edge read, but teaches nothing. When the
-   `Response` reaching the client lost its final URL, as from a custom `fetch`, interceptor, or
-   framework cache that rebuilds it, a `/cdn/stories` body `cv` is learned instead, which is old
-   only in a space whose API doesn't redirect. A draft response teaches its body `cv`: the origin
-   answers drafts, so it is current. Only a cacheable published request's URL is read; draft and
-   `/cdn/spaces/me` URLs keep whatever `cv` the caller sent. A response that isn't discarded teaches
-   its `cv` whether or not it is stored. A draft response is never stored, but it invalidates
-   published entries too; an application that reads both but never polls `/cdn/spaces/me` has no
-   other signal. `CacheEntry.cv` records the `cv` the response taught, else the one the request was
-   issued under; a caller-pinned snapshot records the `cv` it reports. A read issued before any `cv`
-   was known that taught none is stored untagged and expires by TTL alone: it holds whatever the
-   edge cached for that URL, which no `cv` describes.
+   origin redirect to the current `cv` produces. The `cv` sent is read from the URL actually sent,
+   not from the query, because a `client.get()` path can carry a `cv` too (e.g.
+   `/v2/cdn/stories/x?cv=1000&`, which the API answers with an unredirected 401). A body `cv`, or a
+   URL `cv` equal to the one sent, only names the snapshot served: it still exposes a stale edge
+   read, but teaches nothing. A `/cdn/stories` body `cv` is learned instead when the `Response`
+   reaching the client lost its final URL, as from a custom `fetch`, interceptor, or framework cache
+   that rebuilds it, or when its final URL carries no `cv` and none was sent, as behind a proxy set
+   as `baseUrl` that follows the redirect itself. Either way the body `cv` is old only in a space
+   whose API doesn't redirect. A draft response teaches its body `cv`: the origin answers drafts, so
+   it is current. Only a cacheable published request's URL is read; draft and `/cdn/spaces/me` URLs
+   keep whatever `cv` the caller sent. A response that isn't discarded teaches its `cv` whether or
+   not it is stored. A draft response is never stored, but it invalidates published entries too; an
+   application that reads both but never polls `/cdn/spaces/me` has no other signal. `CacheEntry.cv`
+   records the `cv` the response taught, else the one the request was issued under; a caller-pinned
+   snapshot records the `cv` it reports. A read issued before any `cv` was known that taught none is
+   stored untagged and expires by TTL alone: it holds whatever the edge cached for that URL, which
+   no `cv` describes.
 3. **One watermark per signal.** `knownCv` (highest `cv` learned, see item 2) and
    `knownSpaceVersion` (highest version seen from `/cdn/spaces/me`) advance by monotonic max only,
    so a stale edge read never moves them. They are compared to each other once: on the first
@@ -172,10 +176,10 @@ directly and retire most of the inference.
   entry is refetched once.
 - Each cacheable request reads the watermark record next to its entry, in parallel, and again when
   the response lands. Under `cache.cv: 'auto'`, a pinned request also reads the unpinned entry it
-  may share, in the same round trip. That's free for the in-memory provider and a round trip for an
-  external one, still far cheaper than the origin fetch it prevents. The read also keeps that entry
-  recently used in an LRU provider when it isn't shared, which is accepted; a failed read only
-  forgoes sharing.
+  may share, in parallel. That's free for the in-memory provider and a round trip for an external
+  one, still far cheaper than the origin fetch it prevents. The read also keeps that entry recently
+  used in an LRU provider when it isn't shared, which is accepted; a failed read only forgoes
+  sharing.
 - Draft requests and polls read the record alongside the request, then update it before they
   resolve: one provider round trip after the response, or three when a version moved. Resolving
   first would let the next sequential read miss the invalidation. A provider failure on that path
@@ -187,9 +191,12 @@ directly and retire most of the inference.
   the floored `cv` catches up, at most one TTL bucket later.
 - An entry read before any `cv` was known and not redirected, such as `/cdn/tags`, expires by TTL
   alone; a publish doesn't invalidate it. An app that reads only such endpoints caches as it did
-  before watermarks. A space whose API doesn't redirect teaches no `cv` except through a draft read,
-  so there every entry falls back to TTL alone. So does every entry but a story's when the
-  `Response` reaching the client lost its final URL.
+  before watermarks. In a space whose API doesn't redirect, a `/cdn/stories` read without a `cv`
+  comes back without a `cv` in its URL, so its body `cv` is learned, as before watermarks; that `cv`
+  can be up to a week old (whatever the edge cached). An app there that reads no stories still
+  caches with TTL alone (drafts still teach their body `cv`). An app that reads no stories likewise
+  falls back to TTL alone when the `Response` lost its final URL; an app that also reads stories
+  learns the story body `cv`, and later entries are tagged with it.
 - After a publish is noticed, a response in flight that was already served from the new `cv` is
   still discarded until another response re-teaches that `cv`, which costs one refetch of that key.
 - A cached entry whose `cv` a publish invalidated is withheld from the cache strategy, so a

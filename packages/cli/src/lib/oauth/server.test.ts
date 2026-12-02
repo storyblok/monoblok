@@ -51,15 +51,13 @@ describe("startCallbackServer", () => {
     await rejected;
   });
 
-  it("should explain which process blocks the callback port when it is already in use", async () => {
+  it("should say how to find what blocks the callback port when it is already in use", async () => {
     const blocker = createServer();
     await new Promise<void>((resolve) => blocker.listen(4920, "127.0.0.1", resolve));
 
     try {
-      // The holder lookup shells out to lsof/netstat, which may be unavailable in CI, so the
-      // assertion covers the always-present parts: the port, the cause, and the way out.
       await expect(startCallbackServer(4920, PATH, STATE, "us")).rejects.toThrow(
-        /Port 4920 is already in use .*run `storyblok login --oauth --region us` again/s,
+        /Port 4920 is already in use.*Find the process with `(lsof|netstat) .*4920.*`, stop it, and run `storyblok login --oauth --region us` again/,
       );
     } finally {
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
@@ -70,7 +68,7 @@ describe("startCallbackServer", () => {
     ["every address", undefined],
     ["the IPv6 loopback address", "::1"],
   ])(
-    "should explain which process blocks the callback port when it listens on %s",
+    "should refuse the callback port when another server listens on %s",
     async ([, host], context) => {
       const blocker = createServer();
       const listening = await new Promise<boolean>((resolve) => {

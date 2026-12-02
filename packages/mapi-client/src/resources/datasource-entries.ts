@@ -7,8 +7,6 @@ import type {
   ListDatasourceEntriesData,
   PartialUpdateDatasourceEntryData,
   PartialUpdateDatasourceEntryResponses,
-  ReplaceDatasourceEntryData,
-  ReplaceDatasourceEntryResponses,
 } from "../generated/mapi/types.gen";
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
 import { createPaginationMethods } from "../utils/paginate";
@@ -116,32 +114,6 @@ export function createDatasourceEntriesResource<DefaultThrowOnError extends bool
             // `never`). The generated SDK
             // forwards `query` verbatim, so pass it through with a localized cast.
             ...(query ? ({ query } as { query: never }) : {}),
-            signal,
-            ...buildCallOptions(client, throwOnError, fetchOptions),
-          }),
-        throwOnError,
-      );
-    },
-    /**
-     * PUT /datasource_entries/{id}: full replace.
-     */
-    replace<ThrowOnError extends boolean = DefaultThrowOnError>(
-      datasourceEntryId: number,
-      options: {
-        body: ReplaceDatasourceEntryData["body"];
-        signal?: AbortSignal;
-        throwOnError?: ThrowOnError;
-        fetchOptions?: FetchOptions;
-      } & SpaceIdPathOverride,
-    ): Promise<ApiResponse<ReplaceDatasourceEntryResponses[204], ThrowOnError>> {
-      const { body, signal, path, throwOnError, fetchOptions } = options;
-      const resolvedSpaceId = getSpaceId(path);
-      return wrapRequest<ReplaceDatasourceEntryResponses[204], ThrowOnError>(
-        () =>
-          mapi.replaceDatasourceEntry({
-            client,
-            path: { space_id: resolvedSpaceId, id: datasourceEntryId },
-            body,
             signal,
             ...buildCallOptions(client, throwOnError, fetchOptions),
           }),

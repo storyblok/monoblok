@@ -125,24 +125,6 @@ describe("spaceRoles.update()", () => {
   });
 });
 
-describe("spaceRoles.replace()", () => {
-  it("should replace the space role", async () => {
-    let requestBody: unknown;
-    server.use(
-      http.put(`${BASE_URL}/:id`, async ({ request }) => {
-        requestBody = await request.json();
-        return HttpResponse.json({ space_role: SPACE_ROLE });
-      }),
-    );
-    const body = { space_role: { role: "Editor", permissions: ["publish_stories"] } };
-
-    const result = await createClient(123).spaceRoles.replace(5, { body });
-
-    expect(requestBody).toEqual(body);
-    expect(result.error).toBeUndefined();
-  });
-});
-
 describe("spaceRoles.delete()", () => {
   it("should delete the space role", async () => {
     let requestedId: string | undefined;

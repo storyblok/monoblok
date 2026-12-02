@@ -8,8 +8,6 @@ import type {
   ListWorkflowStagesResponses,
   PartialUpdateWorkflowStageData,
   PartialUpdateWorkflowStageResponses,
-  ReplaceWorkflowStageData,
-  ReplaceWorkflowStageResponses,
 } from "../generated/mapi/types.gen";
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
 import { buildCallOptions, resolveSpaceId, type SpaceIdPathOverride } from "./shared";
@@ -101,30 +99,6 @@ export function createWorkflowStagesResource<DefaultThrowOnError extends boolean
       return wrapRequest<PartialUpdateWorkflowStageResponses[204], ThrowOnError>(
         () =>
           mapi.partialUpdateWorkflowStage({
-            client,
-            path: { space_id: resolvedSpaceId, id: workflowStageId },
-            body,
-            signal,
-            ...buildCallOptions(client, throwOnError, fetchOptions),
-          }),
-        throwOnError,
-      );
-    },
-    /** Updates a workflow stage (`PUT`). Behaves like `update()`: only the fields in the body change. */
-    replace<ThrowOnError extends boolean = DefaultThrowOnError>(
-      workflowStageId: number,
-      options: {
-        body: ReplaceWorkflowStageData["body"];
-        signal?: AbortSignal;
-        throwOnError?: ThrowOnError;
-        fetchOptions?: FetchOptions;
-      } & SpaceIdPathOverride,
-    ): Promise<ApiResponse<ReplaceWorkflowStageResponses[204], ThrowOnError>> {
-      const { body, signal, path, throwOnError, fetchOptions } = options;
-      const resolvedSpaceId = getSpaceId(path);
-      return wrapRequest<ReplaceWorkflowStageResponses[204], ThrowOnError>(
-        () =>
-          mapi.replaceWorkflowStage({
             client,
             path: { space_id: resolvedSpaceId, id: workflowStageId },
             body,

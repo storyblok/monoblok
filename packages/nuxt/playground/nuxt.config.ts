@@ -15,11 +15,15 @@ export default defineNuxtConfig({
     },
   },
   storyblok: {
-    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-    apiOptions: {
-      region: "",
-    },
     devtools: true,
+  },
+
+  // Overridable with NUXT_STORYBLOK_ACCESS_TOKEN / NUXT_PUBLIC_STORYBLOK_ACCESS_TOKEN.
+  runtimeConfig: {
+    storyblokAccessToken: "OurklwV5XsDJTIE1NJaD2wtt",
+    public: {
+      storyblokAccessToken: "OurklwV5XsDJTIE1NJaD2wtt",
+    },
   },
 
   app: {

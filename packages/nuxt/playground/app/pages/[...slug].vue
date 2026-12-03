@@ -1,16 +1,11 @@
-<script setup>
+<script setup lang="ts">
 const { slug } = useRoute().params;
-const { story } = await useAsyncStoryblok(slug && slug.length > 0 ? slug.join("/") : "home", {
-  api: {
-    version: "draft",
-    language: "en",
-    resolve_relations: ["popular-articles.articles"],
-  },
-});
+const path = Array.isArray(slug) && slug.length > 0 ? slug.join("/") : "home";
+const { story } = await useStory(path, ["popular-articles.articles"]);
 </script>
 
 <template>
   <div>
-    <StoryblokComponent v-if="story" :blok="story.content" />
+    <StoryblokBlock :block="story?.content" />
   </div>
 </template>

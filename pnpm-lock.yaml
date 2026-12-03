@@ -308,6 +308,9 @@ importers:
 
   blueprints/blueprint-core-nuxt:
     dependencies:
+      '@storyblok/api-client':
+        specifier: workspace:^
+        version: link:../../packages/capi-client
       nuxt:
         specifier: ^4.2.2
         version: 4.5.2(dbd656a84ec7b8bddbb1e18afa3cc0fb)
@@ -407,6 +410,9 @@ importers:
 
   blueprints/blueprint-core-vue:
     dependencies:
+      '@storyblok/api-client':
+        specifier: workspace:^
+        version: link:../../packages/capi-client
       '@storyblok/vue':
         specifier: workspace:^
         version: link:../../packages/vue
@@ -1339,6 +1345,9 @@ importers:
 
   packages/nuxt/playground:
     devDependencies:
+      '@storyblok/api-client':
+        specifier: workspace:*
+        version: link:../../capi-client
       '@storyblok/nuxt':
         specifier: workspace:*
         version: file:packages/nuxt(magicast@0.5.5)(nuxt@4.5.2(3aacdafae963434a68e9fc641b75a3a8))(oxc-parser@0.143.0)(rolldown@1.2.19)(vue@3.5.44(typescript@6.0.3))
@@ -2230,6 +2239,9 @@ importers:
 
   packages/vue/playground/vue:
     dependencies:
+      '@storyblok/api-client':
+        specifier: workspace:*
+        version: link:../../../capi-client
       '@storyblok/vue':
         specifier: workspace:*
         version: link:../..
@@ -20347,7 +20359,7 @@ snapshots:
 
   '@babel/generator@7.29.7':
     dependencies:
-      '@babel/parser': 7.29.8
+      '@babel/parser': 7.29.9
       '@babel/types': 7.29.8
       '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.31
@@ -21203,7 +21215,7 @@ snapshots:
   '@babel/traverse@7.29.0':
     dependencies:
       '@babel/code-frame': 7.29.0
-      '@babel/generator': 7.29.1
+      '@babel/generator': 7.29.7
       '@babel/helper-globals': 7.28.0
       '@babel/parser': 7.29.8
       '@babel/template': 7.28.6
@@ -29346,7 +29358,7 @@ snapshots:
 
   '@vue-macros/common@3.1.4(vue@3.5.44(typescript@6.0.3))':
     dependencies:
-      '@vue/compiler-sfc': 3.5.42
+      '@vue/compiler-sfc': 3.5.44
       ast-kit: 2.2.0
       local-pkg: 1.2.1
       magic-string-ast: 1.0.3
@@ -29376,8 +29388,8 @@ snapshots:
 
   '@vue/babel-plugin-jsx@2.0.1(@babel/core@7.29.7)':
     dependencies:
-      '@babel/helper-module-imports': 7.28.6
-      '@babel/helper-plugin-utils': 7.28.6
+      '@babel/helper-module-imports': 7.29.7
+      '@babel/helper-plugin-utils': 7.29.7
       '@babel/plugin-syntax-jsx': 7.28.6(@babel/core@7.29.7)
       '@babel/template': 7.29.7
       '@babel/traverse': 7.29.7
@@ -29396,7 +29408,7 @@ snapshots:
       '@babel/core': 7.29.7
       '@babel/helper-module-imports': 7.29.7
       '@babel/helper-plugin-utils': 7.29.7
-      '@babel/parser': 7.29.8
+      '@babel/parser': 7.29.9
       '@vue/compiler-sfc': 3.5.42
     transitivePeerDependencies:
       - supports-color
@@ -29408,13 +29420,13 @@ snapshots:
       '@babel/helper-module-imports': 7.29.7
       '@babel/helper-plugin-utils': 7.29.7
       '@babel/parser': 7.29.9
-      '@vue/compiler-sfc': 3.5.42
+      '@vue/compiler-sfc': 3.5.44
     transitivePeerDependencies:
       - supports-color
 
   '@vue/compiler-core@3.5.42':
     dependencies:
-      '@babel/parser': 7.29.8
+      '@babel/parser': 7.29.9
       '@vue/shared': 3.5.42
       entities: 7.0.1
       estree-walker: 2.0.2
@@ -29440,7 +29452,7 @@ snapshots:
 
   '@vue/compiler-sfc@3.5.42':
     dependencies:
-      '@babel/parser': 7.29.8
+      '@babel/parser': 7.29.9
       '@vue/compiler-core': 3.5.42
       '@vue/compiler-dom': 3.5.42
       '@vue/compiler-ssr': 3.5.42
@@ -35200,7 +35212,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       unimport: 6.5.0(esbuild@0.28.1)(oxc-parser@0.143.0)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.0(@types/node@25.6.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))
       unplugin-utils: 0.3.2
-      unstorage: 1.17.5(@netlify/blobs@11.1.5)(@vercel/functions@3.9.7(ws@8.21.3))(db0@0.3.4(@electric-sql/pglite@0.3.16))(ioredis@6.0.0)
+      unstorage: 1.17.6(@netlify/blobs@11.1.5)(@vercel/functions@3.9.7(ws@8.21.3))(db0@0.3.4(@electric-sql/pglite@0.3.16))(ioredis@6.0.0)
       untyped: 2.0.0
       unwasm: 0.5.3
       youch: 4.1.1
@@ -35313,7 +35325,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       unimport: 6.5.0(esbuild@0.28.1)(oxc-parser@0.143.0)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@25.6.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))
       unplugin-utils: 0.3.2
-      unstorage: 1.17.5(@netlify/blobs@11.1.5)(@vercel/functions@3.9.7(ws@8.21.3))(db0@0.3.4(@electric-sql/pglite@0.3.16))(ioredis@6.0.0)
+      unstorage: 1.17.6(@netlify/blobs@11.1.5)(@vercel/functions@3.9.7(ws@8.21.3))(db0@0.3.4(@electric-sql/pglite@0.3.16))(ioredis@6.0.0)
       untyped: 2.0.0
       unwasm: 0.5.3
       youch: 4.1.1
@@ -35425,7 +35437,7 @@ snapshots:
       unenv: 2.0.0-rc.24
       unimport: 6.5.0(esbuild@0.28.1)(oxc-parser@0.143.0)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@24.11.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))
       unplugin-utils: 0.3.2
-      unstorage: 1.17.5(@netlify/blobs@11.1.5)(@vercel/functions@3.9.7(ws@8.21.3))(db0@0.3.4(@electric-sql/pglite@0.3.16))(ioredis@6.0.0)
+      unstorage: 1.17.6(@netlify/blobs@11.1.5)(@vercel/functions@3.9.7(ws@8.21.3))(db0@0.3.4(@electric-sql/pglite@0.3.16))(ioredis@6.0.0)
       untyped: 2.0.0
       unwasm: 0.5.3
       youch: 4.1.1
@@ -38863,7 +38875,7 @@ snapshots:
       open: 11.0.0
       picomatch: 4.0.7
       source-map: 0.8.0
-      yargs: 18.1.0
+      yargs: 18.2.0
     optionalDependencies:
       rolldown: 1.2.19
       rollup: 4.60.2

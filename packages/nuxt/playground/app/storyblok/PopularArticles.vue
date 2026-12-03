@@ -1,14 +1,11 @@
 <script setup lang="ts">
-defineProps({
-  blok: {
-    type: Object,
-    required: true,
-  },
-});
+type Article = string | { uuid: string; content?: { title?: string } };
+
+defineProps<StoryblokBlockComponentProps<{ articles?: Article[] }>>();
 </script>
 
 <template>
-  <div v-editable="blok" class="py-4" data-test="popular-articles">
+  <div v-editable="block" class="py-4" data-test="popular-articles">
     <h3 class="text-xl">Popular articles</h3>
     <ul>
       <!--
@@ -17,7 +14,7 @@ defineProps({
         deliberate: it makes the difference visible to a test instead of blank.
       -->
       <li
-        v-for="article in blok.articles"
+        v-for="article in block.articles"
         :key="typeof article === 'string' ? article : article.uuid"
         data-test="popular-article"
       >

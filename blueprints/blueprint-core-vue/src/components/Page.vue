@@ -1,7 +1,15 @@
 <script setup>
-defineProps({blok: Object})
+import { StoryblokBlock } from '@storyblok/vue';
+
+defineProps({ block: Object });
 </script>
 
 <template>
-	<StoryblokComponent v-for="currentBlok in blok.body":key="currentBlok._uid" :blok="currentBlok" />
+	<div class="page" v-editable="block">
+		<StoryblokBlock
+			v-for="nestedBlock in block.body"
+			:key="nestedBlock._uid"
+			:block="nestedBlock"
+		/>
+	</div>
 </template>

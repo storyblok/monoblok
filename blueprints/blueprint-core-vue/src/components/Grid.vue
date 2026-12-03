@@ -1,14 +1,15 @@
 <script setup>
-defineProps({ blok: Object });
+import { StoryblokBlock } from '@storyblok/vue';
+
+defineProps({ block: Object });
 </script>
 
 <template>
-  <div class="grid" v-editable="blok">
-    <StoryblokComponent
-      v-for="currentBlok in blok.columns"
-      :key="currentBlok._uid"
-      :blok="currentBlok"
-      v-editable="currentBlok"
-    />
-  </div>
+	<div class="grid" v-editable="block">
+		<StoryblokBlock
+			v-for="nestedBlock in block.columns"
+			:key="nestedBlock._uid"
+			:block="nestedBlock"
+		/>
+	</div>
 </template>

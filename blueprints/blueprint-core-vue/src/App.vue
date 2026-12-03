@@ -5,7 +5,7 @@
   <main>
     <Suspense>
       <template #default>
-        <RouterView />
+        <RouterView :key="$route.path" />
       </template>
     </Suspense>
   </main>

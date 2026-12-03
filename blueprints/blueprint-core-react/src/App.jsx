@@ -19,8 +19,9 @@ export default function App() {
 	const { data: story, error } = useSWR(slug || 'home', fetchStory);
 
 	useEffect(() => {
-		if (story) document.title = story.name;
-	}, [story]);
+		if (error) document.title = 'Failed to load story';
+		else if (story) document.title = story.name;
+	}, [story, error]);
 
 	if (error) {
 		return <div>Failed to load story.</div>;

@@ -27,6 +27,19 @@ export interface EmittedNames {
   storyMapi: string;
   /** Technical component name → its definition type name. */
   definitionByComponent: Map<string, string>;
+  /**
+   * Local bindings for imported names, kept apart from the public names above.
+   * See {@link allocateImportAliases}.
+   */
+  imports: ImportAliases;
+}
+
+/** Local binding of each name the generated file imports. */
+export interface ImportAliases {
+  blockContent: string;
+  inferSchema: string;
+  inferStory: string;
+  inferStoryMapi: string;
 }
 
 export interface RenderOptions extends NameOptions {
@@ -53,6 +66,34 @@ function decorate(base: string, options: NameOptions): string {
 }
 
 /**
+ * Picks a local binding for every imported type that no declared type uses.
+ *
+ * Imports and declarations share one scope, so `--type-prefix Infer` would
+ * otherwise declare `InferStory` next to the `Story as InferStory` import, and
+ * `--type-suffix Content` would declare `BlockContent` next to the imported one.
+ * Either is a duplicate identifier, in a file the user is told not to edit. The
+ * preferred binding is kept whenever it is free, so output only changes for the
+ * prefixes and suffixes that would have broken it.
+ */
+function allocateImportAliases(declared: ReadonlySet<string>): ImportAliases {
+  const taken = new Set(declared);
+  const allocate = (preferred: string): string => {
+    let alias = preferred;
+    for (let n = 2; taken.has(alias); n++) {
+      alias = `${preferred}${n}`;
+    }
+    taken.add(alias);
+    return alias;
+  };
+  return {
+    blockContent: allocate("BlockContent"),
+    inferSchema: allocate("InferSchema"),
+    inferStory: allocate("InferStory"),
+    inferStoryMapi: allocate("InferStoryMapi"),
+  };
+}
+
+/**
  * Resolves the emitted names for a set of components. Definition names are
  * `<Pascal>BlockDefinition`; components whose names collapse to the same
  * PascalCase identifier (e.g. `teaser-list` and `teaser_list`) get a numeric
@@ -63,7 +104,7 @@ export function buildNames(componentNames: string[], options: NameOptions): Emit
     componentNames,
     (name) => `${toPascalCaseIdentifier(name)}BlockDefinition`,
   );
-  return {
+  const surface = {
     blocks: decorate("Blocks", options),
     schema: decorate("Schema", options),
     fieldPlugins: decorate("FieldPlugins", options),
@@ -71,12 +112,32 @@ export function buildNames(componentNames: string[], options: NameOptions): Emit
     anyBlock: decorate("AnyBlock", options),
     story: decorate("Story", options),
     storyMapi: decorate("StoryMapi", options),
-    // Assumes component names are unique, which MAPI enforces per space, so two
-    // components can never collapse into the same map entry here.
-    definitionByComponent: new Map(
-      componentNames.map((name, i) => [name, decorate(bases[i], options)]),
+  };
+  // Assumes component names are unique, which MAPI enforces per space, so two
+  // components can never collapse into the same map entry here.
+  const definitionByComponent = new Map(
+    componentNames.map((name, i) => [name, decorate(bases[i], options)]),
+  );
+  return {
+    ...surface,
+    definitionByComponent,
+    imports: allocateImportAliases(
+      new Set([...Object.values(surface), ...definitionByComponent.values()]),
     ),
   };
+}
+
+/** `name`, or `name as alias` when the local binding differs. */
+function importSpecifier(name: string, alias: string): string {
+  return name === alias ? name : `${name} as ${alias}`;
+}
+
+/**
+ * A single-quoted TypeScript string literal. Module paths come from the user's
+ * file system, so a quote or backslash in one must not end the literal early.
+ */
+function toStringLiteral(value: string): string {
+  return `'${JSON.stringify(value).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`;
 }
 
 /**
@@ -140,12 +201,16 @@ function usesUserFieldPlugins(
  */
 function renderSchemaImport(
   options: Pick<RenderOptions, "fieldPlugins" | "fieldPluginsImportPath">,
+  { imports }: EmittedNames,
 ): string {
-  const names = ["BlockContent", "MapiStory as InferStoryMapi"];
+  const names = [
+    importSpecifier("BlockContent", imports.blockContent),
+    importSpecifier("MapiStory", imports.inferStoryMapi),
+  ];
   if (usesUserFieldPlugins(options)) {
-    names.push("Schema as InferSchema");
+    names.push(importSpecifier("Schema", imports.inferSchema));
   }
-  names.push("Story as InferStory");
+  names.push(importSpecifier("Story", imports.inferStory));
   return `import type { ${names.join(", ")} } from '@storyblok/schema';`;
 }
 
@@ -163,8 +228,9 @@ function renderFieldPlugins(
   names: EmittedNames,
 ): { imports: string[]; declaration: string } {
   const { fieldPlugins, fieldPluginsImportPath } = options;
+  const { imports } = names;
 
-  if (!usesUserFieldPlugins(options)) {
+  if (!usesUserFieldPlugins(options) || fieldPluginsImportPath === undefined) {
     return {
       imports: [],
       declaration: `export type ${names.fieldPlugins} = Record<never, never>;`,
@@ -173,14 +239,18 @@ function renderFieldPlugins(
 
   if (fieldPlugins.kind === "schema") {
     return {
-      imports: [`import type { schema as userSchema } from '${fieldPluginsImportPath}';`],
-      declaration: `export type ${names.fieldPlugins} = InferSchema<typeof userSchema>['fieldPlugins'];`,
+      imports: [
+        `import type { schema as userSchema } from ${toStringLiteral(fieldPluginsImportPath)};`,
+      ],
+      declaration: `export type ${names.fieldPlugins} = ${imports.inferSchema}<typeof userSchema>['fieldPlugins'];`,
     };
   }
 
   return {
-    imports: [`import type { fieldPlugins as userFieldPlugins } from '${fieldPluginsImportPath}';`],
-    declaration: `export type ${names.fieldPlugins} = InferSchema<{ blocks: Record<string, never>; fieldPlugins: typeof userFieldPlugins }>['fieldPlugins'];`,
+    imports: [
+      `import type { fieldPlugins as userFieldPlugins } from ${toStringLiteral(fieldPluginsImportPath)};`,
+    ],
+    declaration: `export type ${names.fieldPlugins} = ${imports.inferSchema}<{ blocks: Record<string, never>; fieldPlugins: typeof userFieldPlugins }>['fieldPlugins'];`,
   };
 }
 
@@ -197,6 +267,7 @@ function renderSurface(
   definitionNames: string[],
   fieldPluginsDeclaration: string,
 ): string[] {
+  const { blockContent, inferStory, inferStoryMapi } = names.imports;
   return [
     `export type ${names.blocks} = ${definitionNames.join(" | ")};`,
     "",
@@ -204,15 +275,15 @@ function renderSurface(
     "",
     `export type ${names.schema} = { blocks: ${names.blocks}; fieldPlugins: ${names.fieldPlugins} };`,
     "",
-    `export type ${names.block}<TName extends ${names.blocks}['name']> = BlockContent<Extract<${names.blocks}, { name: TName }>, ${names.blocks}, ${names.fieldPlugins}>;`,
+    `export type ${names.block}<TName extends ${names.blocks}['name']> = ${blockContent}<Extract<${names.blocks}, { name: TName }>, ${names.blocks}, ${names.fieldPlugins}>;`,
     "",
-    `export type ${names.anyBlock} = BlockContent<${names.blocks}, ${names.blocks}, ${names.fieldPlugins}>;`,
+    `export type ${names.anyBlock} = ${blockContent}<${names.blocks}, ${names.blocks}, ${names.fieldPlugins}>;`,
     "",
     // The registry is passed explicitly: when every block is a root block,
     // `InferStory` reads the first argument as "content types only" and nested
     // `bloks` would otherwise lose their typing.
-    `export type ${names.story} = InferStory<${names.blocks}, ${names.fieldPlugins}, ${names.blocks}>;`,
-    `export type ${names.storyMapi} = InferStoryMapi<${names.blocks}, ${names.fieldPlugins}, ${names.blocks}>;`,
+    `export type ${names.story} = ${inferStory}<${names.blocks}, ${names.fieldPlugins}, ${names.blocks}>;`,
+    `export type ${names.storyMapi} = ${inferStoryMapi}<${names.blocks}, ${names.fieldPlugins}, ${names.blocks}>;`,
     "",
   ];
 }
@@ -225,7 +296,7 @@ export function renderSchemaTypes(options: RenderOptions): string {
 
   const lines = [
     ...renderHeader(options.space),
-    renderSchemaImport(options),
+    renderSchemaImport(options, names),
     ...fieldPlugins.imports,
     "",
   ];
@@ -276,11 +347,11 @@ export function renderSeparateFiles(
   const definitionNames = componentNames.map((name) => names.definitionByComponent.get(name)!);
   const mainLines = [
     ...renderHeader(options.space),
-    renderSchemaImport(options),
+    renderSchemaImport(options, names),
     ...fieldPlugins.imports,
     ...definitionNames.map(
       (typeName, index) =>
-        `import type { ${typeName} } from './blocks/${toDeclarationImportSpecifier(fileNames[index])}';`,
+        `import type { ${typeName} } from ${toStringLiteral(`./blocks/${toDeclarationImportSpecifier(fileNames[index])}`)};`,
     ),
     "",
     ...renderSurface(names, definitionNames, fieldPlugins.declaration),

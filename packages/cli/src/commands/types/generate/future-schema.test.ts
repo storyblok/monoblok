@@ -189,6 +189,20 @@ describe("types generate --future-schema", () => {
     expect(process.exitCode).toBe(2);
   });
 
+  it("should fail on a --field-plugins module that throws on import before calling the API", async () => {
+    preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
+    preconditions.hasLocalFile(
+      join(process.cwd(), "field-plugins.ts"),
+      "throw new Error('half-edited');",
+    );
+
+    await generate("--space", DEFAULT_SPACE, "--field-plugins", "./field-plugins.ts");
+
+    expect(output()).toContain("Failed to load field plugins");
+    expect(requestedUrls).toEqual([]);
+    expect(process.exitCode).toBe(2);
+  });
+
   it("should not load the convention schema file when no field is a custom field", async () => {
     preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
     // Loading this would fail; with nothing to type it must not be loaded at all.

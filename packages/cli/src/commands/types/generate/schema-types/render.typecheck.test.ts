@@ -16,7 +16,11 @@ import { serializeBlockDefinition } from "./serialize";
  * error: the content type silently collapses to `never`. So this asserts on what
  * a consumer actually sees.
  */
-function typecheck(generated: string | Map<string, string>, consumer: string): string[] {
+function typecheck(
+  generated: string | Map<string, string>,
+  consumer: string,
+  { checkGenerated = false }: { checkGenerated?: boolean } = {},
+): string[] {
   // Virtual files live inside this package so `@storyblok/*` resolve through its node_modules.
   const root = join(dirname(new URL(import.meta.url).pathname), "__typecheck__");
   const generatedFiles =
@@ -48,9 +52,26 @@ function typecheck(generated: string | Map<string, string>, consumer: string): s
   };
 
   const program = ts.createProgram([join(root, "consumer.ts")], options, host);
-  return ts
-    .getPreEmitDiagnostics(program)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+  const diagnostics = [...ts.getPreEmitDiagnostics(program)];
+  if (checkGenerated) {
+    // `skipLibCheck` skips the generated `.d.ts` files too, so an error inside
+    // one (a duplicate identifier) would go unreported. Recheck just those files
+    // without it, leaving the dependencies' own declarations out of scope.
+    const strictProgram = ts.createProgram(
+      [join(root, "consumer.ts")],
+      { ...options, skipLibCheck: false },
+      host,
+    );
+    for (const path of generatedFiles.keys()) {
+      const sourceFile = strictProgram.getSourceFile(join(root, path));
+      if (sourceFile !== undefined) {
+        diagnostics.push(...strictProgram.getSemanticDiagnostics(sourceFile));
+      }
+    }
+  }
+  return diagnostics.map((diagnostic) =>
+    ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+  );
 }
 
 function component(partial: Partial<Component> & Pick<Component, "name">): Component {
@@ -334,6 +355,97 @@ void swatch.other;
         new Map([
           ["storyblok-schema.d.ts", generated],
           ["field-plugins.ts", FIELD_PLUGINS_MODULE + exportLine],
+        ]),
+        consumer,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([{ typePrefix: "Infer" }, { typeSuffix: "Content" }])(
+    "should not collide imported names with types decorated by %o",
+    (nameOptions) => {
+      const components = [
+        ...COMPONENTS,
+        component({
+          name: "swatch",
+          schema: { color: { type: "custom", field_type: "my-color", pos: 0 } },
+        }),
+      ];
+      const prefix = nameOptions.typePrefix ?? "";
+      const suffix = nameOptions.typeSuffix ?? "";
+      const outputs = new Map<string, string>();
+      for (const kind of ["schema", "record"] as const) {
+        const options = {
+          ...renderOptions(components, {
+            fieldPlugins: { kind, modulePath: "", fieldTypes: ["my-color"] },
+          }),
+          ...nameOptions,
+        };
+        outputs.set(`${kind}.d.ts`, renderSchemaTypes(options));
+        outputs.set(
+          `${kind}-separate.d.ts`,
+          renderSeparateFiles({ ...options, filename: `${kind}-separate` }).get(
+            `${kind}-separate.d.ts`,
+          )!,
+        );
+        for (const [path, content] of renderSeparateFiles({ ...options, filename: "x" })) {
+          if (path.startsWith("blocks/")) {
+            outputs.set(path, content);
+          }
+        }
+      }
+      outputs.set(
+        "field-plugins.ts",
+        `${FIELD_PLUGINS_MODULE}
+import { defineSchema } from '@storyblok/schema';
+export const schema = defineSchema({ blocks: {}, fieldPlugins });
+`,
+      );
+      const consumer = ["schema", "record", "schema-separate", "record-separate"]
+        .map(
+          (file, index) => `
+import type { ${prefix}Block${suffix} as Block${index}, ${prefix}Story${suffix} as Story${index} } from './${file}.js';
+declare const swatch${index}: Block${index}<'swatch'>;
+export const color${index}: string | undefined = swatch${index}.color?.color;
+declare const story${index}: Story${index};
+export const root${index}: 'page' = story${index}.content.component;
+`,
+        )
+        .join("");
+
+      expect(typecheck(outputs, consumer, { checkGenerated: true })).toEqual([]);
+    },
+  );
+
+  it("should import a field-plugins module whose path contains a quote", () => {
+    const fieldPlugins: FieldPluginsSource = {
+      kind: "record",
+      modulePath: "",
+      fieldTypes: ["my-color"],
+    };
+    const generated = renderSchemaTypes({
+      ...renderOptions(
+        [
+          component({
+            name: "swatch",
+            schema: { color: { type: "custom", field_type: "my-color", pos: 0 } },
+          }),
+        ],
+        { fieldPlugins },
+      ),
+      fieldPluginsImportPath: "./editor's.js",
+    });
+    const consumer = `
+import type { Block } from './storyblok-schema.js';
+declare const swatch: Block<'swatch'>;
+export const color: string | undefined = swatch.color?.color;
+`;
+
+    expect(
+      typecheck(
+        new Map([
+          ["storyblok-schema.d.ts", generated],
+          ["editor's.ts", FIELD_PLUGINS_MODULE],
         ]),
         consumer,
       ),

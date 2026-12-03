@@ -105,7 +105,7 @@ By default, the command reads `.storyblok/schema/schema.ts`, the entry file that
 writes. Use `--field-plugins` to point to another module:
 
 ```bash
-storyblok types generate --future-schema --field-plugins ./src/field-plugins.ts
+storyblok types generate --future-schema --space 12345 --field-plugins ./src/field-plugins.ts
 ```
 
 The command loads the default module only when the space has custom fields. If the default module is

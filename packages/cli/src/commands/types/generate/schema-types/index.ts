@@ -174,6 +174,12 @@ export async function generateSchemaTypes(
     path: options.path,
     override: options.fieldPluginsPath,
   });
+  // An explicit module is always loaded, because the user asked for it, so load
+  // it now: a module that throws on import should fail before the API calls, and
+  // an API error should not hide it.
+  const explicitFieldPlugins = fieldPluginsLocation.isExplicit
+    ? await loadFieldPluginsSource(fieldPluginsLocation)
+    : undefined;
 
   let remoteSchema: Awaited<ReturnType<typeof fetchRemoteSchema>>;
   try {
@@ -217,13 +223,13 @@ export async function generateSchemaTypes(
   // The convention-path module is executed only when there is a `custom` field
   // to type. Otherwise a project that ran `schema init` would run its whole
   // schema on every generation, and a broken or not-yet-installable one would
-  // block output that does not depend on it. An explicit path is always loaded,
-  // because the user asked for it.
+  // block output that does not depend on it.
   const hasCustomFields = blocks.some((block) => block.customFieldTypes.length > 0);
   const fieldPlugins: FieldPluginsSource =
-    fieldPluginsLocation.isExplicit || hasCustomFields
+    explicitFieldPlugins ??
+    (hasCustomFields
       ? await loadFieldPluginsSource(fieldPluginsLocation)
-      : { kind: "none", reason: "unused", searchedPath: fieldPluginsLocation.modulePath };
+      : { kind: "none", reason: "unused", searchedPath: fieldPluginsLocation.modulePath });
   const fieldPluginsImportPath =
     fieldPlugins.kind === "none"
       ? undefined

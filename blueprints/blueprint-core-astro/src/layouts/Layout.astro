@@ -1,4 +1,5 @@
 ---
+const { title = 'Storyblok & Astro' } = Astro.props;
 const currentYear = new Date().getFullYear();
 ---
 
@@ -7,7 +8,7 @@ const currentYear = new Date().getFullYear();
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width" />
-		<title>Storyblok & Astro</title>
+		<title>{title}</title>
 		<link
 			rel="stylesheet"
 			href="https://a.storyblok.com/f/212319/x/e6ccda03b8/blueprint-blank.css"

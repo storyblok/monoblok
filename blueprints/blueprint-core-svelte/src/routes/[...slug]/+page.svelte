@@ -17,5 +17,9 @@
 	const currentYear = new Date().getFullYear();
 </script>
 
+<svelte:head>
+	<title>{story.name}</title>
+</svelte:head>
+
 <StoryblokBlock block={story.content} />
 <footer>All rights reserved © {currentYear}</footer>

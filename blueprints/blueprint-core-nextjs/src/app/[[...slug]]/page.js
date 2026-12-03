@@ -1,13 +1,11 @@
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { StoryblokPreview } from '@storyblok/react/rsc';
 import { apiClient } from '@/lib/storyblok';
 import { renderContent } from '@/lib/actions';
 
-export default async function Page({ params }) {
-	const { slug } = await params;
-
-	const fullSlug = slug ? slug.join('/') : 'home';
-
+// generateMetadata and Page both need the story: cache() fetches it once per request.
+const getStory = cache(async (fullSlug) => {
 	const result = await apiClient.stories.get(fullSlug, {
 		query: { version: 'draft' },
 	});
@@ -22,5 +20,21 @@ export default async function Page({ params }) {
 		throw result.error;
 	}
 
-	return <StoryblokPreview story={result.data.story} renderContent={renderContent} />;
+	return result.data.story;
+});
+
+function toFullSlug(slug) {
+	return slug ? slug.join('/') : 'home';
+}
+
+export async function generateMetadata({ params }) {
+	const { slug } = await params;
+	const story = await getStory(toFullSlug(slug));
+	return { title: story.name };
+}
+
+export default async function Page({ params }) {
+	const { slug } = await params;
+	const story = await getStory(toFullSlug(slug));
+	return <StoryblokPreview story={story} renderContent={renderContent} />;
 }

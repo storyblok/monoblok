@@ -13,7 +13,7 @@ const { data } = await storyblokClient.stories.get(slug || 'home', {
 const story = data.story;
 ---
 
-<Layout>
+<Layout title={story.name}>
 	<StoryblokBlock block={story.content} />
 	<StoryblokPreview />
 </Layout>

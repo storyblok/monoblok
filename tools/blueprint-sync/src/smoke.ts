@@ -5,6 +5,8 @@ import { loadConfig } from "./config.ts";
 
 const blueprint = process.env.BLUEPRINT ?? "";
 const config = await loadConfig(blueprint);
+// The name of the demo space's home story, which every blueprint uses as the page title.
+const title = "Home";
 
 test(`${blueprint} server-renders the demo story`, async ({ request }) => {
   test.skip(!config.serverRendered, "client-rendered blueprint");
@@ -12,6 +14,7 @@ test(`${blueprint} server-renders the demo story`, async ({ request }) => {
   for (const text of config.expect) {
     expect(html).toContain(text);
   }
+  expect(html).toContain(`<title>${title}</title>`);
 });
 
 test(`${blueprint} renders the demo story without errors`, async ({ page }) => {
@@ -31,6 +34,8 @@ test(`${blueprint} renders the demo story without errors`, async ({ page }) => {
     for (const text of config.expect) {
       await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
     }
+    await expect(page).toHaveTitle(title);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
   } finally {
     // A missing text usually has its cause here, such as a rejected token.
     if (errors.length > 0) {

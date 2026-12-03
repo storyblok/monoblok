@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import useSWR from 'swr';
 import { StoryblokPreview } from '@storyblok/react';
 import { useParams } from 'react-router';
@@ -16,6 +17,10 @@ export default function App() {
 	const currentYear = new Date().getFullYear();
 	const { '*': slug } = useParams();
 	const { data: story, error } = useSWR(slug || 'home', fetchStory);
+
+	useEffect(() => {
+		if (story) document.title = story.name;
+	}, [story]);
 
 	if (error) {
 		return <div>Failed to load story.</div>;

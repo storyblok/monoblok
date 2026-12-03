@@ -10,6 +10,8 @@ const { story } = await useAsyncStoryblok(
 		bridge: {},
 	},
 );
+
+useHead({ title: () => story.value?.name });
 </script>
 
 <template>

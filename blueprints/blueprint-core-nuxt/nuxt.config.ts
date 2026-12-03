@@ -19,6 +19,8 @@ export default defineNuxtConfig({
 
   app: {
     head: {
+      htmlAttrs: { lang: "en" },
+      title: "Storyblok & Nuxt",
       link: [
         {
           rel: "stylesheet",

@@ -1,4 +1,5 @@
-import { Component, ChangeDetectionStrategy, inject, computed, OnInit, linkedSignal, input, } from '@angular/core';
+import { Component, ChangeDetectionStrategy, inject, computed, effect, OnInit, linkedSignal, input, } from '@angular/core';
+import { Title } from '@angular/platform-browser';
 import { type Story, type SbBlokData, StoryblokComponent, LivePreviewService } from '@storyblok/angular';
 
 @Component({
@@ -19,6 +20,7 @@ import { type Story, type SbBlokData, StoryblokComponent, LivePreviewService } f
 })
 export class CatchAllComponent implements OnInit {
   private readonly livePreview = inject(LivePreviewService);
+  private readonly title = inject(Title);
 
   // Story data from route resolver
   readonly storyInput = input<Story | null>(null, { alias: 'story' });
@@ -27,6 +29,10 @@ export class CatchAllComponent implements OnInit {
   readonly story = linkedSignal(() => this.storyInput());
 
   readonly storyContent = computed(() => this.story()?.content as SbBlokData | undefined);
+
+  constructor() {
+    effect(() => this.title.setTitle(this.story()?.name ?? 'Page not found'));
+  }
 
   ngOnInit(): void {
     // Enable live preview updates

@@ -18,16 +18,31 @@ export default function App() {
 	const { data: story, error } = useSWR(slug || 'home', fetchStory);
 
 	if (error) {
-		return <div>Failed to load story.</div>;
+		return (
+			<>
+				<title>Failed to load story</title>
+				<div>Failed to load story.</div>
+			</>
+		);
 	}
 	if (!story?.content) {
-		return <div>Loading...</div>;
+		return (
+			<>
+				<title>Loading…</title>
+				<div>Loading...</div>
+			</>
+		);
 	}
 	return (
 		<>
 			<StoryblokPreview
 				story={story}
-				renderContent={(liveStory) => <StoryblokBlock block={liveStory.content} />}
+				renderContent={(liveStory) => (
+					<>
+						<title>{liveStory.name}</title>
+						<StoryblokBlock block={liveStory.content} />
+					</>
+				)}
 			/>
 			<footer>All rights reserved © {currentYear}</footer>
 		</>

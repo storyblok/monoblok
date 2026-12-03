@@ -5,15 +5,18 @@ import { storyblokClient, StoryblokBlock } from '../storyblok';
 
 const { slug } = Astro.params;
 
-const { data } = await storyblokClient.stories.get(slug || 'home', {
+const { data, error } = await storyblokClient.stories.get(slug || 'home', {
 	query: { version: 'draft' },
-	throwOnError: true,
 });
 
-const story = data.story;
+// A missing story comes back as a 404 error: show a not-found page. Rethrow every other failure.
+if (error?.response?.status === 404) Astro.response.status = 404;
+else if (error) throw error;
+
+const story = data?.story;
 ---
 
-<Layout>
-	<StoryblokBlock block={story.content} />
+<Layout title={story?.name ?? 'Page not found'}>
+	{story ? <StoryblokBlock block={story.content} /> : <h1>Page not found</h1>}
 	<StoryblokPreview />
 </Layout>

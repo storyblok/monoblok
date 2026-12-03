@@ -79,10 +79,13 @@ export function Hero({ block }: StoryblokBlockComponentProps<Block<"hero">>) {
 The `--separate-files`, `--path`, `--filename`, `--type-prefix`, and `--type-suffix` flags also
 apply in this mode. With `--separate-files`, the command writes one file per block to a `blocks/`
 folder and removes files for blocks that no longer exist. A `filename` set in the config file
-applies only if the config also sets `target`. Otherwise, the command ignores it and writes
-`storyblok-schema.d.ts`, so the two targets don’t overwrite each other’s files. The `--strict`,
-`--suffix`, `--compiler-options`, and `--custom-fields-parser` flags only apply to
-`--target classic`, and the command rejects them with `--target schema`.
+applies only if the config also sets `target: "schema"`. Otherwise, the command ignores it and
+writes `storyblok-schema.d.ts`, so the two targets don’t overwrite each other’s files. If the config
+sets both `filename` and `target: "schema"`, running `--target classic` writes to the same file and
+overwrites the schema types. The command warns about this. Pass `--filename` to write the classic
+types elsewhere. The `--strict`, `--suffix`, `--compiler-options`, and `--custom-fields-parser`
+flags only apply to `--target classic`. With `--target schema`, the command rejects them on the
+command line and ignores them with a warning when they come from the config file.
 
 ### Custom field types
 

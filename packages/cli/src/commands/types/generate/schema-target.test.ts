@@ -202,6 +202,32 @@ describe("types generate --target schema", () => {
     expect(output()).not.toContain("Ignoring filename");
   });
 
+  it("should warn when --target classic writes to a config file filename", async () => {
+    preconditions.configFileSets({ filename: "my-schema", target: "schema" });
+
+    await typesCommand.parseAsync([
+      "node",
+      "test",
+      "generate",
+      "--space",
+      DEFAULT_SPACE,
+      "--target",
+      "classic",
+    ]);
+
+    expect(output()).toContain(
+      "Writing classic types to `my-schema.d.ts`, the filename from your config file",
+    );
+  });
+
+  it("should not warn about a config file filename when --target is unset", async () => {
+    preconditions.configFileSets({ filename: "components" });
+
+    await typesCommand.parseAsync(["node", "test", "generate", "--space", DEFAULT_SPACE]);
+
+    expect(output()).not.toContain("Writing classic types to");
+  });
+
   it("should use a --filename passed on the command line", async () => {
     preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
 
@@ -254,6 +280,17 @@ describe("types generate --target schema", () => {
 
     expect(output()).toContain("--strict, --suffix are not supported with --target schema");
     expect(process.exitCode).toBe(2);
+  });
+
+  it("should ignore legacy-only flags from the config file with a warning", async () => {
+    preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
+    preconditions.configFileSets({ strict: true });
+
+    await generate("--space", DEFAULT_SPACE);
+
+    expect(output()).toContain("Ignoring --strict from your config file");
+    expect(writtenFile("storyblok-schema.d.ts")).toContain("export type HeroBlockDefinition");
+    expect(process.exitCode).toBeUndefined();
   });
 
   it("should fail on a missing --field-plugins module before calling the API", async () => {

@@ -95,8 +95,8 @@ function isSchemaPackageInstalled(cwd: string): boolean {
  * `filename` is the one option both targets share with a different default, so
  * a config file's `filename` (set with the classic target in mind, as the config
  * docs show) would make both write the same file, each silently overwriting the
- * other. It is ignored here unless the config also sets `target`, in which case
- * it was chosen for this target. A `--filename` typed on the command line always
+ * other. It is ignored here unless the config also sets `target: "schema"`, in
+ * which case it was chosen for this target. A `--filename` typed on the command line always
  * applies. Without `getOptionValueSource` every value counts as typed.
  *
  * @returns the file name to use, or `undefined` for the default.

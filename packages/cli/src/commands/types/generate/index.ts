@@ -11,6 +11,7 @@ import { getUI } from "../../../lib/ui";
 import { getLogger } from "../../../lib/logger/logger";
 import { SCHEMA_ENTRY_RELATIVE_PATH, TYPES_TARGETS } from "./constants";
 import { runSchemaTargetTypes } from "./schema-target";
+import { toDeclarationFileName } from "./filename";
 
 const generateCmd = typesCommand
   .command("generate")
@@ -66,6 +67,21 @@ generateCmd.action(async (options: GenerateTypesOptions, command: Command) => {
   );
   if (options.fieldPlugins !== undefined) {
     ui.warn("--field-plugins is only used with --target schema, so it is ignored.");
+  }
+  // A typed --target overrides the config's, so this run cannot tell whether the
+  // config's filename was meant for the schema target. Classic is the default, so
+  // users who never pass --target don't see this.
+  if (
+    filename !== undefined &&
+    !separateFiles &&
+    command.getOptionValueSource("filename") === "config" &&
+    command.getOptionValueSource("target") === "cli"
+  ) {
+    ui.warn(
+      `Writing classic types to \`${toDeclarationFileName(filename)}\`, the filename from your config file. ` +
+        'If that config sets target: "schema", this overwrites its schema types. ' +
+        "Pass --filename to write the classic types elsewhere.",
+    );
   }
 
   if (!space) {

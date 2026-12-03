@@ -45,3 +45,11 @@ test(`${blueprint} renders the demo story without errors`, async ({ page }) => {
   }
   expect(errors).toEqual([]);
 });
+
+test(`${blueprint} titles a missing story`, async ({ page, request }) => {
+  if (config.serverRendered) {
+    expect((await request.get("/does-not-exist")).status()).toBe(404);
+  }
+  await page.goto("/does-not-exist");
+  await expect(page).toHaveTitle(/found|failed/i);
+});

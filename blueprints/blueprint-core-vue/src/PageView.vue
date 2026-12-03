@@ -16,4 +16,5 @@ watchEffect(() => {
 
 <template>
   <StoryblokComponent v-if="story" :blok="story.content" />
+  <p v-else>Failed to load story.</p>
 </template>

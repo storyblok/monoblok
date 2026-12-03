@@ -92,10 +92,10 @@ const preconditions = {
 };
 
 async function generate(...args: string[]) {
-  await typesCommand.parseAsync(["node", "test", "generate", "--future-schema", ...args]);
+  await typesCommand.parseAsync(["node", "test", "generate", "--target", "schema", ...args]);
 }
 
-describe("types generate --future-schema", () => {
+describe("types generate --target schema", () => {
   beforeAll(() => {
     server.listen({ onUnhandledRequest: "error" });
     server.events.on("request:start", ({ request }) => {
@@ -136,6 +136,34 @@ describe("types generate --future-schema", () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it("should use the classic target when --target is unset", async () => {
+    preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
+
+    await typesCommand.parseAsync(["node", "test", "generate", "--space", DEFAULT_SPACE]);
+
+    expect(output()).toContain("Re-run with --target schema");
+    expect(requestedUrls).toEqual([]);
+    expect(writtenFile("storyblok-schema.d.ts")).toBeUndefined();
+  });
+
+  it("should reject an unknown --target value", async () => {
+    const generateCommand = typesCommand.commands.find((command) => command.name() === "generate")!;
+    generateCommand.exitOverride();
+
+    await expect(
+      typesCommand.parseAsync([
+        "node",
+        "test",
+        "generate",
+        "--space",
+        DEFAULT_SPACE,
+        "--target",
+        "future",
+      ]),
+    ).rejects.toThrow(/Allowed choices are classic, schema/);
+    expect(requestedUrls).toEqual([]);
+  });
+
   it("should ask the user to log in without calling the API", async () => {
     preconditions.loggedOut();
 
@@ -169,7 +197,7 @@ describe("types generate --future-schema", () => {
   it("should reject a legacy-only flag passed on the command line", async () => {
     await generate("--space", DEFAULT_SPACE, "--strict");
 
-    expect(output()).toContain("--strict is not supported with --future-schema");
+    expect(output()).toContain("--strict is not supported with --target schema");
     expect(requestedUrls).toEqual([]);
     expect(process.exitCode).toBe(2);
   });
@@ -177,7 +205,7 @@ describe("types generate --future-schema", () => {
   it("should name every legacy-only flag passed on the command line", async () => {
     await generate("--space", DEFAULT_SPACE, "--strict", "--suffix", "dev");
 
-    expect(output()).toContain("--strict, --suffix are not supported with --future-schema");
+    expect(output()).toContain("--strict, --suffix are not supported with --target schema");
     expect(process.exitCode).toBe(2);
   });
 

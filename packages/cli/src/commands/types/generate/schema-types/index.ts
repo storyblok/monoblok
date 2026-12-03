@@ -35,13 +35,13 @@ const LEGACY_ONLY_FLAGS: ReadonlyArray<readonly [keyof GenerateTypesOptions, str
 ];
 
 /**
- * Rejects flags that cannot mean anything under `--future-schema`, quoting the
+ * Rejects flags that cannot mean anything under `--target schema`, quoting the
  * per-flag reason from {@link LEGACY_ONLY_FLAGS}. Failing loudly beats silently
  * ignoring a flag the user believes is applied.
  *
  * A flag the *config file* set is a different case, and must not be an error: a
  * project that configures `strict` for the legacy generator would otherwise be
- * unable to use `--future-schema` at all without editing its config, having
+ * unable to use `--target schema` at all without editing its config, having
  * typed nothing wrong. Those are returned instead, for the caller to report as
  * ignored. `getOptionValueSource` comes from Commander, which records `'config'`
  * for values hydrated by `applyConfigToCommander`; without it every set flag is
@@ -59,12 +59,12 @@ export function assertNoLegacyFlags(
 
   if (used.length === 1) {
     const [, flag, reason] = used[0]!;
-    throw new CommandError(`${flag} is not supported with --future-schema: ${reason}.`);
+    throw new CommandError(`${flag} is not supported with --target schema: ${reason}.`);
   }
 
   if (used.length > 1) {
     throw new CommandError(
-      `${used.map(([, flag]) => flag).join(", ")} are not supported with --future-schema. ` +
+      `${used.map(([, flag]) => flag).join(", ")} are not supported with --target schema. ` +
         `${used.map(([, flag, reason]) => `${flag}: ${reason}`).join(". ")}.`,
     );
   }
@@ -78,7 +78,7 @@ const BLOCKS_DIR = "blocks";
 /**
  * Deletes declaration files in `blocks/` that this run did not write.
  *
- * The directory is created only by `--future-schema --separate-files` and holds
+ * The directory is created only by `--target schema --separate-files` and holds
  * one file per component, so its correct contents are exactly this run's output.
  * Without reconciling it, a component deleted in the UI leaves its type file
  * behind — still importable, describing a block that no longer exists — and

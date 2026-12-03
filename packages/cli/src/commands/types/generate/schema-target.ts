@@ -20,7 +20,7 @@ import {
   type GenerateSchemaTypesResult,
 } from "./schema-types";
 
-export interface FutureSchemaCommandOptions {
+export interface SchemaTargetCommandOptions {
   /** Command options, including the legacy-only flags this mode rejects. */
   options: GenerateTypesOptions;
   /** Global options resolved from Commander and the config file. */
@@ -90,18 +90,18 @@ function isSchemaPackageInstalled(cwd: string): boolean {
 }
 
 /**
- * Runs `types generate --future-schema`: fetches the space's components and
+ * Runs `types generate --target schema`: fetches the space's components and
  * writes schema-derived types.
  *
  * Owns the user-facing output for this mode so the command action stays a thin
  * branch. Errors are handled here rather than rethrown, matching the legacy
  * path's behaviour.
  */
-export async function runFutureSchemaTypes({
+export async function runSchemaTargetTypes({
   options,
   globals,
   getOptionValueSource,
-}: FutureSchemaCommandOptions): Promise<void> {
+}: SchemaTargetCommandOptions): Promise<void> {
   const { space, path, filename, separateFiles, verbose } = globals;
   const ui = getUI();
   const logger = getLogger();
@@ -121,7 +121,7 @@ export async function runFutureSchemaTypes({
     if (ignoredFromConfig.length > 0) {
       ui.warn(
         `Ignoring ${ignoredFromConfig.join(", ")} from your config file: ` +
-          "not supported with --future-schema.",
+          "not supported with --target schema.",
       );
     }
     if (!space) {
@@ -135,7 +135,7 @@ export async function runFutureSchemaTypes({
     ) {
       ui.warn(
         `--filename is set to \`${toDeclarationFileName(filename)}\`, which is also where the legacy ` +
-          "generator writes. Regenerating with and without --future-schema will overwrite one with the " +
+          "generator writes. Regenerating with --target classic and --target schema will overwrite one with the " +
           `other. Leave it unset to write to ${toDeclarationFileName(DEFAULT_SCHEMA_TYPES_FILENAME)} instead.`,
       );
     }

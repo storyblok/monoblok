@@ -8,7 +8,7 @@
  * spelled out rather than doubling it.
  *
  * Shared by both generators so the same flag cannot mean two things depending on
- * `--future-schema`.
+ * `--target schema`.
  */
 export function toDeclarationFileName(filename: string): string {
   return `${filename.replace(/\.d\.ts$/, "")}.d.ts`;

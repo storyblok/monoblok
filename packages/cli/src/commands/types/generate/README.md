@@ -27,11 +27,11 @@ storyblok types generate --space <spaceId>
 | `--compiler-options <options>`  | Path to the compiler options from json-schema-to-typescript  | -                         |
 | `--space <spaceId>`             | (Required) The ID of your Storyblok space                    | -                         |
 | `--path <path>`                 | Path to the directory containing your component files        | `.storyblok/components`   |
-| `--future-schema`               | Generate types for the new SDK architecture from the space   | `false`                   |
-| `--field-plugins <path>`        | With `--future-schema`, module exporting field plugins       | `<path>/schema/schema.ts` |
+| `--target <target>`             | `classic`, or `schema` for the new SDK architecture          | `classic`                 |
+| `--field-plugins <path>`        | With `--target schema`, module exporting field plugins       | `<path>/schema/schema.ts` |
 
 Refer to the [types generate reference](https://www.storyblok.com/docs/tooling/cli/types/generate)
-for `--future-schema`, which reads the blocks from the space (login required) and writes
+for `--target schema`, which reads the blocks from the space (login required) and writes
 `storyblok-schema.d.ts` for `@storyblok/schema`, `@storyblok/api-client`, and the framework SDKs
 built on them.
 

@@ -1,15 +1,15 @@
-<!-- Staged docs for `types generate --future-schema` (DX-728). Move to the docs platform and delete before merge. -->
+<!-- Staged docs for `types generate --target schema` (DX-728). Move to the docs platform and delete before merge. -->
 <!-- The badge version assumes the next CLI minor release; confirm it at release time. -->
 
 <!-- target: src/content/docs/docs/tooling/cli/types/generate.mdx#flags -->
 <!-- Add the import below the frontmatter: import { Aside, Badge } from "@astrojs/starlight/components"; -->
 <!-- Add these rows to the flags table, and replace the `--filename` row. -->
 
-| Flag              | Type    | Description                                                                                                                                                                                                                              |
-| ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--filename`      | string  | _Optional._ Specify a custom filename. Defaults to `storyblok-components.d.ts`, or `storyblok-schema.d.ts` with `--future-schema`. Ignored when `--separate-files` is used, except with `--future-schema`, where it names the main file. |
-| `--future-schema` | boolean | _Optional._ Generate types for the new SDK architecture from the space’s blocks. Refer to [Types for the new SDK architecture](#types-for-the-new-sdk-architecture). _Introduced in_ <Badge text="4.29.0" variant="success" />           |
-| `--field-plugins` | string  | _Optional._ With `--future-schema`, specify a path to a module that exports your `defineFieldPlugin()` declarations. Defaults to `<path>/schema/schema.ts`. _Introduced in_ <Badge text="4.29.0" variant="success" />                    |
+| Flag              | Type   | Description                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--filename`      | string | _Optional._ Specify a custom filename. Defaults to `storyblok-components.d.ts`, or `storyblok-schema.d.ts` with `--target schema`. Ignored when `--separate-files` is used, except with `--target schema`, where it names the main file.                                                                            |
+| `--target`        | string | _Optional._ Specify what to generate types for: `classic` (default) or `schema`. Use `schema` to generate types for the new SDK architecture from the space’s blocks. Refer to [Types for the new SDK architecture](#types-for-the-new-sdk-architecture). _Introduced in_ <Badge text="4.29.0" variant="success" /> |
+| `--field-plugins` | string | _Optional._ With `--target schema`, specify a path to a module that exports your `defineFieldPlugin()` declarations. Defaults to `<path>/schema/schema.ts`. _Introduced in_ <Badge text="4.29.0" variant="success" />                                                                                               |
 
 <!-- target: src/content/docs/docs/tooling/cli/types/generate.mdx#types-for-the-new-sdk-architecture -->
 <!-- New section, after "Examples". -->
@@ -18,19 +18,19 @@
 
 _Introduced in_ <Badge text="4.29.0" variant="success" />
 
-The `--future-schema` flag generates types for
+The `--target schema` option generates types for
 [`@storyblok/api-client`](/docs/libraries/js/content-delivery-api-client),
 [`@storyblok/schema`](/docs/libraries/js/schema), and the framework SDKs built on them, such as
 `@storyblok/react` v8. The generated types narrow `story.content` by block and reject unknown
 fields, wrong values, and blocks a field doesn’t allow.
 
 ```bash
-storyblok types generate --future-schema --space 12345
+storyblok types generate --target schema --space 12345
 ```
 
-Unlike the default mode, `--future-schema` reads the blocks directly from the space through the
+Unlike `--target classic`, `--target schema` reads the blocks directly from the space through the
 Management API, so the command requires a login and doesn’t need `components pull` first. The
-command writes `.storyblok/types/<space-id>/storyblok-schema.d.ts` and leaves the default mode’s
+command writes `.storyblok/types/<space-id>/storyblok-schema.d.ts` and leaves the `classic` target’s
 files untouched.
 
 The generated file imports from `@storyblok/schema`. Install the package as a development
@@ -79,8 +79,8 @@ export function Hero({ block }: StoryblokBlockComponentProps<Block<"hero">>) {
 The `--separate-files`, `--path`, `--filename`, `--type-prefix`, and `--type-suffix` flags also
 apply in this mode. With `--separate-files`, the command writes one file per block to a `blocks/`
 folder and removes files for blocks that no longer exist. The `--strict`, `--suffix`,
-`--compiler-options`, and `--custom-fields-parser` flags only apply to the default mode, and the
-command rejects them with `--future-schema`.
+`--compiler-options`, and `--custom-fields-parser` flags only apply to `--target classic`, and the
+command rejects them with `--target schema`.
 
 ### Custom field types
 
@@ -105,7 +105,7 @@ By default, the command reads `.storyblok/schema/schema.ts`, the entry file that
 writes. Use `--field-plugins` to point to another module:
 
 ```bash
-storyblok types generate --future-schema --space 12345 --field-plugins ./src/field-plugins.ts
+storyblok types generate --target schema --space 12345 --field-plugins ./src/field-plugins.ts
 ```
 
 The command loads the default module only when the space has custom fields. If the default module is

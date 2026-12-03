@@ -13,6 +13,7 @@ import {
   resolveTagSelector,
 } from "./utils";
 import { pushWithDependencyGraph } from "./graph-operations";
+import { remapPresetReferences } from "./preset-refs";
 import chalk from "chalk";
 import { getMapiClient } from "../../../api";
 import {
@@ -233,6 +234,18 @@ pushCmd.action(
         if (componentName) {
           localPresetKeys.add(`${componentName}:${preset.name}`);
         }
+      }
+
+      const presetWarnings = await remapPresetReferences({
+        presets: spaceState.local.presets,
+        components: componentsData.components,
+        space,
+        fromSpace,
+        basePath: path,
+      });
+      for (const warning of presetWarnings) {
+        ui.warn(warning);
+        logger.warn(warning);
       }
 
       const graphResults = await pushWithDependencyGraph(space, spaceState);

@@ -1,7 +1,7 @@
 <script setup>
 const slug = useRoute().params.slug;
 
-const { story, error } = await useAsyncStoryblok(
+const { story } = await useAsyncStoryblok(
 	slug && slug.length > 0 ? slug.join('/') : 'home',
 	{
 		api: {
@@ -11,13 +11,10 @@ const { story, error } = await useAsyncStoryblok(
 	},
 );
 
-// Shows Nuxt's error page with the API's status code, such as 404 for a missing story.
-if (error.value) {
-	throw createError({
-		statusCode: error.value.statusCode,
-		statusMessage: error.value.message,
-		fatal: true,
-	});
+// Shows Nuxt's 404 page. Nuxt replaces the API's error with a 500 on the server, so the page can't
+// tell a missing story from other failures, such as a wrong token.
+if (!story.value) {
+	throw createError({ statusCode: 404, statusMessage: 'Story not found', fatal: true });
 }
 
 useHead({ title: () => story.value?.name });

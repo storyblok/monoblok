@@ -1040,7 +1040,7 @@ describe("push", () => {
         expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("references assets 5"));
       });
 
-      it("should warn about the assets manifest only and keep the reference when an asset can't be checked", async () => {
+      it("should warn about the asset mappings only and keep the reference when an asset can't be checked", async () => {
         assetPreconditions.hasLocalImagePresetWithAssetsManifest();
         assetPreconditions.targetLacksAsset(500);
         assetPreconditions.sharedLibraryHasAsset(-1);
@@ -1049,7 +1049,7 @@ describe("push", () => {
 
         expectPushedPreset(imagePreset(5, SOURCE_FILENAME));
         expect(ui.warn).toHaveBeenCalledWith(
-          expect.stringContaining("Couldn't check the assets manifest"),
+          expect.stringContaining("Couldn't check some asset mappings"),
         );
         expect(ui.warn).not.toHaveBeenCalledWith(expect.stringContaining("stories manifest"));
       });

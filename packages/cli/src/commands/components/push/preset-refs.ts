@@ -243,7 +243,7 @@ export const remapPresetReferences = async ({
   const assetCheckFailure = await dropStaleAssetMappings(assets, space);
   if (assetCheckFailure) {
     warnings.push(
-      `Couldn't check the assets manifest against space ${space}, so preset asset references are matched without it: ${assetCheckFailure.message}`,
+      `Couldn't check some asset mappings against space ${space}, so those references keep their source IDs: ${assetCheckFailure.message}`,
     );
   }
 

@@ -29,13 +29,12 @@
 
 ## Features
 
-- Fetch content from the Content Delivery API
-- Connect frontend components with the Visual Editor via StoryblokBridge
-- Render rich text content with the Storyblok Rich Text Renderer based on `@storyblok/richtext`
-- Vue-specific components: `StoryblokComponent` and `StoryblokRichText`
-- Vue composables: `useStoryblok` and `useStoryblokRichText`
-- Vue directive: `v-editable` for Visual Editor integration
-- Vue plugin for easy integration with Vue applications
+- Render Storyblok blocks with Vue components registered through the `createStoryblok()` plugin.
+- Connect components to the Visual Editor with the `v-editable` directive and `useStoryblokState`.
+- Render rich text with `StoryblokRichText`, including embedded blocks.
+- Fetch content with
+  [`@storyblok/api-client`](https://www.storyblok.com/docs/libraries/js/content-delivery-api-client).
+- Provide TypeScript types for blocks and type-checked `v-editable` in templates.
 
 ## Documentation
 

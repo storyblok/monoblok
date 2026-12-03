@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import type { SbVueRichTextProps } from "../../index.ts";
-import { splitTableRows, StoryblokRichText } from "../../index.ts";
+import { splitTableRows } from "@storyblok/richtext";
+import type { StoryblokVueRichTextProps } from "../../index.ts";
+import { StoryblokRichText } from "../../index.ts";
 
-const props = defineProps<SbVueRichTextProps["table"]>();
+const props = defineProps<StoryblokVueRichTextProps["table"]>();
 const { headerRows, bodyRows } = splitTableRows(props.content);
 </script>
 

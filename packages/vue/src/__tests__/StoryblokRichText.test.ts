@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import StoryblokRichText from "../components/StoryblokRichText.vue";
-import type { SbVueRichTextComponentMap } from "../composables/use-storyblok-rich-text.ts";
+import type { StoryblokVueRichTextComponentMap } from "../rich-text-renderer";
 import { mount } from "@vue/test-utils";
 import {
   customRendererFixture,
@@ -106,9 +106,20 @@ describe("storyblok vue richtext rendering", () => {
     });
   });
   describe("custom components", () => {
+    it("should re-render when the components prop changes", async () => {
+      const node_and_mark = customRendererFixture.node_and_mark;
+      const wrapper = mount(StoryblokRichText, {
+        props: { document: node_and_mark.input },
+      });
+      expect(wrapper.find('[data-type="custom-bold"]').exists()).toBe(false);
+
+      await wrapper.setProps({ components: { bold: CustomBold } });
+
+      expect(wrapper.find('[data-type="custom-bold"]').exists()).toBe(true);
+    });
     const node_and_mark = customRendererFixture.node_and_mark;
     it(node_and_mark.title, () => {
-      const components: SbVueRichTextComponentMap = {
+      const components: StoryblokVueRichTextComponentMap = {
         heading: ({ attrs }, { slots }) =>
           h(
             `h${attrs?.level ?? 6}`,
@@ -131,7 +142,7 @@ describe("storyblok vue richtext rendering", () => {
     });
     const recursive = customRendererFixture.recursive;
     it(recursive.title, () => {
-      const components: SbVueRichTextComponentMap = {
+      const components: StoryblokVueRichTextComponentMap = {
         heading: ({ content, attrs }) =>
           h("h1", { "data-type": "custom-heading", "data-level": attrs?.level }, [
             h(StoryblokRichText, { document: content, components }),
@@ -149,7 +160,7 @@ describe("storyblok vue richtext rendering", () => {
     });
     const code_block = customRendererFixture.code_block;
     it(code_block.title, () => {
-      const components: SbVueRichTextComponentMap = {
+      const components: StoryblokVueRichTextComponentMap = {
         code_block: CustomCodeBlock,
       };
       const wrapper = mount(StoryblokRichText, {
@@ -163,7 +174,7 @@ describe("storyblok vue richtext rendering", () => {
     const table = customRendererFixture.table;
 
     it(table.title, () => {
-      const tableComponents: SbVueRichTextComponentMap = {
+      const tableComponents: StoryblokVueRichTextComponentMap = {
         table: CustomTable,
         bold: CustomBold,
       };
@@ -177,7 +188,7 @@ describe("storyblok vue richtext rendering", () => {
     });
     const text_node = customRendererFixture.text_node;
     it(text_node.title, () => {
-      const components: SbVueRichTextComponentMap = {
+      const components: StoryblokVueRichTextComponentMap = {
         text: CustomText,
       };
       const wrapper = mount(StoryblokRichText, {
@@ -191,7 +202,7 @@ describe("storyblok vue richtext rendering", () => {
     });
     const infinite_loop = customRendererFixture.infinite_loop_prevention;
     it(infinite_loop.title, () => {
-      const components: SbVueRichTextComponentMap = {
+      const components: StoryblokVueRichTextComponentMap = {
         heading: HeadingWithRichText,
       };
       const wrapper = mount(StoryblokRichText, {

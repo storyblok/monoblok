@@ -90,6 +90,26 @@ function isSchemaPackageInstalled(cwd: string): boolean {
 }
 
 /**
+ * The `--filename` this target honours.
+ *
+ * `filename` is the one option both targets share with a different default, so
+ * a config file's `filename` (set with the classic target in mind, as the config
+ * docs show) would make both write the same file, each silently overwriting the
+ * other. It is ignored here unless the config also sets `target`, in which case
+ * it was chosen for this target. A `--filename` typed on the command line always
+ * applies. Without `getOptionValueSource` every value counts as typed.
+ *
+ * @returns the file name to use, or `undefined` for the default.
+ */
+function resolveFilename(
+  filename: string | undefined,
+  getOptionValueSource?: (attributeName: string) => string | undefined,
+): string | undefined {
+  const fromConfig = (name: string) => getOptionValueSource?.(name) === "config";
+  return fromConfig("filename") && !fromConfig("target") ? undefined : filename;
+}
+
+/**
  * Runs `types generate --target schema`: fetches the space's components and
  * writes schema-derived types.
  *
@@ -102,7 +122,7 @@ export async function runSchemaTargetTypes({
   globals,
   getOptionValueSource,
 }: SchemaTargetCommandOptions): Promise<void> {
-  const { space, path, filename, separateFiles, verbose } = globals;
+  const { space, path, separateFiles, verbose } = globals;
   const ui = getUI();
   const logger = getLogger();
   const { state } = session();
@@ -126,6 +146,14 @@ export async function runSchemaTargetTypes({
     }
     if (!space) {
       throw new CommandError("Please provide the space as argument --space SPACE_ID.");
+    }
+    const filename = resolveFilename(globals.filename, getOptionValueSource);
+    if (filename === undefined && globals.filename !== undefined) {
+      ui.warn(
+        `Ignoring filename \`${globals.filename}\` from your config file: the classic target writes ` +
+          `there too, and each would overwrite the other. Writing ${toDeclarationFileName(DEFAULT_SCHEMA_TYPES_FILENAME)} ` +
+          'instead. Pass --filename, or set target: "schema" in the same config, to use it with --target schema.',
+      );
     }
     // Only the legacy generator's own file name is a collision. Warning on every
     // --filename told users their own path clashed with a file nothing writes.

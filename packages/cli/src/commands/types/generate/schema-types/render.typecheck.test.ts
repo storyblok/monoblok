@@ -151,11 +151,11 @@ export const fieldPlugins = {
 };
 `;
 
-describe("generated --future-schema types", () => {
+describe("generated --target schema types", () => {
   it("type-check with the api-client and reject invalid content", () => {
     const consumer = `
 import { createApiClient } from '@storyblok/api-client';
-import type { Block, Schema, Story } from './storyblok-schema.js';
+import type { Block, Schema, Story } from './storyblok-schema.d.ts';
 
 const client = createApiClient({ accessToken: 'x' }).withTypes<Schema>();
 

@@ -58,7 +58,7 @@ Pass `Schema` to the API client to type every story it returns:
 
 ```ts title="src/lib/storyblok.ts"
 import { createApiClient } from "@storyblok/api-client";
-import type { Schema } from "../../.storyblok/types/12345/storyblok-schema";
+import type { Schema } from "../../.storyblok/types/12345/storyblok-schema.d.ts";
 
 export const client = createApiClient({
   accessToken: import.meta.env.STORYBLOK_TOKEN,
@@ -69,7 +69,7 @@ Use `Block<'name'>` to type a block component’s props:
 
 ```tsx title="src/components/Hero.tsx"
 import type { StoryblokBlockComponentProps } from "@storyblok/react";
-import type { Block } from "../../.storyblok/types/12345/storyblok-schema";
+import type { Block } from "../../.storyblok/types/12345/storyblok-schema.d.ts";
 
 export function Hero({ block }: StoryblokBlockComponentProps<Block<"hero">>) {
   return <h1>{block.title}</h1>;
@@ -78,9 +78,11 @@ export function Hero({ block }: StoryblokBlockComponentProps<Block<"hero">>) {
 
 The `--separate-files`, `--path`, `--filename`, `--type-prefix`, and `--type-suffix` flags also
 apply in this mode. With `--separate-files`, the command writes one file per block to a `blocks/`
-folder and removes files for blocks that no longer exist. The `--strict`, `--suffix`,
-`--compiler-options`, and `--custom-fields-parser` flags only apply to `--target classic`, and the
-command rejects them with `--target schema`.
+folder and removes files for blocks that no longer exist. A `filename` set in the config file
+applies only if the config also sets `target`. Otherwise, the command ignores it and writes
+`storyblok-schema.d.ts`, so the two targets don’t overwrite each other’s files. The `--strict`,
+`--suffix`, `--compiler-options`, and `--custom-fields-parser` flags only apply to
+`--target classic`, and the command rejects them with `--target schema`.
 
 ### Custom field types
 

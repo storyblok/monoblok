@@ -11,6 +11,13 @@ import { session } from "../../../session";
 import { loggedOutSessionState } from "../../../../test/setup";
 import { DEFAULT_SPACE } from "../../__tests__/helpers";
 import { resolvePath } from "../../../utils/filesystem";
+import { loadConfigLayers } from "../../../lib/config/helpers";
+
+// The config files on disk, as layers: everything else of config resolution is real.
+vi.mock("../../../lib/config/helpers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/config/helpers")>()),
+  loadConfigLayers: vi.fn(async () => []),
+}));
 
 interface MockComponent {
   id: number;
@@ -83,6 +90,10 @@ const preconditions = {
   hasConventionSchemaFile(content: string) {
     this.hasLocalFile(resolvePath(undefined, "schema/schema.ts"), content);
   },
+  /** A `storyblok.config` file that sets these `types generate` options. */
+  configFileSets(options: Record<string, unknown>) {
+    vi.mocked(loadConfigLayers).mockResolvedValue([{ modules: { types: { generate: options } } }]);
+  },
   hasSchemaPackageInstalled() {
     this.hasLocalFile(
       join(process.cwd(), "node_modules/@storyblok/schema/package.json"),
@@ -90,6 +101,10 @@ const preconditions = {
     );
   },
 };
+
+function generateCommand() {
+  return typesCommand.commands.find((command) => command.name() === "generate")!;
+}
 
 async function generate(...args: string[]) {
   await typesCommand.parseAsync(["node", "test", "generate", "--target", "schema", ...args]);
@@ -147,8 +162,7 @@ describe("types generate --target schema", () => {
   });
 
   it("should reject an unknown --target value", async () => {
-    const generateCommand = typesCommand.commands.find((command) => command.name() === "generate")!;
-    generateCommand.exitOverride();
+    generateCommand().exitOverride();
 
     await expect(
       typesCommand.parseAsync([
@@ -162,6 +176,39 @@ describe("types generate --target schema", () => {
       ]),
     ).rejects.toThrow(/Allowed choices are classic, schema/);
     expect(requestedUrls).toEqual([]);
+  });
+
+  it("should ignore a config file filename meant for the classic target", async () => {
+    preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
+    preconditions.configFileSets({ filename: "storyblok-component-types" });
+
+    await generate("--space", DEFAULT_SPACE);
+
+    expect(writtenFile("storyblok-schema.d.ts")).toContain("export type HeroBlockDefinition");
+    expect(writtenFile("storyblok-component-types.d.ts")).toBeUndefined();
+    expect(output()).toContain(
+      "Ignoring filename `storyblok-component-types` from your config file",
+    );
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("should use a config file filename when the config also sets the target", async () => {
+    preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
+    preconditions.configFileSets({ filename: "my-schema", target: "schema" });
+
+    await typesCommand.parseAsync(["node", "test", "generate", "--space", DEFAULT_SPACE]);
+
+    expect(writtenFile("my-schema.d.ts")).toContain("export type HeroBlockDefinition");
+    expect(output()).not.toContain("Ignoring filename");
+  });
+
+  it("should use a --filename passed on the command line", async () => {
+    preconditions.hasRemoteComponents([makeMockComponent({ name: "hero" })]);
+
+    await generate("--space", DEFAULT_SPACE, "--filename", "my-schema");
+
+    expect(writtenFile("my-schema.d.ts")).toContain("export type HeroBlockDefinition");
+    expect(output()).not.toContain("Ignoring filename");
   });
 
   it("should ask the user to log in without calling the API", async () => {

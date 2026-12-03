@@ -1,0 +1,12 @@
+{
+  "name": "@storyblok/nuxt-fixture-nuxt3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev"
+  },
+  "devDependencies": {
+    "@storyblok/nuxt": "workspace:*",
+    "nuxt": "catalog:nuxt3"
+  }
+}

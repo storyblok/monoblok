@@ -35,11 +35,25 @@ describe("@storyblok/nuxt playground (Composition API)", async () => {
     expect(teaserText(html)).toBeTruthy();
   });
 
+  it("should server-render editable attributes from the v-editable directive", async () => {
+    const html = await $fetch<string>("/vue/test");
+    for (const name of ["grid", "feature"]) {
+      const tag = html.match(new RegExp(`<div[^>]*data-test="${name}"[^>]*>`))?.[0];
+      expect(tag, name).toMatch(/data-blok-uid="[^"]+"/);
+    }
+  });
+
   it("renders the expected story when loading the components (long form)", async () => {
     const html = await $fetch<string>("/vue");
     expect(html).toContain('data-test="page"');
     expect(html).toContain('data-test="grid"');
     expect(countOccurrences(html, 'data-test="feature"')).toBe(3);
     expect(teaserText(html)).toBeTruthy();
+  });
+
+  it("should not render a client-only block during SSR", async () => {
+    const html = await $fetch<string>("/client-only");
+    expect(html).toContain('data-test="client-only-page"');
+    expect(html).not.toContain('data-test="viewport-width"');
   });
 });

@@ -36,6 +36,7 @@ test(`${blueprint} renders the demo story without errors`, async ({ page }) => {
       await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
     }
     await expect(page).toHaveTitle(title);
+    await expect(page.locator("title")).toHaveCount(1);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
   } finally {
     // A missing text usually has its cause here, such as a rejected token.

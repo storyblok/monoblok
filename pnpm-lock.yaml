@@ -316,7 +316,7 @@ importers:
     devDependencies:
       '@storyblok/nuxt':
         specifier: workspace:^
-        version: file:packages/nuxt(nuxt@4.5.2(a9ca095e30b4044f8bc3e87454571139))(vue@3.5.44(typescript@6.0.3))
+        version: file:packages/nuxt(magic-string@1.3.1)(magicast@0.5.5)(nuxt@4.5.2(a9ca095e30b4044f8bc3e87454571139))(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@25.6.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))(vue@3.5.44(typescript@6.0.3))
       vite-plugin-mkcert:
         specifier: ^1.17.8
         version: 1.17.10(vite@8.3.8(@types/node@25.6.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1))
@@ -1292,13 +1292,16 @@ importers:
 
   packages/nuxt:
     dependencies:
+      '@nuxt/kit':
+        specifier: ^3.15.0 || ^4.0.0
+        version: 4.5.2(magic-string@1.4.3)(magicast@0.5.5)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@24.11.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
       '@storyblok/vue':
         specifier: workspace:^
         version: link:../vue
+      pathe:
+        specifier: 'catalog:'
+        version: 2.0.3
     devDependencies:
-      '@nuxt/kit':
-        specifier: ^4.5.2
-        version: 4.5.2(magic-string@1.4.3)(magicast@0.5.5)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@24.11.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
       '@nuxt/module-builder':
         specifier: ^1.0.0
         version: 1.0.2(@nuxt/cli@3.37.0(@nuxt/schema@4.5.2)(@parcel/watcher@2.5.6)(cac@6.7.14)(commander@15.0.0)(magicast@0.5.5))(@vue/compiler-core@3.5.44)(esbuild@0.28.1)(sass@1.99.0)(typescript@6.0.3)(vue-tsc@3.3.10(typescript@6.0.3))(vue@3.5.44(typescript@6.0.3))
@@ -1334,7 +1337,7 @@ importers:
     devDependencies:
       '@storyblok/nuxt':
         specifier: workspace:*
-        version: file:packages/nuxt(nuxt@4.5.2(9f6f0f766bfbd13977c143dcef0a5227))(vue@3.5.44(typescript@6.0.3))
+        version: file:packages/nuxt(magicast@0.5.5)(nuxt@4.5.2(9f6f0f766bfbd13977c143dcef0a5227))(rolldown@1.2.19)(vue@3.5.44(typescript@6.0.3))
       nuxt:
         specifier: ^4.5.2
         version: 4.5.2(9f6f0f766bfbd13977c143dcef0a5227)
@@ -26091,21 +26094,35 @@ snapshots:
       '@storyblok/region-helper': file:packages/region-helper
       ky: 1.14.3
 
-  '@storyblok/nuxt@file:packages/nuxt(nuxt@4.5.2(9f6f0f766bfbd13977c143dcef0a5227))(vue@3.5.44(typescript@6.0.3))':
+  '@storyblok/nuxt@file:packages/nuxt(magic-string@1.3.1)(magicast@0.5.5)(nuxt@4.5.2(a9ca095e30b4044f8bc3e87454571139))(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@25.6.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))(vue@3.5.44(typescript@6.0.3))':
     dependencies:
+      '@nuxt/kit': 4.5.2(magic-string@1.3.1)(magicast@0.5.5)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@25.6.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
       '@storyblok/vue': file:packages/vue(vue@3.5.44(typescript@6.0.3))
-      nuxt: 4.5.2(9f6f0f766bfbd13977c143dcef0a5227)
+      nuxt: 4.5.2(a9ca095e30b4044f8bc3e87454571139)
+      pathe: 2.0.3
     transitivePeerDependencies:
       - bufferutil
+      - magic-string
+      - magicast
+      - oxc-parser
+      - rolldown
+      - unplugin
       - utf-8-validate
       - vue
 
-  '@storyblok/nuxt@file:packages/nuxt(nuxt@4.5.2(a9ca095e30b4044f8bc3e87454571139))(vue@3.5.44(typescript@6.0.3))':
+  '@storyblok/nuxt@file:packages/nuxt(magicast@0.5.5)(nuxt@4.5.2(9f6f0f766bfbd13977c143dcef0a5227))(rolldown@1.2.19)(vue@3.5.44(typescript@6.0.3))':
     dependencies:
+      '@nuxt/kit': 4.5.2(magic-string@1.4.3)(magicast@0.5.5)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@24.11.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
       '@storyblok/vue': file:packages/vue(vue@3.5.44(typescript@6.0.3))
-      nuxt: 4.5.2(a9ca095e30b4044f8bc3e87454571139)
+      nuxt: 4.5.2(9f6f0f766bfbd13977c143dcef0a5227)
+      pathe: 2.0.3
     transitivePeerDependencies:
       - bufferutil
+      - magic-string
+      - magicast
+      - oxc-parser
+      - rolldown
+      - unplugin
       - utf-8-validate
       - vue
 
@@ -30769,7 +30786,7 @@ snapshots:
       '@next/eslint-plugin-next': 16.4.2(eslint@9.39.5(jiti@2.7.0))
       eslint: 9.39.5(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.9
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import-x@4.16.1(@typescript-eslint/utils@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.5(jiti@2.7.0)))(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0))
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import-x@4.16.1(@typescript-eslint/utils@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.5(jiti@2.7.0)))(eslint-plugin-import@2.32.0)(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-jsx-a11y: 6.10.2(eslint@9.39.5(jiti@2.7.0))
       eslint-plugin-react: 7.37.5(eslint@9.39.5(jiti@2.7.0))
@@ -30816,7 +30833,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import-x@4.16.1(@typescript-eslint/utils@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.5(jiti@2.7.0)))(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0)):
+  eslint-import-resolver-typescript@3.10.1(eslint-plugin-import-x@4.16.1(@typescript-eslint/utils@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.5(jiti@2.7.0)))(eslint-plugin-import@2.32.0)(eslint@9.39.5(jiti@2.7.0)):
     dependencies:
       '@nolyfill/is-core-module': 1.0.39
       debug: 4.4.3(supports-color@8.1.1)
@@ -30850,7 +30867,7 @@ snapshots:
       '@typescript-eslint/parser': 8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3)
       eslint: 9.39.5(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.9
-      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import-x@4.16.1(@typescript-eslint/utils@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.5(jiti@2.7.0)))(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint@9.39.5(jiti@2.7.0)))(eslint@9.39.5(jiti@2.7.0))
+      eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import-x@4.16.1(@typescript-eslint/utils@8.72.0(eslint@9.39.5(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.5(jiti@2.7.0)))(eslint-plugin-import@2.32.0)(eslint@9.39.5(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 

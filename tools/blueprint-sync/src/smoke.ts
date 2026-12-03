@@ -14,7 +14,8 @@ test(`${blueprint} server-renders the demo story`, async ({ request }) => {
   for (const text of config.expect) {
     expect(html).toContain(text);
   }
-  expect(html).toContain(`<title>${title}</title>`);
+  // Exactly one title: a second one, such as a fallback, could win over the story's.
+  expect(html.match(/<title>.*?<\/title>/g)).toEqual([`<title>${title}</title>`]);
 });
 
 test(`${blueprint} renders the demo story without errors`, async ({ page }) => {

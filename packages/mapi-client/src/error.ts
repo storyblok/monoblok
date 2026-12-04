@@ -63,13 +63,15 @@ export type PaginationFailureReason = "request" | "invalid-response";
  * A failed page of a pagination walk. `iterate()` throws it, and `pages()` yields it as `error`
  * or, with `throwOnError`, throws it. Unlike `list()`, transport failures (timeouts, network
  * errors) are wrapped too, with `response.status` 0 and the original error in `cause.cause`, so
- * they keep the resume point: `iterate({ query: { ...query, page: error.page } })`. Aborting the
+ * they keep the resume point: `iterate({ query: { ...query, page: error.resumePage } })`. Aborting the
  * walk's `signal` makes `iterate()` throw the abort reason instead.
  */
 export class PaginationError extends ClientError {
   readonly reason: PaginationFailureReason;
-  /** The page that failed, and the page a new walk resumes from. */
+  /** The page that failed. */
   readonly page: number;
+  /** The page a new walk resumes from: always the failed page. */
+  readonly resumePage: number;
 
   constructor(
     message: string,
@@ -84,5 +86,6 @@ export class PaginationError extends ClientError {
     this.name = "PaginationError";
     this.reason = options.reason;
     this.page = options.page;
+    this.resumePage = options.page;
   }
 }

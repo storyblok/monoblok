@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
 import { confirm, select } from "@inquirer/prompts";
-import { join } from "pathe";
+import { basename, join, relative } from "pathe";
 
 import "../index";
 import { schemaCommand } from "../command";
@@ -630,7 +630,13 @@ describe("schema rollback command", () => {
     await rollBack(CHANGESET_PATH, "--yes");
 
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Failed to apply rollback"));
-    expect(savedRollbackChangeset()).toBeDefined();
+    const rollbackChangeset = basename(savedRollbackChangeset());
+    const changesetsDir = relative(process.cwd(), resolveCommandPath(CHANGESETS_DIR));
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `The rollback stopped partway. Rollback changeset ${rollbackChangeset} records the changes it applied, and --latest now selects it. To finish the rollback, run storyblok schema rollback ${join(changesetsDir, basename(CHANGESET_PATH))} --space ${DEFAULT_SPACE}. To undo the applied changes, run storyblok schema rollback ${join(changesetsDir, rollbackChangeset)} --space ${DEFAULT_SPACE}.`,
+      ),
+    );
   });
 
   it("should update a deleted block that already exists again instead of creating it", async () => {

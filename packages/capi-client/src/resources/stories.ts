@@ -985,8 +985,8 @@ export function createStoriesResource<
     for (const { param, envelope, inlinedBy: option } of ENVELOPE_ONLY_PARAMS) {
       if (query?.[param] && !inlinedBy[option]) {
         throw new TypeError(
-          `stories.iterate() takes \`${param}\` only with \`${option}: true\`. ` +
-            `Use stories.pages() to read each page's \`${envelope}\`.`,
+          `stories.iterate() takes \`${param}\` only on a client created with ` +
+            `\`${option}: true\`. Use stories.pages() to read each page's \`${envelope}\`.`,
         );
       }
     }
@@ -1003,7 +1003,7 @@ export function createStoriesResource<
      * Published walks fail with a `snapshot-changed` `PaginationError` when content is
      * published mid-walk: later pages are pinned to the first page's `cv`, which the CDN serves
      * only for pages it still caches. Draft walks, and walks under `cache.cv: 'manual'`, aren't
-     * pinned, so concurrent edits can skip or repeat items.
+     * pinned, so content changed mid-walk can skip or repeat items.
      */
     pages: <
       ThrowOnError extends boolean = DefaultThrowOnError,
@@ -1026,9 +1026,9 @@ export function createStoriesResource<
      * Walks every story across all pages, the replacement for `getAll()` in
      * `storyblok-js-client`. A failed page throws a `PaginationError`. Pinned like `pages()`.
      *
-     * Takes `resolve_relations` only with `inlineRelations`, and `resolve_links` only with
-     * `inlineLinks`: otherwise the resolved entries reach only each page's `rels` and `links`,
-     * which `pages()` exposes. Throws a `TypeError` otherwise.
+     * Throws a `TypeError` for `resolve_relations` without `inlineRelations`, or `resolve_links`
+     * without `inlineLinks`: the resolved entries would reach only each page's `rels` and
+     * `links`, which `pages()` exposes.
      */
     iterate: <
       const ResolveRelationsStr extends string | undefined = undefined,

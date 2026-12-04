@@ -229,8 +229,8 @@ export interface CacheConfig {
    * - `'auto'` (default): attach the tracked `cv` to published requests, so the CDN
    *   serves them from its cache. The CDN keeps serving a `cv` it holds after a publish,
    *   so under `flush: 'auto'`, at most once per `cvCheckIntervalMs`, a published read of
-   *   stories or links goes out without it to learn the current one, even when the response
-   *   is cached. Under `'cache-first'` and `'network-first'`, when that read fails
+   *   stories goes out without it to learn the current one, even when the response is
+   *   cached. Under `'cache-first'` and `'network-first'`, when that read fails
    *   transiently (a network error, a 5xx, 408, 413 or 429) once its retries are exhausted,
    *   the cached response is returned; any other error is returned as usual. Under `'swr'`
    *   it is the background revalidation; a custom strategy handler decides whether that read
@@ -260,7 +260,7 @@ export interface CacheConfig {
    */
   flush?: "auto" | "manual";
   /**
-   * How often, in milliseconds, a published read of stories or links goes out without the known
+   * How often, in milliseconds, a published read of stories goes out without the known
    * `cv`, so the API redirects it to the current one and a publish shows up (see `cv`). `false`
    * turns the check off; a publish then shows up after a `/cdn/spaces/me` poll, a draft read,
    * or `flushCache()`. Only applies under `cv: 'auto'` and `flush: 'auto'`.
@@ -974,8 +974,8 @@ export const createApiClientBase = <
         }
         throw error;
       } finally {
-        // Recorded once the check is answered, whatever it learned, so a failing one costs one
-        // attempt per window.
+        // Recorded once the check completes, whatever it learned or however it failed, so a
+        // failing one costs one attempt per window.
         if (cvCheck && cvCheckIntervalMs !== false) {
           await recordCvChecked(cacheProvider, checkKey, cvCheck.claimedAt, cvCheckIntervalMs);
         }

@@ -17,6 +17,16 @@ const readServerError = (body: unknown): string | undefined =>
  * Whether a 403 refuses the credential the endpoint itself, because of its token type or a
  * missing scope, rather than the space.
  */
+// The API asks for these only on some requests, such as publishing, so the rest of a run still
+// succeeds without them.
+const SOMETIMES_REQUIRED_SCOPES = new Set(["stories:publish", "releases:publish"]);
+
+/** Whether the body refuses a scope that only some requests of a run need. */
+export function isSometimesRequiredScopeRefusal(body: unknown): boolean {
+  const missingScopes = readServerError(body)?.match(INSUFFICIENT_SCOPE)?.[1].split(" or ");
+  return missingScopes?.every((scope) => SOMETIMES_REQUIRED_SCOPES.has(scope)) ?? false;
+}
+
 export function isEndpointRefusedToCredential(body: unknown): boolean {
   const serverError = readServerError(body);
   return serverError === UNSUPPORTED_TOKEN_TYPE || INSUFFICIENT_SCOPE.test(serverError ?? "");

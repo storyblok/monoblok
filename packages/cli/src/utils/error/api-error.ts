@@ -1,7 +1,7 @@
 import type { CredentialContext } from "./credential-context";
 import { getCredentialContext } from "./credential-context";
 import { CommandError } from "./command-error";
-import { matchCredentialError } from "./credential-hint";
+import { isSometimesRequiredScopeRefusal, matchCredentialError } from "./credential-hint";
 import { FetchError } from "../fetch";
 
 export const API_ACTIONS = {
@@ -312,7 +312,10 @@ export class APIError extends Error {
     }
     // A rejected credential fails every request the same way, as do other 401s. An asset
     // token only reaches private assets, so the rest of a run still succeeds without it.
-    this.fatal = credential?.kind !== "asset_token" && (hint !== undefined || this.code === 401);
+    this.fatal =
+      credential?.kind !== "asset_token" &&
+      !isSometimesRequiredScopeRefusal(responseData) &&
+      (hint !== undefined || this.code === 401);
   }
 
   getInfo() {

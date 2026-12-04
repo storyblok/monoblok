@@ -2,7 +2,7 @@ import type { RegionCode } from "../../constants";
 import { managementApiRegions } from "../../constants";
 import { CommandError } from "../../utils";
 import { customFetch, FetchError } from "../../utils/fetch";
-import { resolveOAuthClient } from "./constants";
+import { OAUTH_REQUEST_TIMEOUT_MS, resolveOAuthClient } from "./constants";
 import { toPrintable } from "./printable";
 import { logInAgain, oauthRequestError } from "./request-error";
 import type { OAuthTokens } from "./store";
@@ -56,6 +56,7 @@ export const exchangeToken = async (
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ ...grant, client_id, client_secret }).toString(),
+        signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS),
       },
     );
   } catch (error) {

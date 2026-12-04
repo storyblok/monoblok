@@ -71,9 +71,13 @@ export function matchCredentialError(
   // Only this body rejects the credential itself; any other 401 names a cause a new login
   // doesn't fix, such as a space that requires 2FA (ADR-0037).
   if (status === 401 && serverError === "Unauthorized") {
-    return isOAuth
-      ? `Your OAuth login is no longer valid. It may have expired or been revoked. ${relogin(oauthLogin)} to log in again.`
-      : `Your personal access token${patSource} was rejected. It may have been revoked; create a new one${useNewPat}`;
+    if (isOAuth) {
+      return `Your OAuth login is no longer valid. It may have expired or been revoked. ${relogin(oauthLogin)} to log in again.`;
+    }
+    // A stored login may be a token login or an email login, whose token expires.
+    return kind === "env_pat"
+      ? `Your personal access token${patSource} was rejected. It may have been revoked; create a new one${useNewPat}`
+      : `Your stored login was rejected. It may have expired or been revoked. ${relogin(`storyblok login${regionFlag(region)}`)} to log in again.`;
   }
   if (status !== 403 || !serverError) {
     return undefined;

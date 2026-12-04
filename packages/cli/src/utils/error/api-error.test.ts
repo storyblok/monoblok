@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ClientError } from "@storyblok/management-api-client";
-import { API_ACTIONS, APIError, handleAPIError } from "./api-error";
+import { API_ACTIONS, APIError, handleAPIError, requestFailure } from "./api-error";
 import { setCredentialContext } from "./credential-context";
 import { FetchError } from "../fetch";
 import { CommandError } from "./command-error";
@@ -534,5 +534,33 @@ describe("handleAPIError for an OAuth login that failed before the request was s
 
     expect(error.fatal).toBe(false);
     expect(error.message).toBe(message);
+  });
+});
+
+describe("requestFailure", () => {
+  afterEach(() => {
+    setCredentialContext(undefined);
+  });
+
+  it("should keep the response body, so a credential refusal gets its remedy", () => {
+    setCredentialContext({ kind: "pat" });
+    const failure = requestFailure({
+      error: new ClientError("Forbidden", {
+        status: 403,
+        statusText: "Forbidden",
+        data: { error: "Insufficient scope: assets:read is required" },
+      }),
+      response: { status: 403, statusText: "Forbidden" },
+    });
+
+    let thrown: APIError | undefined;
+    try {
+      handleAPIError("pull_asset", failure);
+    } catch (error) {
+      thrown = error as APIError;
+    }
+
+    expect(thrown?.message).toContain('missing the "assets:read" scope');
+    expect(thrown?.fatal).toBe(true);
   });
 });

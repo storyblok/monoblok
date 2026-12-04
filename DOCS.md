@@ -245,8 +245,10 @@ app.use(createStoryblok(OPTIONS));
 
 `StoryblokBlock` matches a block’s technical name against the keys of `components` in any spelling:
 kebab-case, snake_case, camelCase, or PascalCase. For example, the key `EmojiRandomizer` renders an
-`emoji_randomizer` or `emoji-randomizer` block. If two keys differ only in spelling, for example,
-`teaser` and `Teaser`, the plugin logs a warning and uses the first one.
+`emoji_randomizer` or `emoji-randomizer` block. A key that equals the technical name takes
+precedence, so the keys `teaser` and `Teaser` render the `teaser` and `Teaser` blocks. If a block
+matches several keys only by spelling, `StoryblokBlock` renders the first of them and logs a
+warning.
 
 In TypeScript, every component in `components` and the `fallback` must accept the `block` prop. A
 component can accept other props too: `StoryblokBlock` passes its other attributes on.

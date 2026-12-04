@@ -356,33 +356,59 @@ describe("block name matching", () => {
     expect(wrapper.find(".fallback").exists()).toBe(true);
   });
 
-  it("should warn when two keys match the same block type and use the first", () => {
-    const Other = defineComponent({
-      props: { block: { type: Object, required: true } },
-      setup: () => () => h("p", { class: "other" }),
-    });
+  const Other = defineComponent({
+    props: { block: { type: Object, required: true } },
+    setup: () => () => h("p", { class: "other" }),
+  });
+
+  it("should render each of two keys that differ only in spelling for its exact block name", () => {
+    const options = { components: { teaser: Teaser, Teaser: Other } };
+
+    expect(mountBlock(options, { block: teaser() }).find("h2").exists()).toBe(true);
+    expect(
+      mountBlock(options, { block: teaser({ component: "Teaser" }) })
+        .find(".other")
+        .exists(),
+    ).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("should prefer an exact key over an earlier one that matches only by spelling", () => {
     const wrapper = mountBlock(
-      { components: { teaser: Teaser, Teaser: Other } },
-      { block: teaser({ component: "Teaser" }) },
+      { components: { EmojiRandomizer: Teaser, emoji_randomizer: Other } },
+      { block: teaser({ component: "emoji_randomizer" }) },
+    );
+
+    expect(wrapper.find(".other").exists()).toBe(true);
+  });
+
+  it("should render the first key and warn when a block matches several keys only by spelling", () => {
+    const wrapper = mountBlock(
+      { components: { teaser_card: Teaser, TeaserCard: Other } },
+      { block: teaser({ component: "teaserCard" }) },
     );
 
     expect(wrapper.find("h2").exists()).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toContain('"teaser" and "Teaser"');
+    expect(warn.mock.calls[0]?.[0]).toContain('"teaser_card", "TeaserCard"');
   });
 
-  it("should warn about colliding keys in provideStoryblokBlocks", () => {
+  it("should warn about ambiguous matches in provideStoryblokBlocks", () => {
     const Subtree = defineComponent(() => {
-      provideStoryblokBlocks({ components: { teaser_card: Teaser, TeaserCard: Teaser } });
-      return () => null;
+      provideStoryblokBlocks({ components: { teaser_card: Teaser, TeaserCard: Other } });
+      return () => h(StoryblokBlock, { block: teaser({ component: "teaser-card" }) });
     });
-    mount(Subtree, { global: { plugins: [createStoryblok()] } });
+    const wrapper = mount(Subtree, { global: { plugins: [createStoryblok()] } });
 
+    expect(wrapper.find("h2").exists()).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it("should not warn about colliding keys when warnings is false", () => {
-    mountBlock({ components: { teaser: Teaser, Teaser }, warnings: false }, { block: teaser() });
+  it("should not warn about ambiguous matches when warnings is false", () => {
+    mountBlock(
+      { components: { teaser_card: Teaser, TeaserCard: Other }, warnings: false },
+      { block: teaser({ component: "teaserCard" }) },
+    );
 
     expect(warn).not.toHaveBeenCalled();
   });

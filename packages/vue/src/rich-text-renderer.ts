@@ -92,13 +92,17 @@ function resolveComponentOverride<K extends StoryblokRichTextElement>(
  * @example
  * ```vue
  * <script setup lang="ts">
- * import { createRichTextRenderer } from "@storyblok/vue";
+ * import { createRichTextRenderer, type StoryblokRichTextInput } from "@storyblok/vue";
  *
+ * const props = defineProps<{ block: { text: StoryblokRichTextInput } }>();
  * const render = createRichTextRenderer({ optimizeImage: true });
+ * // Create the component once. An inline `:is="() => render(...)"` is a new
+ * // component on every render, so Vue remounts it and embedded blocks lose their state.
+ * const RichText = () => render(props.block.text);
  * </script>
  *
  * <template>
- *   <component :is="() => render(block.text)" />
+ *   <RichText />
  * </template>
  * ```
  */

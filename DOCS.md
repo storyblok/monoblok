@@ -450,12 +450,17 @@ import { createRichTextRenderer } from "@storyblok/vue";
 
 const props = defineProps({ block: Object });
 const render = createRichTextRenderer({ optimizeImage: true });
+const RichText = () => render(props.block.richtext_field);
 </script>
 
 <template>
-  <component :is="() => render(props.block.richtext_field)" />
+  <RichText />
 </template>
 ```
+
+Create the component once in `setup`, as `RichText` above. An inline function such as
+`:is="() => render(...)"` is a new component on every render, so Vue replaces the rendered rich text
+each time, and embedded blocks lose their state. In the Visual Editor, that happens on every change.
 
 `createRichTextRenderer()` accepts the `components`, `optimizeImage`, and `data` options of
 `StoryblokRichText`. It isn’t a composable, so you can call it anywhere, for example, once in a

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
 
 import type { StoryblokRichTextInput } from "@storyblok/richtext";
 
@@ -66,6 +66,60 @@ describe("StoryblokRichText with registered block components", () => {
     const wrapper = mount(App, { global: { plugins: [registry()] } });
 
     expect(wrapper.findAll("h2")).toHaveLength(2);
+  });
+
+  describe("createRichTextRenderer in a component defined once in setup", () => {
+    const Counter = defineComponent({
+      setup() {
+        const count = ref(0);
+        return () => h("button", { onClick: () => count.value++ }, String(count.value));
+      },
+    });
+    const counterDocument = (text: string): StoryblokRichTextInput => ({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text }] },
+        { type: "blok", attrs: { id: "b", body: [{ _uid: "1", component: "counter" }] } },
+      ],
+    });
+
+    // The documented pattern: the component is created once in `setup`, not inline in `:is`.
+    const mountDocumented = () => {
+      const document = ref(counterDocument("First"));
+      const unrelated = ref(0);
+      const App = defineComponent(() => {
+        const render = createRichTextRenderer();
+        const RichText = () => render(document.value);
+        return () => h("div", [h("span", unrelated.value), h(RichText)]);
+      });
+      const wrapper = mount(App, {
+        global: { plugins: [createStoryblok({ components: { counter: Counter } })] },
+      });
+      return { wrapper, document, unrelated };
+    };
+
+    it("should keep the state of embedded blocks when the parent re-renders", async () => {
+      const { wrapper, unrelated } = mountDocumented();
+      await wrapper.find("button").trigger("click");
+      expect(wrapper.find("button").text()).toBe("1");
+
+      unrelated.value++;
+      await nextTick();
+
+      expect(wrapper.find("span").text()).toBe("1");
+      expect(wrapper.find("button").text()).toBe("1");
+    });
+
+    it("should render changes to the document", async () => {
+      const { wrapper, document } = mountDocumented();
+      await wrapper.find("button").trigger("click");
+
+      document.value = counterDocument("Changed");
+      await nextTick();
+
+      expect(wrapper.find("p").text()).toBe("Changed");
+      expect(wrapper.find("button").text()).toBe("1");
+    });
   });
 
   it("should pass data from createRichTextRenderer to custom components", () => {

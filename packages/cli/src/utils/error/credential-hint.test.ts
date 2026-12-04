@@ -61,10 +61,11 @@ describe("matchCredentialError", () => {
     });
   });
 
-  describe("for a stored personal access token", () => {
-    it("should tell the user to replace the token when the API rejects it", () => {
+  describe("for a stored personal access token or email login", () => {
+    // An email login stores a token that expires, so the remedy can't assume a token login.
+    it("should tell the user to log in again when the API rejects the stored login", () => {
       expect(matchCredentialError(401, unauthorized, { kind: "pat", region: "us" })).toBe(
-        "Your personal access token was rejected. It may have been revoked; create a new one. Run `storyblok logout`, then `storyblok login --token <token> --region us` to use it.",
+        "Your stored login was rejected. It may have expired or been revoked. Run `storyblok logout`, then `storyblok login --region us` to log in again.",
       );
     });
 

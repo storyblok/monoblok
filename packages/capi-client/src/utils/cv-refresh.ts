@@ -4,7 +4,7 @@ import type { CacheProvider } from "./cache";
  * How long the known `cv` is sent before a published read goes out without it, so the origin
  * redirects it to the current one. See ADR-0036.
  */
-export const DEFAULT_CV_CHECK_INTERVAL_MS = 60_000;
+export const DEFAULT_CV_CHECK_INTERVAL_MS = 300_000;
 
 export const defaultCvCheckIntervalMs = (): number | false =>
   typeof window === "undefined" ? DEFAULT_CV_CHECK_INTERVAL_MS : false;

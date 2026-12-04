@@ -197,8 +197,8 @@ export interface ResourceDeps<DefaultThrowOnError extends boolean = false> {
    * serializes entries and so loses the `Response` URL it is otherwise read from.
    */
   readCachedServedCv?: (result: ApiResponse<unknown, boolean>) => number | undefined;
-  /** The `cv` published requests send, or `undefined` while none is known or it can't be read. */
-  readKnownCv?: () => Promise<number | undefined>;
+  /** The version watermarks (ADR-0018). Rejects when the cache provider can't be read. */
+  readVersions?: () => Promise<VersionWatermarks | undefined>;
 }
 
 // ---------------------------------------------------------------------------
@@ -1083,11 +1083,7 @@ export const createApiClientBase = <
     throttleManager,
     cvMode,
     readCachedServedCv: (result) => cachedServedCvs.get(result),
-    readKnownCv: () =>
-      readVersions(cacheProvider, watermarksKey).then(
-        (versions) => versions?.knownCv,
-        () => undefined,
-      ),
+    readVersions: () => readVersions(cacheProvider, watermarksKey),
   };
 
   // Keep the declaration output aligned with ContentApiClient["stories"].

@@ -1,4 +1,5 @@
 import type { ApiResponse, ResourceDeps } from "../client";
+import type { VersionWatermarks } from "./versions";
 import type { PaginationFailureReason } from "../error";
 import { ClientError, PaginationError } from "../error";
 import { extractServedCv, isCvPinned } from "./cv";
@@ -54,7 +55,7 @@ export type PaginateConfig<TData, TItem> = {
   readCachedServedCv?: (result: ApiResponse<TData>) => number | undefined;
   /** The `cv` to pin the first page of a walk that names none to. */
   readRestartCv?: () => Promise<number | undefined>;
-  /** Receives the newer `cv` a page was served when the walk fails with `snapshot-changed`. */
+  /** Receives the `cv` the failing page was served when the walk fails with `snapshot-changed`. */
   onSnapshotChanged?: (servedCv: number) => void;
 };
 
@@ -368,13 +369,22 @@ const restartKeyOf = (query: WalkQuery | undefined): string =>
       .sort(([a], [b]) => (a < b ? -1 : 1)),
   );
 
-/** Past this, the `cv` a failed walk was served may no longer be the current one. */
+/**
+ * A pin to a `cv` the edge still holds reads that snapshot after a newer publish, so it is
+ * trusted only as long as a known `cv` between checks.
+ */
 const RESTART_CV_TTL_MS = DEFAULT_CV_CHECK_INTERVAL_MS;
 
 /** Every page of a walk filters by the query it started with, whatever the caller changes later. */
 const copyWalkOptions = <TOptions extends WalkOptions>(
   options: TOptions | undefined,
 ): TOptions | undefined => options && { ...options, query: options.query && { ...options.query } };
+
+type RestartRecord = {
+  cv: number;
+  recordedAt: number;
+  versionsAtFailure: Promise<VersionWatermarks | undefined>;
+};
 
 /** Builds a resource's `pages()` and `iterate()` on top of its `list()`. */
 export const createPaginationMethods = <
@@ -403,17 +413,18 @@ export const createPaginationMethods = <
   },
 ) => {
   // A restarted walk would read its first page from the cache at the old `cv`, which nothing
-  // invalidates while the client knows no `cv`, as in an app that reads only links. So it pins
-  // that page to the `cv` the failed walk was served instead. A known `cv` is at least as new.
-  const restartCvs = new Map<string, { cv: number; recordedAt: number }>();
-  const isRecent = ({ recordedAt }: { recordedAt: number }) =>
+  // invalidates while the client knows no `cv`, as in an app that reads only links. So walks of
+  // the same query within a minute pin that page to the `cv` the failing page was served. A
+  // known `cv` wins: it is at least as new. A flush or a polled publish since the failure means
+  // that `cv` may be outdated.
+  const restartCvs = new Map<string, RestartRecord>();
+  const isRecent = ({ recordedAt }: RestartRecord) =>
     readCvClock() - recordedAt < RESTART_CV_TTL_MS;
+  const readVersions = deps.readVersions;
 
   const toConfig = (options: TOptions | undefined): PaginateConfig<TData, TItem> => {
     const walkOptions = copyWalkOptions(options);
     const restartKey = restartKeyOf(walkOptions?.query);
-    const restart = restartCvs.get(restartKey);
-    restartCvs.delete(restartKey);
     return {
       path,
       query: walkOptions?.query,
@@ -422,17 +433,38 @@ export const createPaginationMethods = <
       fetchPage: (pageQuery, signal) => fetchPage(walkOptions, pageQuery, signal),
       getItems,
       readCachedServedCv: deps.readCachedServedCv,
-      readRestartCv: async () =>
-        restart && isRecent(restart) && (await deps.readKnownCv?.()) === undefined
-          ? restart.cv
-          : undefined,
+      readRestartCv: async () => {
+        const restart = restartCvs.get(restartKey);
+        if (!restart || !isRecent(restart) || !readVersions) {
+          return undefined;
+        }
+        try {
+          const [atFailure, current] = await Promise.all([
+            restart.versionsAtFailure,
+            readVersions(),
+          ]);
+          return current?.knownCv === undefined &&
+            current?.generation === atFailure?.generation &&
+            current?.knownSpaceVersion === atFailure?.knownSpaceVersion
+            ? restart.cv
+            : undefined;
+        } catch {
+          return undefined;
+        }
+      },
       onSnapshotChanged: (cv) => {
+        if (!readVersions) {
+          return;
+        }
         for (const [key, record] of restartCvs) {
           if (!isRecent(record)) {
             restartCvs.delete(key);
           }
         }
-        restartCvs.set(restartKey, { cv, recordedAt: readCvClock() });
+        const versionsAtFailure = readVersions();
+        // Awaited by a later walk, if any.
+        versionsAtFailure.catch(() => undefined);
+        restartCvs.set(restartKey, { cv, recordedAt: readCvClock(), versionsAtFailure });
       },
     };
   };

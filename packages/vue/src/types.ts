@@ -21,9 +21,20 @@ export type StoryblokBlockData<T extends Record<string, any> = Record<string, un
 export type StoryblokEditableProps = ReturnType<typeof storyblokEditable>;
 
 /**
+ * A component that renders a Storyblok block: it accepts the block as its
+ * `block` prop. It can accept other props too; `StoryblokBlock` passes its
+ * other attributes on.
+ *
+ * Type-checks components that declare their props with `defineProps` or as
+ * functional components. A `defineComponent` with a runtime `props` object
+ * passes unchecked, and a component that declares `block` as optional fails.
+ */
+export type StoryblokBlockComponent = Component<{ block: StoryblokBlockData }>;
+
+/**
  * Map of Storyblok technical block names to the components rendering them.
  */
-export type StoryblokComponentMap = Record<string, Component>;
+export type StoryblokComponentMap = Record<string, StoryblokBlockComponent>;
 
 /**
  * Props received by a component registered with `createStoryblok` or
@@ -61,7 +72,7 @@ export interface StoryblokBlocksOptions {
    * warning (see `warnings`). To report it elsewhere, provide a fallback that
    * does so.
    */
-  fallback?: Component;
+  fallback?: StoryblokBlockComponent;
 
   /**
    * Logs a warning when `StoryblokBlock` renders nothing: for an undefined

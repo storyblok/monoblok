@@ -248,6 +248,9 @@ kebab-case, snake_case, camelCase, or PascalCase. For example, the key `EmojiRan
 `emoji_randomizer` or `emoji-randomizer` block. If two keys differ only in spelling, for example,
 `teaser` and `Teaser`, the plugin logs a warning and uses the first one.
 
+In TypeScript, every component in `components` and the `fallback` must accept the `block` prop. A
+component can accept other props too: `StoryblokBlock` passes its other attributes on.
+
 To load a component only when a block of its type renders, wrap the component in
 [`defineAsyncComponent`](https://vuejs.org/guide/components/async.html):
 

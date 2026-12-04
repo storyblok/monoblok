@@ -150,51 +150,28 @@ describe("links.list()", () => {
     expect(new URL(storyUrls[0] ?? "").searchParams.get("cv")).toBe(CURRENT_CV);
   });
 
-  describe("without a cv known beforehand", () => {
-    const spaceHandler = (version: () => number) =>
-      http.get("https://api.storyblok.com/v2/cdn/spaces/me", () => {
-        return HttpResponse.json({
-          space: {
-            id: 1,
-            name: "Test Space",
-            domain: "https://test.storyblok.com",
-            version: version(),
-            language_codes: [],
-          },
-        });
-      });
+  it("should not learn the cv it was redirected to while none is known", async () => {
+    const CURRENT_CV = "2000";
+    const linkUrls: string[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+        linkUrls.push(request.url);
+        const url = new URL(request.url);
+        if (url.searchParams.get("cv") !== CURRENT_CV) {
+          url.searchParams.set("cv", CURRENT_CV);
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        return HttpResponse.json({ links: {} });
+      }),
+    );
+    const client = createApiClient({ accessToken: "links-only-learn-token" });
 
-    const setup = (accessToken: string) => {
-      const state = { currentCv: 2000 };
-      const linkUrls: string[] = [];
-      server.use(
-        spaceHandler(() => state.currentCv),
-        http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
-          linkUrls.push(request.url);
-          const url = new URL(request.url);
-          // The edge still holds cv 2000 and redirects any other cv it doesn't hold.
-          const requestedCv = Number(url.searchParams.get("cv"));
-          if (requestedCv !== state.currentCv && requestedCv !== 2000) {
-            url.searchParams.set("cv", String(state.currentCv));
-            return HttpResponse.redirect(url.toString(), 301);
-          }
-          // `/cdn/links` responses carry no cv of their own.
-          return HttpResponse.json({ links: {} });
-        }),
-      );
-      return { state, linkUrls, client: createApiClient({ accessToken }) };
-    };
+    await client.links.list();
+    await client.links.list({ query: { starts_with: "blog/" } });
 
-    it("should not learn the cv it was redirected to", async () => {
-      const { linkUrls, client } = setup("links-only-learn-token");
-
-      await client.links.list();
-      await client.links.list({ query: { starts_with: "blog/" } });
-
-      // Both requests go out without a cv and are redirected to the current one.
-      expect(linkUrls).toHaveLength(4);
-      expect(new URL(linkUrls[2] ?? "").searchParams.has("cv")).toBe(false);
-    });
+    // Both requests go out without a cv and are redirected to the current one.
+    expect(linkUrls).toHaveLength(4);
+    expect(new URL(linkUrls[2] ?? "").searchParams.has("cv")).toBe(false);
   });
 
   it("should not send a draft request's cv on later published requests", async () => {

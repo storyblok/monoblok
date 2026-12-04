@@ -177,8 +177,8 @@ const MAX_POLICY_WINDOW_SECONDS = 60;
 
 /**
  * Reads the per-second rate the API advertises in `X-RateLimit-Policy`. Pass it
- * as `parseServerLimit` to `createDefaultRateLimiter` so a custom limiter paces
- * at that rate, as the default one does.
+ * as `parseServerLimit` to `createDefaultRateLimiter` so the limiter adapts to
+ * the advertised rate, like the client's built-in limiter.
  *
  * The header carries one or more comma-separated policies, each a quoted name
  * followed by its parameters: a quota (`q`) and the window in seconds it

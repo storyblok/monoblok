@@ -640,8 +640,8 @@ export function createStoriesResource<
   } = deps;
 
   /**
-   * Above its resolve limit, the CDN lists only the first level of relations in `rel_uuids`
-   * unless the request asks for the second, which would then stay UUIDs.
+   * Above its resolve limit, the CDN lists only first-level relations in `rel_uuids` unless
+   * the request sends `resolve_level: 2`; second-level relations would stay UUIDs.
    */
   const withInlinedRelationLevels = <TQuery extends { resolve_level?: 2 }>(
     query: TQuery & { resolve_relations?: unknown },

@@ -68,6 +68,26 @@ const preconditions = {
       ),
     );
   },
+  refusesRemoteFoldersForMissingScope() {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/asset_folders", () =>
+        HttpResponse.json(
+          { error: "Insufficient scope: asset_folders:read is required" },
+          { status: 403 },
+        ),
+      ),
+    );
+  },
+  refusesRemoteAssetPagesForMissingScope() {
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/assets", () =>
+        HttpResponse.json(
+          { error: "Insufficient scope: assets:read is required" },
+          { status: 403 },
+        ),
+      ),
+    );
+  },
   canDownloadAssets(assets: MockAsset[]) {
     for (const asset of assets) {
       server.use(http.get(asset.filename, () => HttpResponse.text("binary-content")));
@@ -347,6 +367,33 @@ describe("assets pull command", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("should still pull the assets when the credential cannot list folders", async () => {
+    const asset = makeMockAsset();
+    preconditions.refusesRemoteFoldersForMissingScope();
+    preconditions.canFetchRemoteAssetPages([[asset]]);
+    preconditions.canDownloadAssets([asset]);
+
+    await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+    expect(getLogFileContents(LOG_PREFIX)).toContain("Your personal access token is missing");
+    expect(assetFileExists(asset)).toBe(true);
+  });
+
+  it("should show the remedy when the credential cannot list assets", async () => {
+    preconditions.canFetchRemoteFolders([]);
+    preconditions.refusesRemoteAssetPagesForMissingScope();
+
+    await assetsCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+    expect(
+      vi
+        .mocked(console.error)
+        .mock.calls.flat()
+        .some((arg) => typeof arg === "string" && arg.includes('missing the "assets:read"')),
+    ).toBe(true);
+    expect(process.exitCode).toBe(1);
+  });
+
   it("should handle error fetching folders", async () => {
     preconditions.failsToFetchRemoteFolders();
     preconditions.canFetchRemoteAssetPages([[]]);
@@ -477,11 +524,38 @@ describe("assets pull command", () => {
 
     expect(assetFileExists(privateAsset)).toBeFalsy();
     const logFile = getLogFileContents(LOG_PREFIX);
-    expect(logFile).toContain("The user is not authorized to access the API");
+    // The asset token made the failed request, not the session's credential.
+    expect(logFile).not.toContain("personal access token");
+    expect(logFile).not.toContain("storyblok logout");
+    expect(logFile).toContain("The asset token passed with `--asset-token` was rejected");
     expect(logFile).toContain('"httpCode":401');
     expect(logFile).toContain('"fetchAssets":{"total":1,"succeeded":0,"failed":1}');
     expect(logFile).toContain('"save":{"total":0,"succeeded":0,"failed":0}');
     expect(process.exitCode).toBe(1);
+  });
+
+  it("should keep pulling public assets when the asset token is rejected", async () => {
+    const privateAsset = makeMockAsset({ is_private: true });
+    const publicAssets = Array.from({ length: 20 }, () => makeMockAsset());
+    preconditions.canFetchRemoteFolders([]);
+    preconditions.canFetchRemoteAssetPages([[privateAsset, ...publicAssets]]);
+    preconditions.canDownloadAssets(publicAssets);
+    preconditions.failsToFetchSignedUrl();
+
+    await assetsCommand.parseAsync([
+      "node",
+      "test",
+      "pull",
+      "--space",
+      "12345",
+      "--asset-token",
+      "invalid-token",
+    ]);
+
+    expect(publicAssets.every((asset) => assetFileExists(asset))).toBe(true);
+    expect(console.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("Stopped after a credential failure"),
+    );
   });
 
   it("should handle mixed private and public assets", async () => {

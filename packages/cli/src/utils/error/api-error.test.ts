@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ClientError } from "@storyblok/management-api-client";
-import { APIError, handleAPIError } from "./api-error";
+import { API_ACTIONS, APIError, handleAPIError, requestFailure } from "./api-error";
+import { setCredentialContext } from "./credential-context";
 import { FetchError } from "../fetch";
+import { CommandError } from "./command-error";
+import { OAuthLoginEndedError } from "../../lib/oauth/token-provider";
 
 // ClientError tests verify that mapi-client errors (which have a .response property)
 // are handled correctly by the generic .response fallback in handleAPIError.
@@ -414,5 +417,150 @@ describe("aPIError server message extraction", () => {
         "internal_tag_ids: Invalid internal_tag, there is at least one internal_tag not found in our database",
       );
     }
+  });
+});
+
+describe("handleAPIError for a refused credential", () => {
+  const thrownBy = (error: unknown, customMessage?: string): APIError => {
+    try {
+      handleAPIError("update_story", error, customMessage);
+    } catch (thrown) {
+      return thrown as APIError;
+    }
+    throw new Error("handleAPIError did not throw");
+  };
+  const refusal = (status: number, data: Record<string, unknown>) =>
+    new FetchError("Refused", { status, statusText: "", data });
+  const missingScope = () =>
+    refusal(403, { error: "Insufficient scope: stories:write is required" });
+
+  afterEach(() => {
+    setCredentialContext(undefined);
+  });
+
+  it("should stop a bulk run with the session credential's remedy", () => {
+    setCredentialContext({ kind: "oauth" });
+
+    const error = thrownBy(missingScope());
+
+    expect(error.fatal).toBe(true);
+    expect(error.message).toContain("Your OAuth login is missing");
+    expect(error.messageStack).toEqual([API_ACTIONS.update_story, error.message]);
+  });
+
+  it("should keep a custom message above the remedy", () => {
+    setCredentialContext({ kind: "pat" });
+
+    const error = thrownBy(missingScope(), "Failed to push story hero");
+
+    expect(error.messageStack[0]).toBe("Failed to push story hero");
+    expect(error.messageStack[1]).toContain("Your personal access token is missing");
+  });
+
+  it("should stop a bulk run on a 401 that names another cause, with the server's reason", () => {
+    setCredentialContext({ kind: "oauth" });
+    const needs2fa = "Unauthorized. Your user must have 2FA activated for the current space.";
+
+    const error = thrownBy(refusal(401, { error: needs2fa }));
+
+    expect(error.fatal).toBe(true);
+    expect(error.message).toBe(needs2fa);
+  });
+
+  it.each(["stories:publish", "releases:publish"])(
+    "should show the remedy but not stop a bulk run when only %s is missing",
+    (scope) => {
+      setCredentialContext({ kind: "pat" });
+
+      const error = thrownBy(refusal(403, { error: `Insufficient scope: ${scope} is required` }));
+
+      expect(error.fatal).toBe(false);
+      expect(error.message).toContain(`missing the "${scope}" scope`);
+    },
+  );
+
+  it("should keep the server's message without a session credential", () => {
+    const error = thrownBy(missingScope());
+
+    expect(error.fatal).toBe(false);
+    expect(error.message).toBe("Insufficient scope: stories:write is required");
+  });
+});
+
+describe("handleAPIError for an OAuth login that failed before the request was sent", () => {
+  const thrownBy = (error: unknown): APIError => {
+    try {
+      handleAPIError("pull_stories", error);
+    } catch (thrown) {
+      return thrown as APIError;
+    }
+    throw new Error("handleAPIError did not throw");
+  };
+  const loginEnded = new OAuthLoginEndedError("Your OAuth login was revoked.");
+
+  it.each([
+    ["thrown", loginEnded],
+    [
+      "wrapped in a client error",
+      new ClientError("API request failed", {
+        status: 0,
+        statusText: "",
+        data: undefined,
+        cause: loginEnded,
+      }),
+    ],
+  ])("should stop a bulk run on an ended login %s, with its message", (_, failure) => {
+    const error = thrownBy(failure);
+
+    expect(error.fatal).toBe(true);
+    expect(error.message).toBe(loginEnded.message);
+  });
+
+  it("should keep the call site's message above the login's", () => {
+    let thrown: APIError | undefined;
+    try {
+      handleAPIError("pull_stories", loginEnded, "Failed to pull story hero");
+    } catch (error) {
+      thrown = error as APIError;
+    }
+
+    expect(thrown?.messageStack).toEqual(["Failed to pull story hero", loginEnded.message]);
+  });
+
+  it("should let a bulk run continue after a temporary renewal failure, with its message", () => {
+    const message = "Storyblok could not renew the OAuth login (HTTP 503). Try again.";
+
+    const error = thrownBy(new CommandError(message));
+
+    expect(error.fatal).toBe(false);
+    expect(error.message).toBe(message);
+  });
+});
+
+describe("requestFailure", () => {
+  afterEach(() => {
+    setCredentialContext(undefined);
+  });
+
+  it("should keep the response body, so a credential refusal gets its remedy", () => {
+    setCredentialContext({ kind: "pat" });
+    const failure = requestFailure({
+      error: new ClientError("Forbidden", {
+        status: 403,
+        statusText: "Forbidden",
+        data: { error: "Insufficient scope: assets:read is required" },
+      }),
+      response: { status: 403, statusText: "Forbidden" },
+    });
+
+    let thrown: APIError | undefined;
+    try {
+      handleAPIError("pull_asset", failure);
+    } catch (error) {
+      thrown = error as APIError;
+    }
+
+    expect(thrown?.message).toContain('missing the "assets:read" scope');
+    expect(thrown?.fatal).toBe(true);
   });
 });

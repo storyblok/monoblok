@@ -13,6 +13,9 @@ import { loadManifest, resolveCommandPath } from "../../../utils/filesystem";
 import * as actions from "../actions";
 import { resetReporter } from "../../../lib/reporter/reporter";
 import { getProgram } from "../../../program";
+import { session } from "../../../session";
+import { createOAuthTokenProvider } from "../../../lib/oauth/token-provider";
+import { inSeconds, seedOAuthSession } from "../../../../test/oauth";
 import {
   DEFAULT_SPACE,
   getID,
@@ -34,6 +37,8 @@ vi.spyOn(actions, "createStory");
 vi.spyOn(actions, "updateStory");
 
 const LOG_PREFIX = "storyblok-stories-push-";
+// The pipeline's concurrency while tests disable the rate limit.
+const PIPELINE_SLOTS = 12;
 
 const parseManifest = async (space: string = DEFAULT_SPACE, basePath?: string) => {
   const manifestPath = join(
@@ -154,6 +159,62 @@ const preconditions = {
         }),
       );
     }
+  },
+  failsToCreateStoriesWithInsufficientScope(space = DEFAULT_SPACE) {
+    const requestCount = { current: 0 };
+    server.use(
+      http.post(`https://mapi.storyblok.com/v1/spaces/${space}/stories`, () => {
+        requestCount.current += 1;
+        return HttpResponse.json(
+          { error: "Insufficient scope: stories:write is required" },
+          { status: 403 },
+        );
+      }),
+    );
+    return requestCount;
+  },
+  failsToUpdateStoriesWithInsufficientScope(space = DEFAULT_SPACE) {
+    const requestCount = { current: 0 };
+    server.use(
+      http.put(`https://mapi.storyblok.com/v1/spaces/${space}/stories/:id`, () => {
+        requestCount.current += 1;
+        return HttpResponse.json(
+          { error: "Insufficient scope: stories:write is required" },
+          { status: 403 },
+        );
+      }),
+    );
+    return requestCount;
+  },
+  /** The API rejects the OAuth access token, and Storyblok refuses to renew the login. */
+  hasOAuthLoginThatEnds(space = DEFAULT_SPACE) {
+    const oauthSession = {
+      region: "eu" as const,
+      spaces: [],
+      tokens: {
+        access_token: "sb_oat_revoked",
+        refresh_token: "sb_ort_revoked",
+        expires_at: inSeconds(600),
+      },
+    };
+    seedOAuthSession(oauthSession);
+    // The command reads the state object the session holds before it initializes.
+    Object.assign(session().state, {
+      authType: "oauth",
+      password: undefined,
+      oauthTokenProvider: createOAuthTokenProvider(oauthSession),
+    });
+    const tokenRequests = { current: 0 };
+    server.use(
+      http.post(`https://mapi.storyblok.com/v1/spaces/${space}/stories`, () =>
+        HttpResponse.json({ error: "Unauthorized" }, { status: 401 }),
+      ),
+      http.post("https://mapi.storyblok.com/oauth/token", () => {
+        tokenRequests.current += 1;
+        return HttpResponse.json({ error: "invalid_grant" }, { status: 400 });
+      }),
+    );
+    return tokenRequests;
   },
   canListStories(stories: MockStory[], space = DEFAULT_SPACE) {
     // The push command issues targeted list calls filtered by `by_slugs` or
@@ -2297,6 +2358,67 @@ describe("stories push command", () => {
       );
       // The grouped report still lists the story exactly once.
       expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Failed stories (1):"));
+    });
+
+    describe("after a credential failure", () => {
+      // More stories than the pipeline runs at once.
+      const localStories = Array.from({ length: 40 }, (_, i) =>
+        makeMockStory({ slug: `story-${i}` }),
+      );
+      const output = () =>
+        [...vi.mocked(console.error).mock.calls, ...vi.mocked(console.warn).mock.calls]
+          .flat()
+          .join("\n");
+
+      it("should send no further update, print the remedy once and exit 1", async () => {
+        preconditions.canLoadStories(localStories);
+        preconditions.canLoadComponents([makeMockComponent({ name: "page" })]);
+        preconditions.canCreateStories(localStories);
+        const updates = preconditions.failsToUpdateStoriesWithInsufficientScope();
+
+        await storiesCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+        // Only the updates already holding a pipeline slot may still go out.
+        expect(updates.current).toBeLessThanOrEqual(PIPELINE_SLOTS);
+        expect(output().match(/Your personal access token is missing/g)).toHaveLength(1);
+        expect(output()).toContain("Stopped after a credential failure");
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("should send no further creation", async () => {
+        preconditions.canLoadStories(localStories);
+        preconditions.canLoadComponents([makeMockComponent({ name: "page" })]);
+        const creations = preconditions.failsToCreateStoriesWithInsufficientScope();
+
+        await storiesCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+        expect(creations.current).toBeLessThanOrEqual(PIPELINE_SLOTS);
+        expect(process.exitCode).toBe(1);
+      });
+
+      it("should stop once the OAuth login ends, without asking Storyblok again", async () => {
+        preconditions.canLoadStories(localStories);
+        preconditions.canLoadComponents([makeMockComponent({ name: "page" })]);
+        const tokenRequests = preconditions.hasOAuthLoginThatEnds();
+
+        await storiesCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+        expect(tokenRequests.current).toBe(1);
+        expect(output().match(/Your OAuth login has ended/g)).toHaveLength(1);
+        expect(process.exitCode).toBe(1);
+      });
+    });
+
+    it("should keep exit code 0 when stories fail for another reason", async () => {
+      const localStories = [makeMockStory({ slug: "story-a" })];
+      preconditions.canLoadStories(localStories);
+      preconditions.canLoadComponents([makeMockComponent({ name: "page" })]);
+      preconditions.canListStories(localStories);
+      preconditions.failsToUpdateStories(localStories);
+
+      await storiesCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+      expect(process.exitCode ?? 0).toBe(0);
     });
   });
 });

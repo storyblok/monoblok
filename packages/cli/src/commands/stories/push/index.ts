@@ -5,6 +5,7 @@ import { PUSH_VALIDATE_MODES, type Story } from "../constants";
 import { colorPalette, commands, directories } from "../../../constants";
 import {
   CommandError,
+  CREDENTIAL_STOP_MESSAGE,
   EXIT_CODE_RUNTIME_ERROR,
   handleError,
   logOnlyError,
@@ -285,13 +286,22 @@ pushCmd.action(async (options, command) => {
           creationProgress.increment();
           logOnlyError(error, { storyId: entry.uuid });
         },
+        shouldStop: () => failures.hasFatal,
       });
+      if (failures.hasFatal) {
+        break;
+      }
     }
 
     if (summary.creationResults.failed > 0) {
       const message = `${summary.creationResults.failed} ${summary.creationResults.failed === 1 ? "story" : "stories"} failed to create. References to these stories will be left unmapped.`;
       pendingWarnings.push(message);
       logger.warn(message);
+    }
+
+    // Every update would fail the same way.
+    if (failures.hasFatal) {
+      return;
     }
 
     /**
@@ -360,6 +370,7 @@ pushCmd.action(async (options, command) => {
       }),
       // Update remote stories with correct references.
       writeStoryStream({
+        shouldStop: () => failures.hasFatal,
         transports: {
           writeStory: options.dryRun
             ? async (story: Story) => story
@@ -409,6 +420,9 @@ pushCmd.action(async (options, command) => {
       `Updating stories: ${summary.updateResults.succeeded}/${summary.updateResults.total} succeeded, ${summary.updateResults.failed} failed.`,
     ]);
 
+    if (failures.hasFatal) {
+      pendingWarnings.push(CREDENTIAL_STOP_MESSAGE);
+    }
     if (pendingWarnings.length > 0 || !failures.isEmpty) {
       ui.br();
     }
@@ -430,5 +444,10 @@ pushCmd.action(async (options, command) => {
       reporter.addMeta("failedStories", failures.toReporterMeta());
     }
     reporter.finalize();
+
+    // Other story failures keep exit code 0.
+    if (failures.hasFatal) {
+      process.exitCode = EXIT_CODE_RUNTIME_ERROR;
+    }
   }
 });

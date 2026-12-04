@@ -1,4 +1,10 @@
+import type { CredentialContext } from "./credential-context";
+import { getCredentialContext } from "./credential-context";
+import { CommandError } from "./command-error";
+import { isSometimesRequiredScopeRefusal, matchCredentialError } from "./credential-hint";
+import { ClientError } from "@storyblok/management-api-client";
 import { FetchError } from "../fetch";
+import { isRecord } from "../object";
 
 export const API_ACTIONS = {
   login: "login",
@@ -145,14 +151,73 @@ function replaceOrAppend(stack: string[], target: string, replacement: string): 
   }
 }
 
+// Matched by name: importing the OAuth modules here would create an import cycle through the
+// `utils` barrel.
+const isOAuthLoginEnded = (error: unknown): boolean =>
+  error instanceof Error && error.name === "OAuthLoginEndedError";
+
+export const CREDENTIAL_STOP_MESSAGE =
+  "Stopped after a credential failure; the remaining items were not sent.";
+
+/** A failure every later request would repeat, so bulk runs stop on it (ADR-0038). */
+export function isFatalCredentialError(error: unknown): boolean {
+  return (error instanceof APIError && error.fatal) || isOAuthLoginEnded(error);
+}
+
+/**
+ * The failure of a request made without `throwOnError`. Without an HTTP response, the
+ * client's error says why, e.g. an OAuth login that ended before the request was sent.
+ */
+export function requestFailure(result: {
+  error?: unknown;
+  response: { status: number; statusText: string };
+}): unknown {
+  const { error, response } = result;
+  if (response.status === 0 && error) {
+    return error;
+  }
+  // Without `throwOnError`, the client's error carries the response body.
+  const data = error instanceof ClientError ? error.response.data : undefined;
+  return new FetchError(response.statusText, {
+    status: response.status,
+    statusText: response.statusText,
+    data: isRecord(data) ? data : null,
+  });
+}
+
+/** The OAuth token provider's error, thrown as is or wrapped in the client's error. */
+function tokenProviderError(error: unknown): CommandError | undefined {
+  const cause =
+    typeof error === "object" && error !== null ? (error as { cause?: unknown }).cause : undefined;
+  return [error, cause].find((candidate) => candidate instanceof CommandError) as
+    | CommandError
+    | undefined;
+}
+
+/**
+ * @param credential - The credential that made the failed request, when it isn't the
+ *   session's, e.g. an `--asset-token`.
+ */
 export function handleAPIError(
   action: keyof typeof API_ACTIONS,
   error: unknown,
   customMessage?: string,
+  credential?: CredentialContext,
 ): never {
+  // No request went out, so the provider's message is the only one that says what to do.
+  const providerError = tokenProviderError(error);
+  if (providerError) {
+    const apiError = new APIError("generic", action);
+    apiError.message = providerError.message;
+    apiError.cause = providerError.message;
+    apiError.messageStack = [customMessage || API_ACTIONS[action], providerError.message];
+    apiError.fatal = isOAuthLoginEnded(providerError);
+    throw apiError;
+  }
+
   if (error instanceof FetchError) {
     const errorId = getErrorId(error.response.status);
-    throw new APIError(errorId, action, error, customMessage);
+    throw new APIError(errorId, action, error, customMessage, credential);
   }
 
   // Handle non-FetchError objects with a response property (e.g. mapi-client ClientError).
@@ -169,10 +234,10 @@ export function handleAPIError(
       },
     );
     const errorId = getErrorId(response.status);
-    throw new APIError(errorId, action, wrappedError, customMessage);
+    throw new APIError(errorId, action, wrappedError, customMessage, credential);
   }
 
-  throw new APIError("generic", action, error as FetchError, customMessage);
+  throw new APIError("generic", action, error as FetchError, customMessage, credential);
 }
 
 export class APIError extends Error {
@@ -182,11 +247,14 @@ export class APIError extends Error {
   messageStack: string[];
   error: FetchError | undefined;
   response: FetchError["response"] | undefined;
+  /** See `isFatalCredentialError`. */
+  fatal: boolean;
   constructor(
     errorId: keyof typeof API_ERRORS,
     action: keyof typeof API_ACTIONS,
     error?: FetchError,
     customMessage?: string,
+    credential: CredentialContext | undefined = getCredentialContext(),
   ) {
     super(customMessage || API_ERRORS[errorId]);
     this.name = "API Error";
@@ -245,6 +313,20 @@ export class APIError extends Error {
         this.cause = this.message;
       }
     }
+
+    // The remedy replaces even a `customMessage`, which stays above it as context.
+    const hint = matchCredentialError(this.code, responseData, credential);
+    if (hint) {
+      this.message = hint;
+      this.cause = hint;
+      this.messageStack = [customMessage || API_ACTIONS[action], hint];
+    }
+    // A rejected credential fails every request the same way, as do other 401s. An asset
+    // token only reaches private assets, so the rest of a run still succeeds without it.
+    this.fatal =
+      credential?.kind !== "asset_token" &&
+      !isSometimesRequiredScopeRefusal(responseData) &&
+      (hint !== undefined || this.code === 401);
   }
 
   getInfo() {

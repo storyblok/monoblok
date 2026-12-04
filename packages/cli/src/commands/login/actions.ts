@@ -31,7 +31,7 @@ export const loginWithEmailAndPassword = async (
       body: { email, password },
     });
   } catch (error) {
-    // OAuth login, which SSO accounts need, isn't available in China.
+    // `login --oauth` isn't available in China.
     const ssoHint =
       region === "cn" ? "" : ". If your account uses SSO, run `storyblok login --oauth` instead.";
     handleAPIError("login_email_password", error, `The provided credentials are invalid${ssoHint}`);

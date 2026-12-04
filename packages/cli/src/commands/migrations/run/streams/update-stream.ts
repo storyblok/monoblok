@@ -12,7 +12,7 @@ import { createPipelineBackpressureLock } from "../../../../utils/backpressure-l
 import { ERROR_CODES, type FailedStory } from "../constants";
 import { plural } from "../../content-migrations";
 import { toError } from "../../../../utils/error";
-import { isSystemicError } from "../failed-stories";
+import { isFatalCredentialError } from "../../../../utils/error/api-error";
 
 export interface UpdateStreamOptions {
   space: string;
@@ -159,8 +159,7 @@ export class UpdateStream extends Writable {
         error,
         errorCode: ERROR_CODES.MIGRATION_STORY_UPDATE_ERROR,
       });
-      if (isSystemicError(error)) {
-        // Every remaining story would fail the same way, so stop the run.
+      if (isFatalCredentialError(error)) {
         this.destroy(error);
       }
     }

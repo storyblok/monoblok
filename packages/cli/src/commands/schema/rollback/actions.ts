@@ -174,6 +174,19 @@ export function buildRollbackOps(changeset: ChangesetData): RollbackOp[] {
   });
 }
 
+/**
+ * Whether the op restores a block under a name other than its current one,
+ * which undoes a block rename the space has to apply to the stories as well.
+ */
+function renamesBack(op: RollbackOp): boolean {
+  return (
+    op.type === "component" &&
+    op.action === "update" &&
+    typeof op.payload.name === "string" &&
+    op.payload.name !== op.name
+  );
+}
+
 function remoteEntityLookup(
   remote: RemoteSchemaData,
 ): (op: RollbackOp) => Record<string, unknown> | undefined {
@@ -220,7 +233,8 @@ export function resolveRollbackOps(
 /**
  * Changeset entries for a rollback of resolved ops. An update or a delete
  * records the entity as it is before the rollback, so the rollback can itself
- * be rolled back. A folder that already exists is reused, not created, so it
+ * be rolled back. Like a push, an entry for a renamed block holds the block's
+ * new name. A folder that already exists is reused, not created, so it
  * gets no entry.
  */
 export function buildRollbackChangesetEntries(
@@ -236,7 +250,7 @@ export function buildRollbackChangesetEntries(
     }
     entries.push({
       type: op.type,
-      name: op.name,
+      name: renamesBack(op) ? String(op.payload.name) : op.name,
       action: op.action,
       ...(op.action !== "create" && existing && { before: { ...existing } }),
       ...(Object.keys(op.payload).length > 0 && { after: op.payload }),
@@ -504,11 +518,6 @@ export async function executeRollback(
       );
     }
   }
-
-  // A restored name that differs from the block's current one undoes a block
-  // rename, which the space has to apply to the stories as well.
-  const renamesBack = (op: RollbackOp) =>
-    op.action === "update" && typeof op.payload.name === "string" && op.payload.name !== op.name;
 
   // 2. Component creates/updates
   for (const op of componentOps.filter((o) => o.action !== "delete" && !renamesBack(o))) {

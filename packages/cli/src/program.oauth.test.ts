@@ -45,6 +45,23 @@ const runCommand = async (
   return result;
 };
 
+const runSubcommand = async (
+  parent: string,
+  name: string,
+  ...globalArgs: string[]
+): Promise<{ ran: boolean }> => {
+  const { getProgram } = await import("./program");
+  const result = { ran: false };
+  getProgram()
+    .command(parent)
+    .command(name)
+    .action(() => {
+      result.ran = true;
+    });
+  await getProgram().parseAsync(["node", "test", ...globalArgs, parent, name]);
+  return result;
+};
+
 const warnings = async () => {
   const { getUI } = await import("./lib/ui");
   return vi.spyOn(getUI(), "warn").mockImplementation(() => {});
@@ -107,6 +124,16 @@ describe("program preAction with an OAuth login", () => {
       );
     });
 
+    it("should not print the warning with the UI disabled", async () => {
+      seedOAuthSession();
+      storePat();
+      const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await runCommand("oauth-test", "--no-ui-enabled");
+
+      expect(consoleWarn).not.toHaveBeenCalled();
+    });
+
     it("should not warn without an OAuth login", async () => {
       storePat();
       const warn = await warnings();
@@ -146,6 +173,12 @@ describe("program preAction with an OAuth login", () => {
       const { ran } = await runCommand("oauth-test", "--region", "us");
 
       expect(ran).toBe(true);
+    });
+
+    it("should refuse China for a subcommand that shares a name with an exempt command", async () => {
+      await expect(runSubcommand("hooks", "create", "--region", "cn")).rejects.toThrow(
+        /but region China \(cn\) was requested/,
+      );
     });
 
     it.each(["create", "login"])("should let %s pick China itself", async (name) => {

@@ -36,19 +36,15 @@ const decodeIfEncoded = (value: string): string => {
 };
 
 /**
- * Related stories are inlined up to two levels below a requested story, as in
- * `storyblok-js-client`. Relations below that stay UUID strings, so the result is never
- * circular. The CDN only puts two levels into `rels`; going deeper would cost extra requests.
+ * Levels of related stories inlined below a requested story, as in `storyblok-js-client` and
+ * as deep as the CDN's `rels` go.
  */
 export const MAX_RELATION_DEPTH = 2;
 
 interface InlineContext<TStory> {
   relationPaths: ReadonlySet<RelationPath>;
   relationMap: ReadonlyMap<string, TStory>;
-  /**
-   * One copy per level and UUID. A story only references copies one level deeper, so the
-   * result is never circular.
-   */
+  /** One copy per level and UUID; a copy only references copies one level deeper. */
   copies: Map<string, TStory>;
 }
 

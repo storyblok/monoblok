@@ -1,7 +1,6 @@
 import { camelize, hasInjectionContext, inject, markRaw, provide } from "vue";
-import type { Component, InjectionKey, Plugin } from "vue";
+import type { Component, InjectionKey } from "vue";
 
-import { vEditable } from "./storyblok-editable";
 import type { StoryblokBlocksOptions, StoryblokComponentMap } from "./types";
 import { warnOnce } from "./warn";
 
@@ -44,7 +43,7 @@ export function toCanonicalName(name: string): string {
  * names that differ only in spelling, e.g. `teaser` and `Teaser`, so both keys
  * stay reachable by their exact name.
  */
-function indexComponents(components: StoryblokComponentMap = {}): StoryblokComponentIndex {
+export function indexComponents(components: StoryblokComponentMap = {}): StoryblokComponentIndex {
   const index: StoryblokComponentIndex = {
     exact: new Map(),
     canonical: new Map(),
@@ -66,48 +65,6 @@ function indexComponents(components: StoryblokComponentMap = {}): StoryblokCompo
     }
   }
   return index;
-}
-
-/**
- * Creates the Vue plugin that registers the components rendering Storyblok
- * blocks for the whole app. `StoryblokBlock` and `StoryblokRichText` read
- * them from anywhere in the component tree. It also registers the
- * `v-editable` directive globally.
- *
- * State lives on the app instance, so it is safe to create one app per
- * request during SSR.
- *
- * @example
- * ```ts
- * import { createApp, defineAsyncComponent } from "vue";
- * import { createStoryblok } from "@storyblok/vue";
- * import Page from "./blocks/Page.vue";
- *
- * createApp(App)
- *   .use(
- *     createStoryblok({
- *       components: {
- *         page: Page,
- *         teaser: defineAsyncComponent(() => import("./blocks/Teaser.vue")),
- *       },
- *       fallback: Fallback,
- *     }),
- *   )
- *   .mount("#app");
- * ```
- */
-export function createStoryblok(options: StoryblokBlocksOptions = {}): Plugin {
-  return {
-    install(app) {
-      // The Nuxt module registers it too when `componentsDir` is `false`.
-      if (!app.directive("editable")) app.directive("editable", vEditable);
-      app.provide(STORYBLOK_REGISTRY_KEY, {
-        components: indexComponents(options.components),
-        fallback: options.fallback && markRaw(options.fallback),
-        warnings: options.warnings ?? true,
-      });
-    },
-  };
 }
 
 /**

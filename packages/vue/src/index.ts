@@ -1,4 +1,5 @@
-export { createStoryblok, provideStoryblokBlocks } from "./registry";
+export { createStoryblok } from "./plugin";
+export { provideStoryblokBlocks } from "./registry";
 export { default as StoryblokBlock } from "./components/StoryblokBlock";
 export { storyblokEditable, vEditable } from "./storyblok-editable";
 export { useStoryblokEditorEvent } from "./composables/use-storyblok-editor-event";

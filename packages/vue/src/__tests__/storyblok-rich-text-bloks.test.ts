@@ -5,7 +5,7 @@ import { defineComponent, h, nextTick, ref } from "vue";
 import type { StoryblokRichTextInput } from "@storyblok/richtext";
 
 import StoryblokRichText from "../components/StoryblokRichText.vue";
-import { createStoryblok } from "../registry";
+import { createStoryblok } from "../plugin";
 import { createRichTextRenderer } from "../rich-text-renderer";
 import { resetWarnings } from "../warn";
 import Fallback from "./blocks/Fallback.vue";

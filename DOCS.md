@@ -113,13 +113,11 @@ defineProps({ block: Object });
 </template>
 ```
 
-To render nested blocks, import `StoryblokBlock` from `@storyblok/vue`. `StoryblokBlock` renders
-each block through the registered components.
+To render nested blocks, use `StoryblokBlock`. The `createStoryblok()` plugin registers it as a
+global component, and `StoryblokBlock` renders each block through the registered components.
 
 ```vue title="src/components/Page.vue" wrap
 <script setup>
-import { StoryblokBlock } from "@storyblok/vue";
-
 defineProps({ block: Object });
 </script>
 
@@ -226,8 +224,9 @@ arrives.
 
 ### `createStoryblok`
 
-`createStoryblok()` returns a Vue plugin that registers the block components for the whole app and
-the global `v-editable` directive.
+`createStoryblok()` returns a Vue plugin that registers the block components for the whole app, the
+global `StoryblokBlock` component, and the global `v-editable` directive. If the app already
+registers a component named `StoryblokBlock` or a directive named `editable`, the plugin keeps it.
 
 ```js wrap
 import { createStoryblok } from "@storyblok/vue";
@@ -666,7 +665,7 @@ Follow these steps to migrate an application:
 3. [Replace `app.use(StoryblokVue)`](#register-blocks) and the `app.component()` calls for block
    components with `app.use(createStoryblok({ components }))`.
 4. [Rename `blok` to `block`](#update-block-components) in every block component, and replace
-   `StoryblokComponent` with `StoryblokBlock`, imported from `@storyblok/vue`.
+   `StoryblokComponent` with `StoryblokBlock`.
 5. [Replace `useStoryblok()`, `useStoryblokApi()`, and `useStoryblokBridge()`](#fetch-and-render)
    with a fetch through the API client and `useStoryblokState()`.
 6. [Import rich text utilities](#update-rich-text) from `@storyblok/richtext`.
@@ -712,7 +711,6 @@ tables list the APIs that version 12.x removes, adds, and changes.
 | Change                                                                        | What to update                                                                                                        |
 | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | The block prop is `block` instead of `blok`                                   | Rename the prop in every block component.                                                                             |
-| `StoryblokBlock` isn’t a global component                                     | Import `StoryblokBlock` from `@storyblok/vue` in every component that renders nested blocks.                          |
 | Blocks render only components registered with `createStoryblok()`             | Register every block component in `components`. Components registered with `app.component()` no longer render blocks. |
 | `StoryblokRichText` renders embedded blocks through the registered components | Remove custom `blok` components that only rendered `StoryblokComponent`.                                              |
 | `StoryblokBlock` warns in production too                                      | Fix the cause of the warning, or set `warnings: false` in `createStoryblok()`.                                        |
@@ -822,8 +820,6 @@ Every registered component receives a `block` prop instead of `blok`. Rename the
 
 ```vue title="src/components/Page.vue" wrap
 <script setup>
-import { StoryblokBlock } from "@storyblok/vue";
-
 defineProps({ block: Object });
 </script>
 
@@ -856,8 +852,8 @@ defineProps({ blok: Object });
   </TabItem>
 </Tabs>
 
-`StoryblokBlock` passes other attributes and slots on to the block component, as
-`StoryblokComponent` did.
+Like `StoryblokComponent`, `StoryblokBlock` is a global component, so block components don’t import
+it. It passes other attributes and slots on to the block component.
 
 ## Fetch and render
 

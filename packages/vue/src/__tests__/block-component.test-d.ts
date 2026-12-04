@@ -2,7 +2,8 @@
 import { defineAsyncComponent, h } from "vue";
 import type { FunctionalComponent } from "vue";
 
-import { createStoryblok, provideStoryblokBlocks } from "../registry";
+import { createStoryblok } from "../plugin";
+import { provideStoryblokBlocks } from "../registry";
 import type { StoryblokBlockComponentProps } from "../types";
 import Fallback from "./blocks/Fallback.vue";
 import JsBlockProp from "./blocks/JsBlockProp.vue";

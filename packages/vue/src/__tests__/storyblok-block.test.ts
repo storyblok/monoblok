@@ -13,12 +13,14 @@ import type { Plugin } from "vue";
 import { renderToString } from "vue/server-renderer";
 
 import StoryblokBlock from "../components/StoryblokBlock";
-import { createStoryblok, provideStoryblokBlocks, toCanonicalName } from "../registry";
+import { createStoryblok } from "../plugin";
+import { provideStoryblokBlocks, toCanonicalName } from "../registry";
 import { vEditable } from "../storyblok-editable";
 import type { StoryblokBlockData, StoryblokBlocksOptions } from "../types";
 import { resetWarnings } from "../warn";
 import Fallback from "./blocks/Fallback.vue";
 import Branch from "./blocks/nested/Branch.vue";
+import GlobalBranch from "./blocks/nested/GlobalBranch.vue";
 import Leaf from "./blocks/nested/Leaf.vue";
 import Scoped from "./blocks/Scoped.vue";
 import Teaser from "./blocks/Teaser.vue";
@@ -228,6 +230,31 @@ describe("StoryblokBlock", () => {
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toContain('"enabled"');
+  });
+
+  it("should register StoryblokBlock globally, so blocks render nested blocks without importing it", () => {
+    const wrapper = mountBlock(
+      { components: { branch: GlobalBranch, leaf: Leaf } },
+      {
+        block: {
+          _uid: "1",
+          component: "branch",
+          body: [{ _uid: "2", component: "leaf", text: "Nested" }],
+        },
+      },
+    );
+
+    expect(wrapper.find(".global-branch").text()).toBe("Nested");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("should keep a StoryblokBlock component the app registered itself", () => {
+    const Own = defineComponent(() => () => h("p", "own"));
+    const app = createApp({});
+    app.component("StoryblokBlock", Own);
+    app.use(createStoryblok());
+
+    expect(app.component("StoryblokBlock")).toBe(Own);
   });
 
   it("should render nested blocks with the same registry", () => {

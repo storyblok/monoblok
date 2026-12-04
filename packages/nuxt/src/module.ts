@@ -32,6 +32,7 @@ const AUTO_IMPORT_TYPES = [
   "StoryblokEditableProps",
   "StoryblokVueRichTextComponentMap",
   "StoryblokVueRichTextProps",
+  "StoryblokRichTextDoc",
   "StoryblokRichTextInput",
   "LivePreviewStory",
 ];

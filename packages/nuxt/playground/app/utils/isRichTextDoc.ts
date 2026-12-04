@@ -1,9 +1,5 @@
-import type { StoryblokRichTextNode } from "@storyblok/vue";
-
 /** Narrows an untyped story field to a rich text document. */
-export const isRichTextDoc = (
-  value: unknown,
-): value is { type: "doc"; content: StoryblokRichTextNode[] } =>
+export const isRichTextDoc = (value: unknown): value is StoryblokRichTextDoc =>
   typeof value === "object" &&
   value !== null &&
   "type" in value &&

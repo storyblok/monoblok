@@ -1262,8 +1262,8 @@ The module auto-imports the following components, composables, and types from `@
   `createRichTextRenderer`, `provideStoryblokBlocks`, `storyblokEditable`, `editableField`, and
   `isInEditor`
 - **Types:** `StoryblokBlockData`, `StoryblokBlockComponentProps`, `StoryblokEditableProps`,
-  `StoryblokVueRichTextComponentMap`, `StoryblokVueRichTextProps`, `StoryblokRichTextInput`, and
-  `LivePreviewStory`
+  `StoryblokVueRichTextComponentMap`, `StoryblokVueRichTextProps`, `StoryblokRichTextDoc`,
+  `StoryblokRichTextInput`, and `LivePreviewStory`
 
 The module also registers the `v-editable` directive. Learn how each one works in the
 [@storyblok/vue reference](/docs/libraries/js/vue-sdk#api).
@@ -1659,7 +1659,7 @@ The module auto-imports the renamed types:
 | --------------------------- | ---------------------------------- |
 | `SbVueRichTextProps`        | `StoryblokVueRichTextProps`        |
 | `SbVueRichTextComponentMap` | `StoryblokVueRichTextComponentMap` |
-| `SbRichTextDoc`             | `StoryblokRichTextInput`           |
+| `SbRichTextDoc`             | `StoryblokRichTextDoc`             |
 
 The module also auto-imports `StoryblokBlockData` and `StoryblokBlockComponentProps` to type block
 components. For the other type changes, refer to the

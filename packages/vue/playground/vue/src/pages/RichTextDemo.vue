@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, shallowRef } from "vue";
 import { StoryblokRichText, useStoryblokState } from "@storyblok/vue";
-import type { StoryblokRichTextNode } from "@storyblok/vue";
+import type { StoryblokRichTextDoc, StoryblokRichTextNode } from "@storyblok/vue";
 import { client, version } from "../storyblok";
 
-type RichTextDoc = { type: "doc"; content: StoryblokRichTextNode[] };
-
-const isRichTextDoc = (value: unknown): value is RichTextDoc =>
+// Story content is untyped, so check the field before rendering it.
+const isRichTextDoc = (value: unknown): value is StoryblokRichTextDoc =>
   typeof value === "object" &&
   value !== null &&
   "type" in value &&
@@ -29,7 +28,7 @@ setTimeout(() => {
   ];
 }, 5000);
 
-const richText = computed<RichTextDoc | undefined>(() => {
+const richText = computed<StoryblokRichTextDoc | undefined>(() => {
   const field = story.value?.content.richText;
   return isRichTextDoc(field)
     ? { ...field, content: [...field.content, ...added.value] }

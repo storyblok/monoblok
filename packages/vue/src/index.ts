@@ -28,6 +28,7 @@ export {
 export type { BridgeParams, LivePreviewStory } from "@storyblok/live-preview";
 
 export type {
+  StoryblokRichTextDoc,
   StoryblokRichTextElement,
   StoryblokRichTextImageOptions,
   StoryblokRichTextInput,

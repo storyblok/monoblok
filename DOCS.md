@@ -950,14 +950,14 @@ import { splitTableRows } from "@storyblok/vue";
 
 For TypeScript projects, version 12.x replaces the following types:
 
-| Version 11.x                                                         | Version 12.x                                                                                |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `SbBlokData`                                                         | `StoryblokBlockData`                                                                        |
-| `ISbStoryData`                                                       | `Story` from `@storyblok/api-client`                                                        |
-| `SbVueRichTextProps`                                                 | `StoryblokVueRichTextProps`                                                                 |
-| `SbVueRichTextComponentMap`                                          | `StoryblokVueRichTextComponentMap`                                                          |
-| `SbVueRichTextRenderContext`                                         | `StoryblokVueRichTextRenderContext`                                                         |
-| `SbRichTextDoc`, `SbRichTextNode`, and the other `SbRichText*` types | `StoryblokRichTextInput`, `StoryblokRichTextNode`, and the other `StoryblokRichText*` types |
+| Version 11.x                                                         | Version 12.x                                                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `SbBlokData`                                                         | `StoryblokBlockData`                                                                      |
+| `ISbStoryData`                                                       | `Story` from `@storyblok/api-client`                                                      |
+| `SbVueRichTextProps`                                                 | `StoryblokVueRichTextProps`                                                               |
+| `SbVueRichTextComponentMap`                                          | `StoryblokVueRichTextComponentMap`                                                        |
+| `SbVueRichTextRenderContext`                                         | `StoryblokVueRichTextRenderContext`                                                       |
+| `SbRichTextDoc`, `SbRichTextNode`, and the other `SbRichText*` types | `StoryblokRichTextDoc`, `StoryblokRichTextNode`, and the other `StoryblokRichText*` types |
 
 Version 12.x also introduces the following types:
 

@@ -34,6 +34,20 @@ describe("matchCredentialError", () => {
       );
     });
 
+    // Semantic search nests its error: `{ error: { message, code } }`.
+    it("should read a refusal nested in an error object", () => {
+      const nested = {
+        error: {
+          message: "Insufficient scope: strata:read is required",
+          code: "insufficient_scope",
+        },
+      };
+
+      expect(matchCredentialError(403, nested, { kind: "oauth", region: "us" })).toBe(
+        "The CLI's OAuth login can't grant the \"strata:read\" permission. Run `storyblok logout`, then `storyblok login --token <token> --region us` with a personal access token that has it.",
+      );
+    });
+
     it("should word several permissions the OAuth login can't request in the plural", () => {
       expect(matchCredentialError(403, missing("strata:read or strata:write"), oauth)).toBe(
         'The CLI\'s OAuth login can\'t grant any of the "strata:read" or "strata:write" permissions. Run `storyblok logout`, then `storyblok login --token <token>` with a personal access token that has one of them.',

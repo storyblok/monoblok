@@ -516,6 +516,17 @@ describe("handleAPIError for an OAuth login that failed before the request was s
     expect(error.message).toBe(loginEnded.message);
   });
 
+  it("should keep the call site's message above the login's", () => {
+    let thrown: APIError | undefined;
+    try {
+      handleAPIError("pull_stories", loginEnded, "Failed to pull story hero");
+    } catch (error) {
+      thrown = error as APIError;
+    }
+
+    expect(thrown?.messageStack).toEqual(["Failed to pull story hero", loginEnded.message]);
+  });
+
   it("should let a bulk run continue after a temporary renewal failure, with its message", () => {
     const message = "Storyblok could not renew the OAuth login (HTTP 503). Try again.";
 

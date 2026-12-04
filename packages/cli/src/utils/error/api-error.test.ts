@@ -467,6 +467,18 @@ describe("handleAPIError for a refused credential", () => {
     expect(error.message).toBe(needs2fa);
   });
 
+  it.each(["stories:publish", "releases:publish"])(
+    "should show the remedy but not stop a bulk run when only %s is missing",
+    (scope) => {
+      setCredentialContext({ kind: "pat" });
+
+      const error = thrownBy(refusal(403, { error: `Insufficient scope: ${scope} is required` }));
+
+      expect(error.fatal).toBe(false);
+      expect(error.message).toContain(`missing the "${scope}" scope`);
+    },
+  );
+
   it("should keep the server's message without a session credential", () => {
     const error = thrownBy(missingScope());
 

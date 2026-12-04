@@ -1,3 +1,4 @@
+import { removeAllCredentials } from "../../creds";
 import {
   CommandError,
   handleError,
@@ -10,6 +11,7 @@ import { colorPalette, commands, type RegionCode, regionNames, regions } from ".
 import { type InteractiveLoginResult, performInteractiveLogin } from "../login/helpers";
 import { getProgram } from "../../program";
 import type { CreateOptions } from "./constants";
+import type { SessionState } from "../../session";
 import { session } from "../../session";
 import { configureMapiClientForSession } from "../../session-client";
 import { confirm, input, select } from "@inquirer/prompts";
@@ -117,6 +119,20 @@ export const createCommand = program
     const { state, initializeSession } = session();
 
     let region: RegionCode | undefined;
+    // Space creation uses the login's region, so `--region` must match it.
+    const refusesRequestedRegion = (loginState: SessionState): boolean => {
+      if (!options.region || options.region === region) {
+        return false;
+      }
+      handleError(
+        new CommandError(
+          loginState.authType === "oauth" && region
+            ? oauthRegionMismatchMessage(options.region, region)
+            : `Cannot create space in region "${options.region}". Your account is configured for region "${region}". Space creation must use your account's region.`,
+        ),
+      );
+      return true;
+    };
 
     // Get region from session for fallback (even when using --token)
     if (state.region) {
@@ -140,14 +156,7 @@ export const createCommand = program
 
       // Validate that user-provided region matches their account region when creating a space
       // This check happens early before any project scaffolding
-      if (options.region && options.region !== region) {
-        handleError(
-          new CommandError(
-            state.authType === "oauth" && region
-              ? oauthRegionMismatchMessage(options.region, region)
-              : `Cannot create space in region "${options.region}". Your account is configured for region "${region}". Space creation must use your account's region.`,
-          ),
-        );
+      if (refusesRequestedRegion(state)) {
         return;
       }
     } else if (state.isLoggedIn && state.region) {
@@ -268,9 +277,6 @@ export const createCommand = program
       }
       try {
         try {
-          // At this point, a credential and region are guaranteed to be defined because:
-          // 1. We're not in the token branch (which returns early)
-          // 2. Authentication was required and completed (PAT password or OAuth token)
           const credential = sessionCredential(state);
           if (!credential) {
             throw new Error("No credential found");
@@ -287,10 +293,17 @@ export const createCommand = program
             ui.br();
             return;
           }
-          // Re-initialize session and retry fetching user
+          // The rejected stored token would otherwise take precedence over the new OAuth login.
+          if (loginResult.authType === "oauth" && state.authType === "pat" && !state.envLogin) {
+            await removeAllCredentials();
+          }
           await initializeSession();
           const retryState = session().state;
           configureMapiClientForSession(retryState);
+          region = retryState.region ?? region;
+          if (refusesRequestedRegion(retryState)) {
+            return;
+          }
           const retryCredential = sessionCredential(retryState);
           try {
             const user = await getUser(retryCredential!, retryState.region!);

@@ -414,9 +414,9 @@ export const createPaginationMethods = <
 ) => {
   // A restarted walk would read its first page from the cache at the old `cv`, which nothing
   // invalidates while the client knows no `cv`, as in an app that reads only links. So walks of
-  // the same query within a minute pin that page to the `cv` the failing page was served. A
-  // known `cv` wins: it is at least as new. A flush or a polled publish since the failure means
-  // that `cv` may be outdated.
+  // the same query within the default `cvCheckIntervalMs` pin that page to the `cv` the failing
+  // page was served. A known `cv` wins: it is at least as new. A flush or a polled publish since
+  // the failure means that `cv` may be outdated.
   const restartCvs = new Map<string, RestartRecord>();
   const isRecent = ({ recordedAt }: RestartRecord) =>
     readCvClock() - recordedAt < RESTART_CV_TTL_MS;

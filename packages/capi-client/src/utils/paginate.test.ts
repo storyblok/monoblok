@@ -4,6 +4,7 @@ import { delay, http, HttpResponse } from "msw";
 import type { CacheProvider } from "../index";
 import { ClientError, createApiClient, PaginationError } from "../index";
 import { createMemoryCacheProvider } from "./cache";
+import { DEFAULT_CV_CHECK_INTERVAL_MS } from "./cv-refresh";
 
 const STORIES_URL = "https://api.storyblok.com/v2/cdn/stories";
 
@@ -897,7 +898,7 @@ describe("links.iterate()", () => {
     expect(links.map((link) => link.uuid)).toEqual(["link-2", "link-3"]);
   });
 
-  it("should complete every walk of a links-only app within a minute of a restart", async () => {
+  it("should complete every walk of a links-only app within the default cvCheckIntervalMs of a restart", async () => {
     const edge = { currentCv: 100 };
     mockLinksEdge(edge);
     const client = createClient();
@@ -1016,7 +1017,7 @@ describe("links.iterate()", () => {
     expect(firstPageCvs[0]).toBe("300");
   });
 
-  it("should not pin a restarted walk to a cv recorded a minute or more ago", async () => {
+  it("should not pin a restarted walk to a cv recorded the default cvCheckIntervalMs or longer ago", async () => {
     vi.useFakeTimers({ toFake: ["performance"] });
     let currentCv = 100;
     const firstPageCvs: (string | null)[] = [];
@@ -1046,7 +1047,7 @@ describe("links.iterate()", () => {
       currentCv = 200;
       await collect(walk);
       currentCv = 300;
-      vi.advanceTimersByTime(60_000);
+      vi.advanceTimersByTime(DEFAULT_CV_CHECK_INTERVAL_MS);
       firstPageCvs.length = 0;
       await collect(client.links.pages({ query: { per_page: 1 } }));
     } finally {

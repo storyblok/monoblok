@@ -1099,7 +1099,7 @@ describe("stories pagination", () => {
     }
   });
 
-  it("should reject resolve_links in stories.iterate()", () => {
+  it("should reject resolve_links in stories.iterate() without inlineLinks", () => {
     const client = createApiClient({ accessToken: "test-token" });
     // @ts-expect-error: resolved links live in each page's `links`, which only pages() exposes
     client.stories.iterate({ query: { resolve_links: "url" } });

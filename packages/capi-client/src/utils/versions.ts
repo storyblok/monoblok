@@ -11,8 +11,9 @@ export interface VersionWatermarks {
   /** Highest `space.version` seen from `/cdn/spaces/me`. Never sent as a `cv`. */
   knownSpaceVersion?: number;
   /**
-   * Highest `cv` ever seen. Survives invalidation, which resets `knownCv`, so stale edge
-   * reads are still recognized right after it.
+   * Highest current `cv` ever seen, including ones not taught as `knownCv`. Survives
+   * invalidation, which resets `knownCv`, so stale edge reads are still recognized right after
+   * it.
    */
   highestCv?: number;
   /** Bumped by `flushCache()` so responses in flight across it are discarded. */
@@ -51,7 +52,10 @@ export const mergeVersions = (
 ): VersionWatermarks => ({
   knownCv: advance(current?.knownCv, incoming.knownCv),
   knownSpaceVersion: advance(current?.knownSpaceVersion, incoming.knownSpaceVersion),
-  highestCv: advance(advance(current?.highestCv, current?.knownCv), incoming.knownCv),
+  highestCv: advance(
+    advance(advance(current?.highestCv, current?.knownCv), incoming.knownCv),
+    incoming.highestCv,
+  ),
   generation: advance(current?.generation, incoming.generation),
 });
 

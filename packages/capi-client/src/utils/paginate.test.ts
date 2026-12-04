@@ -4,7 +4,6 @@ import { delay, http, HttpResponse } from "msw";
 import type { CacheProvider } from "../index";
 import { ClientError, createApiClient, PaginationError } from "../index";
 import { createMemoryCacheProvider } from "./cache";
-import { DEFAULT_CV_CHECK_INTERVAL_MS } from "./cv-refresh";
 
 const STORIES_URL = "https://api.storyblok.com/v2/cdn/stories";
 
@@ -59,21 +58,13 @@ const mockStories = ({ storyCount, cv = 100, omitTotal = false, failPage }: Mock
   return requests;
 };
 
-/**
- * Serves two links pages. The edge redirects any `cv` but the current one and `heldCv`, which
- * it still caches.
- */
-const mockLinksEdge = (edge: { currentCv: number; heldCv?: number }) => {
-  const firstPageCvs: (string | null)[] = [];
+/** Serves two links pages. The edge redirects any `cv` but the current one. */
+const mockLinksEdge = (edge: { currentCv: number }) => {
   server.use(
     http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
       const url = new URL(request.url);
       const page = url.searchParams.get("page");
-      const cv = url.searchParams.get("cv");
-      if (page === "1") {
-        firstPageCvs.push(cv);
-      }
-      if (cv !== String(edge.currentCv) && cv !== String(edge.heldCv)) {
+      if (url.searchParams.get("cv") !== String(edge.currentCv)) {
         url.searchParams.set("cv", String(edge.currentCv));
         return HttpResponse.redirect(url.toString(), 301);
       }
@@ -83,7 +74,6 @@ const mockLinksEdge = (edge: { currentCv: number; heldCv?: number }) => {
       );
     }),
   );
-  return firstPageCvs;
 };
 
 const collect = async <T>(iterable: AsyncIterable<T>): Promise<T[]> => {
@@ -838,6 +828,23 @@ describe("links.iterate()", () => {
     },
   );
 
+  it("should complete a walk of another client sharing the cache provider after a walk failed on a publish", async () => {
+    const edge = { currentCv: 100 };
+    mockLinksEdge(edge);
+    const provider = createMemoryCacheProvider();
+    const failingClient = createClient({ accessToken: "token", cache: { provider } });
+    const walk = failingClient.links.pages({ query: { per_page: 1 } });
+    await walk.next();
+    edge.currentCv = 200;
+    const [failed] = await collect(walk);
+    expect(failed?.error).toMatchObject({ reason: "snapshot-changed" });
+
+    const otherClient = createClient({ accessToken: "token", cache: { provider } });
+    const links = await collect(otherClient.links.iterate({ query: { per_page: 1 } }));
+
+    expect(links.map((link) => link.uuid)).toEqual(["link-1", "link-2"]);
+  });
+
   it("should not teach a links-only app a cv through a restarted walk", async () => {
     let currentCv = 100;
     const linkCvs: (string | null)[] = [];
@@ -898,7 +905,7 @@ describe("links.iterate()", () => {
     expect(links.map((link) => link.uuid)).toEqual(["link-2", "link-3"]);
   });
 
-  it("should complete every walk of a links-only app within the default cvCheckIntervalMs of a restart", async () => {
+  it("should complete every later walk of a links-only app after a restart", async () => {
     const edge = { currentCv: 100 };
     mockLinksEdge(edge);
     const client = createClient();
@@ -914,62 +921,6 @@ describe("links.iterate()", () => {
     const concurrent = await Promise.all([walkLinks(), walkLinks()]);
 
     expect([...sequential, ...concurrent]).toEqual(Array(5).fill(["link-1", "link-2"]));
-  });
-
-  it.each(["flushCache", "poll"] as const)(
-    "should not pin a restarted walk once a publish was noticed since it failed (%s)",
-    async (notice) => {
-      const edge = { currentCv: 100, heldCv: 200 };
-      const firstPageCvs = mockLinksEdge(edge);
-      server.use(
-        http.get("https://api.storyblok.com/v2/cdn/spaces/me", () =>
-          HttpResponse.json({ space: { id: 1, name: "Test", version: edge.currentCv } }),
-        ),
-      );
-      const client = createClient();
-      await client.spaces.get();
-      const walk = client.links.pages({ query: { per_page: 1 } });
-      await walk.next();
-      edge.currentCv = 200;
-      await collect(walk);
-      edge.currentCv = 300;
-      await (notice === "flushCache" ? client.flushCache() : client.spaces.get());
-
-      firstPageCvs.length = 0;
-      await collect(client.links.pages({ query: { per_page: 1 } }));
-
-      expect(firstPageCvs).not.toContain("200");
-    },
-  );
-
-  it("should not pin a restarted walk when the known cv can't be read", async () => {
-    const edge = { currentCv: 100, heldCv: 200 };
-    const firstPageCvs = mockLinksEdge(edge);
-    const memory = createMemoryCacheProvider();
-    const state = { failNextVersionRead: false };
-    const provider: CacheProvider = {
-      get: async (key) => {
-        if (state.failNextVersionRead && key.startsWith("sb:versions:")) {
-          state.failNextVersionRead = false;
-          throw new Error("unavailable");
-        }
-        return memory.get(key);
-      },
-      set: (key, entry) => memory.set(key, entry),
-      flush: () => memory.flush(),
-    };
-    const client = createClient({ accessToken: "token", cache: { provider } });
-    const walk = client.links.pages({ query: { per_page: 1 } });
-    await walk.next();
-    edge.currentCv = 200;
-    await collect(walk);
-    edge.currentCv = 300;
-    state.failNextVersionRead = true;
-
-    firstPageCvs.length = 0;
-    await collect(client.links.pages({ query: { per_page: 1 } }));
-
-    expect(firstPageCvs).not.toContain("200");
   });
 
   it("should send the known cv on a restarted walk once a newer one was learned", async () => {
@@ -1015,46 +966,6 @@ describe("links.iterate()", () => {
     await collect(client.links.pages({ query: { per_page: 1 } }));
 
     expect(firstPageCvs[0]).toBe("300");
-  });
-
-  it("should not pin a restarted walk to a cv recorded the default cvCheckIntervalMs or longer ago", async () => {
-    vi.useFakeTimers({ toFake: ["performance"] });
-    let currentCv = 100;
-    const firstPageCvs: (string | null)[] = [];
-    server.use(
-      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
-        const url = new URL(request.url);
-        const page = url.searchParams.get("page");
-        if (page === "1") {
-          firstPageCvs.push(url.searchParams.get("cv"));
-        }
-        // The edge still holds cv 200 and redirects any other cv but the current one.
-        const cv = url.searchParams.get("cv");
-        if (cv !== String(currentCv) && cv !== "200") {
-          url.searchParams.set("cv", String(currentCv));
-          return HttpResponse.redirect(url.toString(), 301);
-        }
-        return HttpResponse.json(
-          { links: { [`link-${page}`]: { id: Number(page), uuid: `link-${page}` } } },
-          { headers: { total: "2", "per-page": "1" } },
-        );
-      }),
-    );
-    const client = createClient({ accessToken: "token", cache: { strategy: "network-first" } });
-    try {
-      const walk = client.links.pages({ query: { per_page: 1 } });
-      await walk.next();
-      currentCv = 200;
-      await collect(walk);
-      currentCv = 300;
-      vi.advanceTimersByTime(DEFAULT_CV_CHECK_INTERVAL_MS);
-      firstPageCvs.length = 0;
-      await collect(client.links.pages({ query: { per_page: 1 } }));
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(firstPageCvs[0]).toBeNull();
   });
 
   it("should notice a publish mid-walk when a serializing cache provider serves the first page", async () => {

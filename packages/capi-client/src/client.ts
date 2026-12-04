@@ -5,7 +5,12 @@ import type {
   CacheStrategyHandler,
   StrategyFailure,
 } from "./utils/cache";
-import { createMemoryCacheProvider, createStrategy, isTransientStatus } from "./utils/cache";
+import {
+  createMemoryCacheProvider,
+  createNetworkFirstStrategy,
+  createStrategy,
+  isTransientStatus,
+} from "./utils/cache";
 import { ClientError } from "./error";
 import type { RateLimitConfig, ThrottleManager } from "./utils/rate-limit";
 import { createThrottleManager } from "./utils/rate-limit";
@@ -18,12 +23,21 @@ import {
   extractSpaceVersion,
   isCvPinned,
 } from "./utils/cv";
+import {
+  claimCvCheck,
+  readSharedCvCheckTime,
+  cvCheckedKey,
+  defaultCvCheckIntervalMs,
+  readCvClock,
+  recordCvChecked,
+} from "./utils/cv-refresh";
 import { querySerializer } from "./utils/query-serializer";
 import {
   cdnResourceOf,
   createCacheKey,
   isDraftRequest,
   isSpacesMeRequest,
+  isStoriesRequest,
   shouldUseCache,
 } from "./utils/request";
 import { createTokenId } from "./utils/token-id";
@@ -107,26 +121,30 @@ const waitForCvDiscovery = async (discovery: Promise<void>): Promise<void> => {
  * an HTTP error resolves rather than rejects — so without this they would only ever see a
  * transport-level failure.
  */
-const getFailure = (result: ApiResponse): StrategyFailure | undefined =>
-  result.error === undefined
-    ? undefined
-    : {
-        // The generated client resolves transport failures with no response. There
-        // was no origin answer to classify, so network-first must treat this as
-        // transient and use its cached value.
-        transient:
-          (result.response?.status ?? 0) === 0 || isTransientStatus(result.response?.status ?? 0),
-        error: result.error,
-      };
+const getFailure = (result: ApiResponse): StrategyFailure | undefined => {
+  if (result.error === undefined) {
+    return undefined;
+  }
+  // The result of a failed follow-up request, such as for relations, carries the main response's
+  // 200, so the error's own status decides. The generated client resolves transport failures
+  // with no response: there was no origin answer to classify, so network-first must treat this
+  // as transient and use its cached value.
+  const status = result.error.response?.status ?? result.response?.status ?? 0;
+  return { transient: status === 0 || isTransientStatus(status), error: result.error };
+};
 
 /**
  * Describes the failure a rejection represents. A `ClientError` is an HTTP answer the
  * origin gave — the shape an error takes with `throwOnError` enabled — and is classified
- * by its status like any other. Anything else got no answer at all: a timeout, a DNS
- * failure, an aborted socket. Those are transient by nature.
+ * by its status like any other; status 0 wraps a follow-up request that got no answer.
+ * Anything else got no answer at all: a timeout, a DNS failure, an aborted socket. Those
+ * are transient by nature.
  */
 const getThrownFailure = (error: unknown): StrategyFailure => ({
-  transient: error instanceof ClientError ? isTransientStatus(error.response.status) : true,
+  transient:
+    error instanceof ClientError
+      ? error.response.status === 0 || isTransientStatus(error.response.status)
+      : true,
   error,
 });
 
@@ -172,6 +190,8 @@ export interface ResourceDeps<DefaultThrowOnError extends boolean = false> {
     p: Promise<unknown>,
   ) => Promise<ApiResponse<TData, ThrowOnError>>;
   throttleManager: ThrottleManager;
+  /** `'manual'` keeps follow-up requests free of a `cv`. */
+  cvMode?: CacheConfig["cv"];
 }
 
 // ---------------------------------------------------------------------------
@@ -189,19 +209,32 @@ export interface CacheConfig {
    * Custom cache provider. Defaults to an in-memory LRU cache (1,000 entries).
    *
    * Clients may share a provider, which lets per-request clients share the publish signal.
-   * Keys are scoped per access token. The key `sb:versions:v1:<tokenId>` is reserved for
-   * the version watermarks.
+   * Keys are scoped per access token. The keys `sb:versions:v1:<tokenId>` and
+   * `sb:cv-checked:v1:<tokenId>` are reserved for the version watermarks and the `cv` check.
    */
   provider?: CacheProvider;
-  /** Cache strategy for published requests. @default 'cache-first' */
+  /**
+   * Cache strategy for published requests. A custom handler that answers from `cachedResult`
+   * whenever it has one never sends the `cv` check (see `cv`), so it shows a publish only
+   * once the entry's TTL expires.
+   *
+   * @default 'cache-first'
+   */
   strategy?: CacheStrategy | CacheStrategyHandler;
   /** Time-to-live in milliseconds for cached entries. @default 60_000 */
   ttlMs?: number;
   /**
    * Controls how the `cv` (content version) query parameter is managed.
    *
-   * - `'auto'` (default): automatically attach the tracked `cv` to
-   *   subsequent published requests for cache busting.
+   * - `'auto'` (default): attach the tracked `cv` to published requests, so the CDN
+   *   serves them from its cache. The CDN keeps serving a `cv` it holds after a publish,
+   *   so under `flush: 'auto'`, at most once per `cvCheckIntervalMs`, a published read of
+   *   stories goes out without it to learn the current one, even when the response is
+   *   cached. Under `'cache-first'` and `'network-first'`, when that read fails
+   *   transiently (a network error, a 5xx, 408, 413 or 429) once its retries are exhausted,
+   *   the cached response is returned; any other error is returned as usual. Under `'swr'`
+   *   it is the background revalidation; a custom strategy handler decides whether that read
+   *   uses the network.
    * - `'manual'`: do not attach `cv` to outgoing requests. The client still
    *   tracks the cv for cache invalidation, but the query parameter is not sent.
    *   Useful for SSR with edge caching where stable URLs are required.
@@ -214,8 +247,11 @@ export interface CacheConfig {
    * - `'auto'` (default): entries stop being served once the API reports a newer version
    *   than the one they were served under. The provider isn't emptied; stale entries
    *   expire by TTL or eviction.
-   * - `'manual'`: a version change never invalidates a cached entry; call
-   *   `client.flushCache()` explicitly, for example from a webhook.
+   * - `'manual'`: a version change never invalidates a cached entry, and the client never
+   *   checks the known `cv` (see `cv`); call `client.flushCache()` explicitly, for example
+   *   from a webhook. A newer `cv` the client learns, e.g. from a draft read, still applies to
+   *   requests that miss the cache, while cached entries keep serving the old snapshot until
+   *   `flushCache()`.
    *
    * In either mode, a response that was in flight across a publish or a `flushCache()` is
    * not cached. One issued before any `cv` was known is caught only by a moved space
@@ -223,6 +259,16 @@ export interface CacheConfig {
    * so call it when no requests are pending if that matters.
    */
   flush?: "auto" | "manual";
+  /**
+   * How often, in milliseconds, a published read of stories goes out without the known
+   * `cv`, so the API redirects it to the current one and a publish shows up (see `cv`). `false`
+   * turns the check off; a publish then shows up after a `/cdn/spaces/me` poll, a draft read,
+   * or `flushCache()`. Only applies under `cv: 'auto'` and `flush: 'auto'`.
+   *
+   * @default 300_000, or `false` in a browser: a page load already learns the current `cv`, and
+   * each open tab would send its own checks to the origin
+   */
+  cvCheckIntervalMs?: number | false;
   /**
    * Called when SWR background revalidation fails.
    * Only relevant when `strategy` is `'swr'`.
@@ -294,8 +340,9 @@ export interface ContentApiClientConfig<
    * Keep `response.url`: the client learns the current `cv` from the URL the API redirected a
    * request to. A rebuilt `Response` (e.g. `new Response(r.body, r)`) drops it; then only
    * story responses teach a `cv`, from their body, and an app that reads no stories caches with
-   * TTL-only invalidation. Interceptors and framework caches that rebuild the `Response` do the
-   * same, e.g. Next.js `cacheComponents` prerender caches return `url: ""`.
+   * TTL-only invalidation and never checks the `cv`. Interceptors and framework caches that
+   * rebuild the `Response` do the same, e.g. Next.js `cacheComponents` prerender caches return
+   * `url: ""`.
    *
    * @default globalThis.fetch
    */
@@ -428,11 +475,25 @@ export const createApiClientBase = <
       ? createStrategy(cache.strategy, swrOptions)
       : cache.strategy
     : createStrategy("cache-first");
+  // A check of the `cv` must reach the origin, yet a failing one should not cost a read the
+  // cache could have answered, so `cache-first` checks network-first. `swr` already revalidates
+  // in the background, so it checks there, and a custom handler decides for itself.
+  const cvCheckStrategy =
+    cache.strategy === undefined || cache.strategy === "cache-first"
+      ? createNetworkFirstStrategy()
+      : strategy;
   const cacheTtlMs = cache.ttlMs ?? 60_000;
   const cacheFlush = cache.flush ?? "auto";
   const cvMode = cache.cv ?? "auto";
+  // Under `flush: 'manual'` only `flushCache()` changes what a cached key serves, so a check
+  // would cost a request per window for nothing.
+  const cvCheckIntervalMs =
+    cvMode === "auto" && cacheFlush === "auto"
+      ? (cache.cvCheckIntervalMs ?? defaultCvCheckIntervalMs())
+      : false;
   const tokenId = createTokenId(accessToken);
   const watermarksKey = versionsKey(tokenId);
+  const checkKey = cvCheckedKey(tokenId);
 
   const client: Client = createClient(
     createConfig({
@@ -462,11 +523,15 @@ export const createApiClientBase = <
     }),
   );
 
+  // `ClientError` doesn't carry the response URL, which holds the `cv` an error response was
+  // redirected to.
+  const errorResponseUrls = new WeakMap<ClientError, { request?: string; response: string }>();
+
   client.interceptors.error.use(
     (
       error: unknown,
       response: Response | undefined,
-      _request: Request | undefined,
+      request: Request | undefined,
       options: ResolvedRequestOptions,
     ) => {
       if (!response) {
@@ -495,11 +560,13 @@ export const createApiClientBase = <
         });
       }
 
-      return new ClientError(response.statusText || "API request failed", {
+      const clientError = new ClientError(response.statusText || "API request failed", {
         status: response.status,
         statusText: response.statusText,
         data: error,
       });
+      errorResponseUrls.set(clientError, { request: request?.url, response: response.url });
+      return clientError;
     },
   );
 
@@ -552,7 +619,7 @@ export const createApiClientBase = <
    */
   const applyResponseVersions = async (
     path: string,
-    result: ApiResponse,
+    data: unknown,
     {
       servedCv,
       currentCv,
@@ -566,8 +633,8 @@ export const createApiClientBase = <
       issuedUnder?: { knownCv?: number; knownSpaceVersion?: number };
       generationAtIssue: number;
     },
-  ): Promise<boolean> => {
-    const spaceVersion = isSpacesMeRequest(path) ? extractSpaceVersion(result.data) : undefined;
+  ): Promise<{ mayCache: boolean; isStaleEdgeRead: boolean }> => {
+    const spaceVersion = isSpacesMeRequest(path) ? extractSpaceVersion(data) : undefined;
     const current = await readVersions(cacheProvider, watermarksKey);
 
     // A superseded response served from the new `cv` only lost a race; keep it.
@@ -615,13 +682,21 @@ export const createApiClientBase = <
       // to the write itself.
       const latest = await readVersions(cacheProvider, watermarksKey);
       if ((latest?.generation ?? 0) !== (current?.generation ?? 0)) {
-        return false;
+        return { mayCache: false, isStaleEdgeRead };
       }
 
       await writeVersions(cacheProvider, watermarksKey, next);
+      // The known `cv` only moves to a current one, so learning one restarts the refresh window.
+      if (
+        cvCheckIntervalMs !== false &&
+        next.knownCv !== undefined &&
+        next.knownCv !== current?.knownCv
+      ) {
+        await recordCvChecked(cacheProvider, checkKey, readCvClock(), cvCheckIntervalMs);
+      }
     }
 
-    return mayCache;
+    return { mayCache, isStaleEdgeRead };
   };
 
   /**
@@ -709,7 +784,6 @@ export const createApiClientBase = <
       const latest = await readVersions(cacheProvider, watermarksKey).catch(() => versions);
       return { versions: latest };
     }
-
     let release = () => {};
     const discovery = new Promise<void>((resolve) => {
       release = resolve;
@@ -738,8 +812,8 @@ export const createApiClientBase = <
 
     if (!cacheEnabled) {
       // No `cv` is attached: on `/cdn/spaces/me` it would fragment the edge cache polling
-      // depends on, and drafts ignore it. Drafts come from the origin, so a draft's `cv` is
-      // current and a publish signal, the only one for apps that never poll `/cdn/spaces/me`.
+      // depends on, and drafts ignore it. A draft's `cv` is still a publish signal. Drafts
+      // come from the origin, so their `cv` is current; other uncached responses teach none.
       const versionsAtIssue = readVersions(cacheProvider, watermarksKey);
       // Awaited after the request; prevents an unhandled rejection meanwhile.
       versionsAtIssue.catch(() => undefined);
@@ -747,7 +821,7 @@ export const createApiClientBase = <
 
       try {
         const versions = await versionsAtIssue;
-        await applyResponseVersions(path, networkResult, {
+        await applyResponseVersions(path, networkResult.data, {
           servedCv: extractServedCv(networkResult, { method, path, query: rawQuery }),
           currentCv: isDraftRequest(rawQuery) ? extractCv(networkResult.data) : undefined,
           issuedUnder: {
@@ -781,7 +855,15 @@ export const createApiClientBase = <
     // shared, so it is skipped otherwise. A failed read only forgoes sharing.
     const readUnpinnedEntry = () =>
       cacheProvider.get<ApiResponse<TData, ThrowOnError>>(unpinnedKey);
-    const [unpinnedEntry, pinnedEntry, versions] = await Promise.all([
+    // A caller's own `cv` is sent as given, even when it matches the known one. Only stories
+    // check: they teach the `cv` from their body too, while links need the response URL.
+    const checkNow = readCvClock();
+    const mayCheckCv =
+      cvCheckIntervalMs !== false && callerCv === undefined && isStoriesRequest(path);
+    const readSharedCheckTime = mayCheckCv
+      ? readSharedCvCheckTime(cacheProvider, checkKey, checkNow, cvCheckIntervalMs)
+      : undefined;
+    const [unpinnedEntry, pinnedEntry, versions, sharedCheckedAt] = await Promise.all([
       pinnedKey === undefined
         ? readUnpinnedEntry()
         : cvMode === "auto"
@@ -791,6 +873,7 @@ export const createApiClientBase = <
         ? undefined
         : cacheProvider.get<ApiResponse<TData, ThrowOnError>>(pinnedKey),
       readVersions(cacheProvider, watermarksKey),
+      readSharedCheckTime,
     ]);
     // Pinning the `cv` an unpinned request would send asks for the same snapshot, so it
     // shares the unpinned entry while that entry holds this snapshot.
@@ -813,8 +896,16 @@ export const createApiClientBase = <
       cachedEntry?.cv !== undefined &&
       cachedEntry.cv !== versions?.knownCv;
     const cachedResult = isStaleByCv ? undefined : cachedEntry?.value;
+    // Without a known `cv`, the read goes out without one anyway.
+    const cvCheck =
+      mayCheckCv && versions?.knownCv !== undefined
+        ? claimCvCheck(cacheProvider, checkKey, checkNow, cvCheckIntervalMs, sharedCheckedAt)
+        : undefined;
+    const isCvCheck = cvCheck !== undefined;
 
+    let hasLoadedNetwork = false;
     const loadNetwork = async () => {
+      hasLoadedNetwork = true;
       const discovery = isPinnedRequest ? { versions } : await awaitCvDiscovery(path, versions);
       try {
         return await loadNetworkUnder(discovery.versions, discovery.endDiscovery !== undefined);
@@ -827,27 +918,71 @@ export const createApiClientBase = <
       versions: VersionWatermarks | undefined,
       isDiscovery: boolean,
     ) => {
-      // Without a known `cv`, the origin redirects the bare request to the current one.
+      // Without a known `cv`, or to check it, the origin redirects the bare request to the
+      // current one.
       const query =
-        cvMode === "auto" && versions?.knownCv !== undefined
+        cvMode === "auto" && versions?.knownCv !== undefined && !isCvCheck
           ? applyCvToQuery(cacheableQuery, versions.knownCv)
           : cacheableQuery;
 
-      const result = await fetchFn(query);
+      // An error response was redirected like any other, so its URL holds the served `cv` too.
+      const applyServedVersions = (result: {
+        data?: unknown;
+        request?: Pick<Request, "url">;
+        response?: Pick<Response, "url">;
+      }) => {
+        // A pinned `cv` the edge doesn't hold (e.g. `cv: Date.now()`) is redirected to the
+        // current one, so only a response reporting the pinned `cv` or none is that snapshot.
+        const servedCv = extractServedCv(result, { method, path, query });
+        const isPinnedSnapshot =
+          isPinnedRequest && (servedCv === undefined || servedCv === callerCv);
+        const issuedUnder = isPinnedSnapshot
+          ? undefined
+          : { knownCv: versions?.knownCv, knownSpaceVersion: versions?.knownSpaceVersion };
+        // Links teach a `cv` only once one is known: an app that reads only links would send it
+        // from then on and get the edge's snapshot of it for up to a week.
+        const teachesCv =
+          !isPinnedSnapshot &&
+          (cdnResourceOf(path) !== LINKS_RESOURCE || versions?.knownCv !== undefined);
+        const currentCv = teachesCv ? extractCurrentCv(result, { method, path, query }) : undefined;
+        return applyResponseVersions(path, result.data, {
+          servedCv,
+          currentCv,
+          honorOlderSnapshot: isPinnedSnapshot,
+          issuedUnder,
+          generationAtIssue: versions?.generation ?? 0,
+        }).then((versions) => ({
+          ...versions,
+          servedCv,
+          currentCv,
+          issuedUnder,
+          isPinnedSnapshot,
+        }));
+      };
 
-      // A pinned `cv` the edge doesn't hold (e.g. `cv: Date.now()`) is redirected to the
-      // current one, so only a response reporting the pinned `cv` or none is that snapshot.
-      const servedCv = extractServedCv(result, { method, path, query });
-      const isPinnedSnapshot = isPinnedRequest && (servedCv === undefined || servedCv === callerCv);
-      const issuedUnder = isPinnedSnapshot
-        ? undefined
-        : { knownCv: versions?.knownCv, knownSpaceVersion: versions?.knownSpaceVersion };
-      // Links teach a `cv` only once one is known: an app that reads only links would send it
-      // from then on and get the edge's snapshot of it for up to a week.
-      const teachesCv =
-        !isPinnedSnapshot &&
-        (cdnResourceOf(path) !== LINKS_RESOURCE || versions?.knownCv !== undefined);
-      const currentCv = teachesCv ? extractCurrentCv(result, { method, path, query }) : undefined;
+      let result: ApiResponse<TData, ThrowOnError>;
+      try {
+        result = await fetchFn(query);
+      } catch (error) {
+        const urls = error instanceof ClientError ? errorResponseUrls.get(error) : undefined;
+        if (urls !== undefined) {
+          // A rejection under `throwOnError` still teaches the versions of its response.
+          await applyServedVersions({
+            request: urls.request === undefined ? undefined : { url: urls.request },
+            response: { url: urls.response },
+          }).catch(() => undefined);
+        }
+        throw error;
+      } finally {
+        // Recorded once the check completes, whatever it learned or however it failed, so a
+        // failing one costs one attempt per window.
+        if (cvCheck && cvCheckIntervalMs !== false) {
+          await recordCvChecked(cacheProvider, checkKey, cvCheck.claimedAt, cvCheckIntervalMs);
+        }
+      }
+
+      const { mayCache, isStaleEdgeRead, servedCv, currentCv, issuedUnder, isPinnedSnapshot } =
+        await applyServedVersions(result);
       if (
         isDiscovery &&
         result.error === undefined &&
@@ -856,30 +991,40 @@ export const createApiClientBase = <
       ) {
         resourcesTeachingNoCv.add(cdnResourceOf(path));
       }
-      const mayCache = await applyResponseVersions(path, result, {
-        servedCv,
-        currentCv,
-        honorOlderSnapshot: isPinnedSnapshot,
-        issuedUnder,
-        generationAtIssue: versions?.generation ?? 0,
-      });
 
-      if (result.error === undefined && mayCache) {
+      // A check answered by an edge node still holding an older snapshot would flip content
+      // back until the next check.
+      if (isCvCheck && isStaleEdgeRead && cachedResult !== undefined) {
+        return cachedResult;
+      }
+      // A check sent no `cv`, so without a learned one nothing describes its response.
+      const cv = isPinnedSnapshot
+        ? servedCv
+        : (currentCv ?? (isCvCheck ? undefined : issuedUnder?.knownCv));
+      const isUndescribedCheck = isCvCheck && cv === undefined;
+      if (result.error === undefined && mayCache && !isUndescribedCheck) {
         // Untagged (no `cv` sent, none learned), the entry expires by TTL alone.
-        const cv = isPinnedSnapshot ? servedCv : (currentCv ?? issuedUnder?.knownCv);
         await cacheProvider.set(key, { value: result, ttlMs: cacheTtlMs, cv });
       }
 
       return result;
     };
 
-    return strategy({
-      key,
-      cachedResult,
-      loadNetwork,
-      getFailure,
-      getThrownFailure,
-    });
+    try {
+      return await (isCvCheck ? cvCheckStrategy : strategy)({
+        key,
+        cachedResult,
+        loadNetwork,
+        getFailure,
+        getThrownFailure,
+      });
+    } finally {
+      // An `swr` revalidation of this key in flight, or a custom handler answering from the
+      // cache, sends no check; the next read claims it instead.
+      if (!hasLoadedNetwork) {
+        cvCheck?.release();
+      }
+    }
   };
 
   const request = async (
@@ -924,6 +1069,7 @@ export const createApiClientBase = <
     requestWithCache,
     asApiResponse,
     throttleManager,
+    cvMode,
   };
 
   // Keep the declaration output aligned with ContentApiClient["stories"].

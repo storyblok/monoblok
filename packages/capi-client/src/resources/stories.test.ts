@@ -1625,6 +1625,34 @@ describe("cv pinning while the cv is unknown", () => {
     expect(listCvs).toEqual([null, "2000", "2000"]);
   });
 
+  it("should not learn a cv carried in the path of a request rejected with throwOnError", async () => {
+    const listCvs: (string | null)[] = [];
+    const origin = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (!url.searchParams.has("token")) {
+        return HttpResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      if (url.pathname === "/v2/cdn/stories") {
+        listCvs.push(url.searchParams.get("cv"));
+      }
+      return (
+        redirectToCurrentCv(request, 2000) ??
+        HttpResponse.json({ stories: [], cv: Number(url.searchParams.get("cv")) })
+      );
+    };
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories", origin),
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", origin),
+    );
+    const client = createApiClient({ accessToken: "path-cv-throw-token", throwOnError: true });
+
+    await expect(client.get("/v2/cdn/stories/x?cv=1000&")).rejects.toThrow();
+    await client.stories.list();
+    await client.stories.list({ query: { page: 2 } });
+
+    expect(listCvs).toEqual([null, "2000", "2000"]);
+  });
+
   it("should send only one unpinned request while the cv is unknown", async () => {
     const cvs: (string | null)[] = [];
     server.use(

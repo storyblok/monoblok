@@ -37,6 +37,38 @@ describe("links.list()", () => {
     expect(new URL(storyUrls[0] ?? "").searchParams.has("cv")).toBe(false);
   });
 
+  it("should learn the cv a links request was redirected to once a cv is known", async () => {
+    let currentCv = 1000;
+    const storyRequests: URL[] = [];
+    const redirectToCurrentCv = (request: Request) => {
+      const url = new URL(request.url);
+      if (url.searchParams.get("cv") === String(currentCv)) {
+        return undefined;
+      }
+      url.searchParams.set("cv", String(currentCv));
+      return HttpResponse.redirect(url.toString(), 301);
+    };
+    server.use(
+      http.get(
+        "https://api.storyblok.com/v2/cdn/links",
+        ({ request }) => redirectToCurrentCv(request) ?? HttpResponse.json({ links: {} }),
+      ),
+      http.get("https://api.storyblok.com/v2/cdn/stories", ({ request }) => {
+        storyRequests.push(new URL(request.url));
+        return redirectToCurrentCv(request) ?? HttpResponse.json({ stories: [], cv: currentCv });
+      }),
+    );
+    const client = createApiClient({ accessToken: "links-learn-known-cv-token" });
+    await client.stories.list();
+
+    currentCv = 2000; // content was published
+    await client.links.list();
+    storyRequests.length = 0;
+    await client.stories.list({ query: { page: 2 } });
+
+    expect(storyRequests.map((url) => url.searchParams.get("cv"))).toEqual(["2000"]);
+  });
+
   it("should keep caching after a query parameter name smuggles in a cv", async () => {
     const CURRENT_CV = "2000";
     const storyUrls: string[] = [];

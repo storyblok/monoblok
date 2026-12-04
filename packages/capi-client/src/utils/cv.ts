@@ -1,6 +1,4 @@
-import { cdnResourceOf, isDraftRequest, isStoriesRequest, shouldUseCache } from "./request";
-
-const LINKS_RESOURCE = "links";
+import { isDraftRequest, isStoriesRequest, shouldUseCache } from "./request";
 
 /**
  * Whether the caller pinned a `cv`. Only a positive `cv` is a version: `storyblok-js-client`
@@ -67,10 +65,6 @@ export const extractServedCv = (
  * a request it doesn't redirect from whatever it cached for that URL, up to a week ago. So a
  * body `cv`, or a URL `cv` equal to the one sent, proves nothing.
  *
- * Links don't teach one: an app that reads only links would send it from then on, and the edge
- * serves that snapshot for up to a week. Without a `cv`, the origin redirects them to the current
- * one.
- *
  * A `Response` rebuilt on its way to the client has no URL, and a proxy that follows the
  * redirect itself returns its own URL, without a `cv` or with the one sent. Then a stories body
  * `cv` counts when none was sent, which is old only in a space whose API doesn't redirect, or
@@ -84,10 +78,7 @@ export const extractCurrentCv = (
   },
   request: { method: string; path: string; query: Record<string, unknown> },
 ) => {
-  if (
-    !shouldUseCache(request.method, request.path, request.query) ||
-    cdnResourceOf(request.path) === LINKS_RESOURCE
-  ) {
+  if (!shouldUseCache(request.method, request.path, request.query)) {
     return undefined;
   }
   const url = result.response?.url;

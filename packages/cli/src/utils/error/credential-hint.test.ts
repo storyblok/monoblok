@@ -26,6 +26,20 @@ describe("matchCredentialError", () => {
       );
     });
 
+    it("should point to a personal access token for a permission the OAuth login can't request", () => {
+      expect(
+        matchCredentialError(403, missing("strata:read"), { kind: "oauth", region: "us" }),
+      ).toBe(
+        "The CLI's OAuth login can't grant the \"strata:read\" permission. Run `storyblok logout`, then `storyblok login --token <token> --region us` with a personal access token that has it.",
+      );
+    });
+
+    it("should word several permissions the OAuth login can't request in the plural", () => {
+      expect(matchCredentialError(403, missing("strata:read or strata:write"), oauth)).toBe(
+        'The CLI\'s OAuth login can\'t grant any of the "strata:read" or "strata:write" permissions. Run `storyblok logout`, then `storyblok login --token <token>` with a personal access token that has one of them.',
+      );
+    });
+
     it("should name every permission when the API accepts any of several", () => {
       expect(matchCredentialError(403, missing("components:read or assets:read"), oauth)).toBe(
         'Your OAuth login is missing one of the "components:read" or "assets:read" permissions. Run `storyblok logout`, then `storyblok login --oauth` and grant one of them on the consent page.',

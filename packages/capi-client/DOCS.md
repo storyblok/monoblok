@@ -20,9 +20,9 @@ Ships in 1.0.0: keep the current page as `v0.mdx` before these changes land in `
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#caching -->
 <!-- Inserted as a new row after the `flush` row of the `cache` options table. -->
 
-| Option              | Description                                                                                                                                                                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cvCheckIntervalMs` | How often, in milliseconds, the client checks the tracked `cv` against the API with `cv: 'auto'` and `flush: 'auto'`. Defaults to `60_000`, and to `false` in the browser. `false` turns the check off. See [Cache flush control](#cache-flush-control). |
+| Option              | Description                                                                                                                                                                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cvCheckIntervalMs` | How often, in milliseconds, the client checks the tracked `cv` against the API with `cv: 'auto'` and `flush: 'auto'`. Defaults to `300_000`, and to `false` in the browser. `false` turns the check off. See [Cache flush control](#cache-flush-control). |
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#cache-strategies -->
 <!-- Inserted after the custom handler example. -->
@@ -36,9 +36,9 @@ changes only once a cached response's TTL expires.
 
 The CDN keeps serving the snapshot of a `cv` it holds after content is published. With `cv: 'auto'`
 and `flush: 'auto'`, the client therefore sends a published request for stories without the `cv` at
-most once a minute (`cvCheckIntervalMs`), even if the cache holds a response for it. The API
-redirects that request to the current `cv`, so the client picks up published changes without polling
-the spaces endpoint or calling `client.flushCache()`.
+most once every five minutes (`cvCheckIntervalMs`), even if the cache holds a response for it. The
+API redirects that request to the current `cv`, so the client picks up published changes without
+polling the spaces endpoint or calling `client.flushCache()`.
 
 - With `'cache-first'` and `'network-first'`, that request waits for the network. If it fails with a
   network error, a 5xx, 408, 413 or 429 once its retries are exhausted, the client returns the
@@ -60,18 +60,20 @@ requests racing when the interval ends can each send one.
 
 ### Cost and migration
 
-Since 1.0.0, the check costs up to about one redirected request a minute for each cache on the
-server that reads stories: per process or serverless instance with the default in-memory cache, or
-per shared provider. It's sent even when every response is cached. In the browser it's off by
-default. Each check counts as an API request against your space's plan quota: up to about 1,440 a
-day, or 44,000 a month, for each such cache with the default 60-second window. A shared cache
-provider or a longer `cvCheckIntervalMs` reduces it.
+Since 1.0.0, the check costs up to about one redirected request every five minutes for each cache on
+the server that reads stories: per process or serverless instance with the default in-memory cache,
+or per shared provider. It's sent even when every response is cached. In the browser it's off by
+default. Each check counts as an API request against your space's plan quota: up to about 288 a day,
+or 8,800 a month, for each such cache with the default five-minute window. A shared cache provider
+or a longer `cvCheckIntervalMs` reduces it.
 
 - If you invalidate from a Storyblok webhook and every client shares one cache provider, such as
   Redis, set `flush: 'manual'` and call `client.flushCache()` from the webhook. That turns the check
   off. `flushCache()` clears only the provider of the client that calls it, so with a cache per
   process, the processes the webhook doesn't reach keep the old snapshot for up to a week. In that
   case, keep the check on or set a longer `cvCheckIntervalMs`.
+- To show published changes sooner, set a shorter `cvCheckIntervalMs`, at the cost of more requests,
+  or invalidate from a webhook as above.
 - To check less often, for example across many serverless instances, set a longer
   `cvCheckIntervalMs`. `false` turns the check off.
 - If you poll `client.spaces.get()` or read drafts, those still notice published changes as before;

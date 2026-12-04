@@ -265,7 +265,7 @@ export interface CacheConfig {
    * turns the check off; a publish then shows up after a `/cdn/spaces/me` poll, a draft read,
    * or `flushCache()`. Only applies under `cv: 'auto'` and `flush: 'auto'`.
    *
-   * @default 60_000, or `false` in a browser: a page load already learns the current `cv`, and
+   * @default 300_000, or `false` in a browser: a page load already learns the current `cv`, and
    * each open tab would send its own checks to the origin
    */
   cvCheckIntervalMs?: number | false;

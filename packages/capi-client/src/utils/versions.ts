@@ -17,8 +17,8 @@ export interface VersionWatermarks {
   highestCv?: number;
   /**
    * Highest `cv` a redirected `/cdn/links` read proved current while no `cv` was known. It
-   * outdates links entries stored untagged before it, and is no stale-read floor: other reads
-   * still go out without a `cv` or under `knownCv`.
+   * outdates untagged links entries served below it. Not a stale-read floor: reads under an older
+   * `knownCv`, and data sources whose body `cv` lags, are legitimately served below it.
    */
   provenLinksCv?: number;
   /** Bumped by `flushCache()` so responses in flight across it are discarded. */
@@ -49,7 +49,8 @@ const advance = (current: number | undefined, incoming: number | undefined) => {
 
 /**
  * Merges observed versions monotonically: a lower value is a stale edge read and never
- * moves a watermark backwards. `highestCv` is derived from every `cv` the record has held.
+ * moves a watermark backwards. `highestCv` is derived from every `knownCv` the record has held,
+ * not from `provenLinksCv`.
  */
 export const mergeVersions = (
   current: VersionWatermarks | undefined,

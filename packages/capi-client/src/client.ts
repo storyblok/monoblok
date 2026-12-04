@@ -617,8 +617,8 @@ export const createApiClientBase = <
    * @param servedCv the `cv` of the snapshot served, which exposes a stale edge read.
    * @param currentCv a `cv` the response proves current and teaches, which may advance the
    * watermark.
-   * @param untaughtCv a `cv` the response proves current but doesn't teach: it only raises
-   * `provenLinksCv`, which outdates untagged links entries served from an older snapshot.
+   * @param untaughtCv a `cv` the response proves current but doesn't teach; it raises only
+   * `provenLinksCv`.
    * @param honorOlderSnapshot keep a response reporting a `cv` below the known one, which
    * only a caller-pinned snapshot may.
    * @param issuedUnder the versions the request was issued under; omitted for a pinned
@@ -908,9 +908,9 @@ export const createApiClientBase = <
       !holdsPinnedSnapshot &&
       cachedEntry?.cv !== undefined &&
       cachedEntry.cv !== versions?.knownCv;
-    // A links entry stored while no `cv` was known is outdated once a read proved a newer `cv`
-    // current, so a restarted walk doesn't reread the old page 1. Other untagged entries may
-    // report an old body `cv` the edge keeps serving.
+    // A links entry stored while no `cv` was known is outdated once a links read proved a newer
+    // `cv` current (`provenLinksCv`), so a restarted walk doesn't reread the old page 1. Other
+    // untagged entries may report an old body `cv` the edge keeps serving.
     const isUntaggedLinksBehind =
       cacheFlush === "auto" &&
       cdnResourceOf(path) === LINKS_RESOURCE &&

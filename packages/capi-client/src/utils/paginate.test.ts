@@ -983,7 +983,7 @@ describe("links.iterate()", () => {
     expect(links.map((link) => link.uuid)).toEqual(["link-2", "link-3"]);
   });
 
-  it("should complete every later walk of a links-only app after a restart", async () => {
+  it("should complete every later walk of a links-only app after a walk failed on a publish", async () => {
     const edge = { currentCv: 100 };
     mockLinksEdge(edge);
     const client = createClient();

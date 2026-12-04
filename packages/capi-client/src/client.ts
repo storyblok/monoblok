@@ -618,7 +618,7 @@ export const createApiClientBase = <
    * @param currentCv a `cv` the response proves current and teaches, which may advance the
    * watermark.
    * @param untaughtCv a `cv` the response proves current but doesn't teach: it only raises
-   * `highestCv`, which outdates untagged links entries served from an older snapshot.
+   * `provenLinksCv`, which outdates untagged links entries served from an older snapshot.
    * @param honorOlderSnapshot keep a response reporting a `cv` below the known one, which
    * only a caller-pinned snapshot may.
    * @param issuedUnder the versions the request was issued under; omitted for a pinned
@@ -671,7 +671,7 @@ export const createApiClientBase = <
     let next = mergeVersions(current, {
       knownCv: mayCache ? currentCv : undefined,
       knownSpaceVersion: spaceVersion,
-      highestCv: untaughtCv,
+      provenLinksCv: untaughtCv,
     });
 
     if (spaceVersion !== undefined && cacheFlush === "auto") {
@@ -917,8 +917,8 @@ export const createApiClientBase = <
       cachedEntry !== undefined &&
       cachedEntry.cv === undefined &&
       cachedEntry.servedCv !== undefined &&
-      versions?.highestCv !== undefined &&
-      cachedEntry.servedCv < versions.highestCv;
+      versions?.provenLinksCv !== undefined &&
+      cachedEntry.servedCv < versions.provenLinksCv;
     const cachedResult = isStaleByCv || isUntaggedLinksBehind ? undefined : cachedEntry?.value;
     if (cachedResult !== undefined && cachedEntry?.servedCv !== undefined) {
       cachedServedCvs.set(cachedResult, cachedEntry.servedCv);

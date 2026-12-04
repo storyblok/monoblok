@@ -55,9 +55,9 @@ storyblok login --oauth
 
 One OAuth login covers the authorized spaces in Europe, United States, Canada, and Australia: the
 CLI sends each request to the region the space belongs to. OAuth login is not available in China;
-log in there with `storyblok login --token <token> --region cn`. Without `--region`, `login --oauth`
-asks for the region in an interactive terminal and logs in to `eu` otherwise. `storyblok create`
-creates new spaces in the region you logged in to.
+run `storyblok logout` first, then log in there with `storyblok login --token <token> --region cn`.
+Without `--region`, `login --oauth` asks for the region in an interactive terminal and logs in to
+`eu` otherwise. `storyblok create` creates new spaces in the region you logged in to.
 
 Keep **Stay connected** selected on the consent page. Without it, the login ends when its access
 token expires, after about 15 minutes. A personal access token, stored or set through
@@ -79,7 +79,9 @@ visible in the published package by design: PKCE protects the login, not the sec
 - The CLI supports two-factor authentication (2FA) when using email login
 - If a command reports a missing permission, the message names it and the fix. For an OAuth login,
   run `storyblok logout`, then `storyblok login --oauth`, and grant the permission on the consent
-  page. For a personal access token, create a new token with that scope.
+  page. For a personal access token, create a new token with that scope. A permission the CLI's
+  OAuth login can't request, such as `strata:read` for `stories find --mode semantic`, needs a
+  personal access token instead.
 
 > If you sign in with SSO (e.g., Google, GitHub, Azure AD), log in with `storyblok login --oauth`,
 > which signs you in through your browser. A Personal Access Token works as well, e.g. for CI.

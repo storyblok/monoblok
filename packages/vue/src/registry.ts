@@ -1,13 +1,14 @@
-import { camelize, capitalize, hasInjectionContext, inject, markRaw, provide } from "vue";
+import { camelize, hasInjectionContext, inject, markRaw, provide } from "vue";
 import type { Component, InjectionKey, Plugin } from "vue";
 
 import { vEditable } from "./storyblok-editable";
 import type { StoryblokBlocksOptions, StoryblokComponentMap } from "./types";
+import { warnOnce } from "./warn";
 
 /** Resolved block registry shared with every `StoryblokBlock` below its provider. */
 export interface StoryblokRegistry {
-  /** Components registered at this level only. */
-  components: StoryblokComponentMap;
+  /** Components registered at this level only, keyed by {@link toCanonicalName}. */
+  components: Map<string, Component>;
   /** The registry this one was provided on top of, searched after it. */
   parent?: StoryblokRegistry;
   fallback?: Component;
@@ -16,11 +17,46 @@ export interface StoryblokRegistry {
 
 export const STORYBLOK_REGISTRY_KEY: InjectionKey<StoryblokRegistry> = Symbol("StoryblokRegistry");
 
-function markComponentsRaw(components: StoryblokComponentMap = {}): StoryblokComponentMap {
-  // Components never need to be reactive; keep Vue from proxying them.
-  return Object.fromEntries(
-    Object.entries(components).map(([name, component]) => [name, markRaw(component)]),
-  );
+/**
+ * The one spelling a block name and a registered key are compared by:
+ * kebab-case, with `_` read as `-`. Going through camelCase first lets
+ * `hero_2_col` and `Hero2Col` meet at `hero2-col`, as Vue's own name
+ * resolution would.
+ */
+export function toCanonicalName(name: string): string {
+  return camelize(name.replace(/_/g, "-"))
+    .replace(/\B([A-Z])/g, "-$1")
+    .toLowerCase();
+}
+
+/**
+ * Keys `components` by their canonical name, once per registry, and warns
+ * when two keys share one: only the first of them can ever render.
+ */
+function normalizeComponents(
+  components: StoryblokComponentMap = {},
+  warnings: boolean,
+): Map<string, Component> {
+  const normalized = new Map<string, Component>();
+  const keys = new Map<string, string>();
+  for (const [key, component] of Object.entries(components)) {
+    const name = toCanonicalName(key);
+    const registeredKey = keys.get(name);
+    if (registeredKey !== undefined) {
+      if (warnings) {
+        warnOnce(
+          `collision:${registeredKey}:${key}`,
+          `[storyblok] The component keys "${registeredKey}" and "${key}" match the same block ` +
+            `type, so "${key}" never renders. Remove one of them.`,
+        );
+      }
+      continue;
+    }
+    keys.set(name, key);
+    // Components never need to be reactive; keep Vue from proxying them.
+    normalized.set(name, markRaw(component));
+  }
+  return normalized;
 }
 
 /**
@@ -56,10 +92,11 @@ export function createStoryblok(options: StoryblokBlocksOptions = {}): Plugin {
     install(app) {
       // The Nuxt module registers it too when `componentsDir` is `false`.
       if (!app.directive("editable")) app.directive("editable", vEditable);
+      const warnings = options.warnings ?? true;
       app.provide(STORYBLOK_REGISTRY_KEY, {
-        components: markComponentsRaw(options.components),
+        components: normalizeComponents(options.components, warnings),
         fallback: options.fallback && markRaw(options.fallback),
-        warnings: options.warnings ?? true,
+        warnings,
       });
     },
   };
@@ -84,11 +121,12 @@ export function createStoryblok(options: StoryblokBlocksOptions = {}): Plugin {
  */
 export function provideStoryblokBlocks(options: StoryblokBlocksOptions): void {
   const parent = inject(STORYBLOK_REGISTRY_KEY, undefined);
+  const warnings = options.warnings ?? parent?.warnings ?? true;
   provide(STORYBLOK_REGISTRY_KEY, {
-    components: markComponentsRaw(options.components),
+    components: normalizeComponents(options.components, warnings),
     parent,
     fallback: options.fallback ? markRaw(options.fallback) : parent?.fallback,
-    warnings: options.warnings ?? parent?.warnings ?? true,
+    warnings,
   });
 }
 
@@ -105,29 +143,10 @@ export function resolveRegistryComponent(
   registry: StoryblokRegistry,
   name: string,
 ): Component | undefined {
+  const canonicalName = toCanonicalName(name);
   for (let scope: StoryblokRegistry | undefined = registry; scope; scope = scope.parent) {
-    const component = resolveBlockComponent(scope.components, name);
+    const component = scope.components.get(canonicalName);
     if (component) return component;
-  }
-  return undefined;
-}
-
-/**
- * Looks up a block's component by its exact technical name, then by the
- * kebab-case, camelCase and PascalCase forms of it (with `_` read as `-`),
- * matching how Vue resolves component names.
- */
-export function resolveBlockComponent(
-  components: StoryblokComponentMap,
-  name: string,
-): Component | undefined {
-  const kebab = name.replace(/_/g, "-");
-  const camel = camelize(kebab);
-
-  for (const candidate of [name, kebab, camel, capitalize(camel)]) {
-    if (Object.hasOwn(components, candidate)) {
-      return components[candidate];
-    }
   }
   return undefined;
 }

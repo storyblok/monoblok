@@ -13,7 +13,7 @@ import type { Plugin } from "vue";
 import { renderToString } from "vue/server-renderer";
 
 import StoryblokBlock from "../components/StoryblokBlock";
-import { createStoryblok, provideStoryblokBlocks, resolveBlockComponent } from "../registry";
+import { createStoryblok, provideStoryblokBlocks, toCanonicalName } from "../registry";
 import { vEditable } from "../storyblok-editable";
 import type { StoryblokBlockData, StoryblokBlocksOptions } from "../types";
 import { resetWarnings } from "../warn";
@@ -321,22 +321,75 @@ describe("StoryblokBlock", () => {
   });
 });
 
-describe("resolveBlockComponent", () => {
-  it("should prefer an exact match over a normalized one", () => {
-    const exact = defineComponent(() => () => null);
-    const pascal = defineComponent(() => () => null);
+describe("block name matching", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
 
-    expect(
-      resolveBlockComponent(
-        { emoji_randomizer: exact, EmojiRandomizer: pascal },
-        "emoji_randomizer",
-      ),
-    ).toBe(exact);
+  beforeEach(() => {
+    resetWarnings();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
-  it("should match camelCase keys", () => {
-    const camel = defineComponent(() => () => null);
+  afterEach(() => {
+    warn.mockRestore();
+  });
 
-    expect(resolveBlockComponent({ emojiRandomizer: camel }, "emoji-randomizer")).toBe(camel);
+  it.each([
+    ["teaser_card", "teaser-card"],
+    ["teaser-card", "teaser_card"],
+    ["TeaserCard", "teaser_card"],
+    ["teaserCard", "TeaserCard"],
+    ["emojiRandomizer", "emoji-randomizer"],
+    ["Hero2Col", "hero_2_col"],
+    ["hero_2_col", "Hero2Col"],
+  ])("should render a %s key for a %s block", (key, component) => {
+    const wrapper = mountBlock({ components: { [key]: Teaser } }, { block: teaser({ component }) });
+
+    expect(wrapper.find("h2").exists()).toBe(true);
+  });
+
+  it("should not match names that differ by more than spelling", () => {
+    const wrapper = mountBlock(
+      { components: { teaser_card: Teaser }, fallback: Fallback },
+      { block: teaser({ component: "teasercard" }) },
+    );
+
+    expect(wrapper.find(".fallback").exists()).toBe(true);
+  });
+
+  it("should warn when two keys match the same block type and use the first", () => {
+    const Other = defineComponent({
+      props: { block: { type: Object, required: true } },
+      setup: () => () => h("p", { class: "other" }),
+    });
+    const wrapper = mountBlock(
+      { components: { teaser: Teaser, Teaser: Other } },
+      { block: teaser({ component: "Teaser" }) },
+    );
+
+    expect(wrapper.find("h2").exists()).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('"teaser" and "Teaser"');
+  });
+
+  it("should warn about colliding keys in provideStoryblokBlocks", () => {
+    const Subtree = defineComponent(() => {
+      provideStoryblokBlocks({ components: { teaser_card: Teaser, TeaserCard: Teaser } });
+      return () => null;
+    });
+    mount(Subtree, { global: { plugins: [createStoryblok()] } });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("should not warn about colliding keys when warnings is false", () => {
+    mountBlock({ components: { teaser: Teaser, Teaser }, warnings: false }, { block: teaser() });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("should canonicalize names to kebab-case", () => {
+    expect(toCanonicalName("EmojiRandomizer")).toBe("emoji-randomizer");
+    expect(toCanonicalName("emoji_randomizer")).toBe("emoji-randomizer");
+    expect(toCanonicalName("hero_2_col")).toBe(toCanonicalName("Hero2Col"));
   });
 });

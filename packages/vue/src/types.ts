@@ -42,9 +42,11 @@ export interface StoryblokBlocksOptions {
   /**
    * Map of Storyblok technical block names to the components rendering them.
    *
-   * Keys are matched exactly first, then by their kebab-case, camelCase and
-   * PascalCase forms, so `{ EmojiRandomizer }` renders an `emoji_randomizer`
-   * or `emoji-randomizer` block. Wrap a component in `defineAsyncComponent`
+   * Keys and block names match whatever their spelling: kebab-case,
+   * snake_case, camelCase or PascalCase. So `{ EmojiRandomizer }` renders an
+   * `emoji_randomizer` or `emoji-randomizer` block. Two keys that differ only
+   * in spelling, e.g. `teaser` and `Teaser`, log a warning, and the first one
+   * is used. Wrap a component in `defineAsyncComponent`
    * to load it only when a block of its type renders.
    *
    * @example { page: Page, teaser: defineAsyncComponent(() => import("./Teaser.vue")) }

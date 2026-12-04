@@ -243,9 +243,10 @@ app.use(createStoryblok(OPTIONS));
 | `fallback`   | A component to render for blocks without a registered component. The fallback receives the same `block` prop.                                   | Vue component               |
 | `warnings`   | Logs a warning when `StoryblokBlock` renders nothing. Set it to `false` to silence the warnings. Defaults to `true`.                            | `boolean`                   |
 
-`StoryblokBlock` looks up a block’s component by its exact technical name first, then by the
-kebab-case, camelCase, and PascalCase forms of the name, reading `_` as `-`. For example, the key
-`EmojiRandomizer` renders an `emoji_randomizer` or `emoji-randomizer` block.
+`StoryblokBlock` matches a block’s technical name against the keys of `components` in any spelling:
+kebab-case, snake_case, camelCase, or PascalCase. For example, the key `EmojiRandomizer` renders an
+`emoji_randomizer` or `emoji-randomizer` block. If two keys differ only in spelling, for example,
+`teaser` and `Teaser`, the plugin logs a warning and uses the first one.
 
 To load a component only when a block of its type renders, wrap the component in
 [`defineAsyncComponent`](https://vuejs.org/guide/components/async.html):
@@ -802,9 +803,9 @@ app.mount("#app");
   </TabItem>
 </Tabs>
 
-The keys of `components` match block names the same way as global component names did in version
-11.x: exactly, or in kebab-case, camelCase, or PascalCase form. A component registered as `Feature`
-in version 11.x keeps working under the key `Feature` or `feature`.
+The keys of `components` match block names in any spelling: kebab-case, snake_case, camelCase, or
+PascalCase. A component registered as `Feature` in version 11.x keeps working under the key
+`Feature` or `feature`.
 
 ## Update block components
 
@@ -1240,10 +1241,10 @@ The module accepts the following options:
 
 The module registers every component in `componentsDir`, including subdirectories, under its
 component name without a path prefix. `app/storyblok/sub/Teaser.vue` renders a `teaser` block.
-`StoryblokBlock` matches the component name against the block’s technical name in kebab-case,
-camelCase, and PascalCase form, so `EmojiRandomizer.vue` renders an `emoji_randomizer` or
-`emoji-randomizer` block. Client-only components (`.client.vue`) render only in the browser, as
-elsewhere in Nuxt. Server-only components (`.server.vue`) don’t render blocks.
+`StoryblokBlock` matches the component name against the block’s technical name in any spelling, so
+`EmojiRandomizer.vue` renders an `emoji_randomizer` or `emoji-randomizer` block. Client-only
+components (`.client.vue`) render only in the browser, as elsewhere in Nuxt. Server-only components
+(`.server.vue`) don’t render blocks.
 
 Each block component loads only when a block of its type renders.
 

@@ -438,8 +438,9 @@ export type ContentApiClient<
 const warnedRemovedOptions = new Set<string>();
 
 /**
- * TypeScript only rejects a removed 0.x option in an object literal, and JavaScript not at
- * all, so it would otherwise be ignored without a trace. Warns once per process and option.
+ * TypeScript misses a removed 0.x option in a config built before the call, and JavaScript
+ * always does, so it would otherwise be ignored without a trace. Warns once per process and
+ * option.
  * @todo(next-major): Remove these warnings.
  */
 const warnIfRemovedOptionIsSet = (
@@ -468,8 +469,8 @@ const warnAboutRemovedOptions = (
     name: "circularRelations",
     advice:
       "Inlined relations go up to two levels deep and are never circular; relations below " +
-      "stay UUID strings. Look them up in the response's `rels`, or fetch them by UUID if the " +
-      "response lists them in `rel_uuids`.",
+      "stay UUID strings. Look them up in the response's `rels`; if a story isn't there, fetch " +
+      "it by UUID.",
   });
   warnIfRemovedOptionIsSet(config.rateLimit, {
     key: "maxConcurrency",

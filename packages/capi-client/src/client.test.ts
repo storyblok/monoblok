@@ -415,6 +415,12 @@ describe("createApiClient cv refresh window", () => {
       return HttpResponse.json({ error: "Not Found" }, { status: 404 });
     });
 
+  /** Rebuilding the Response drops its URL, and with it the cv links were redirected to. */
+  const urlLosingFetch: typeof fetch = async (input, init) => {
+    const response = await fetch(input, init);
+    return new Response(response.body, response);
+  };
+
   const held = () => {
     let release = () => {};
     const promise = new Promise<void>((resolve) => {
@@ -461,9 +467,13 @@ describe("createApiClient cv refresh window", () => {
     expect(links.data?.links?.home?.name).toBe(AFTER_PUBLISH);
   });
 
-  it("should check a story read when a links read comes first in the window", async () => {
+  it("should check a story read when a links read losing its URL comes first in the window", async () => {
     const cdn = createCdn();
-    const client = createApiClient({ accessToken: "links-first", cache: { ttlMs: LONG_TTL_MS } });
+    const client = createApiClient({
+      accessToken: "links-first",
+      cache: { ttlMs: LONG_TTL_MS },
+      fetch: urlLosingFetch,
+    });
     await client.stories.get("home");
     await client.links.list();
 
@@ -1036,12 +1046,6 @@ describe("createApiClient cv refresh window", () => {
     expect(story.error).toBeUndefined();
     expect(story.data?.story.name).toBe(BEFORE_PUBLISH);
   });
-
-  /** Rebuilding the Response drops its URL, and with it the cv links were redirected to. */
-  const urlLosingFetch: typeof fetch = async (input, init) => {
-    const response = await fetch(input, init);
-    return new Response(response.body, response);
-  };
 
   it("should send one check per window when a custom fetch loses the response URL", async () => {
     const cdn = createCdn();

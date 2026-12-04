@@ -1210,14 +1210,14 @@ describe("createApiClient cv refresh window", () => {
   });
 });
 
-describe("createApiClient with the removed circularRelations option", () => {
-  /** A fresh module instance, so the once-per-process warning has not fired yet. */
-  const importFreshCreateApiClient = async () => {
-    vi.resetModules();
-    const { createApiClient: freshCreateApiClient } = await import("./client");
-    return freshCreateApiClient;
-  };
+/** A fresh module instance, so the once-per-process warnings have not fired yet. */
+const importFreshCreateApiClient = async () => {
+  vi.resetModules();
+  const { createApiClient: freshCreateApiClient } = await import("./client");
+  return freshCreateApiClient;
+};
 
+describe("createApiClient with the removed circularRelations option", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -1258,13 +1258,6 @@ describe("createApiClient with the removed circularRelations option", () => {
 });
 
 describe("createApiClient with the removed rateLimit.maxConcurrency option", () => {
-  /** A fresh module instance, so the once-per-process warning has not fired yet. */
-  const importFreshCreateApiClient = async () => {
-    vi.resetModules();
-    const { createApiClient: freshCreateApiClient } = await import("./client");
-    return freshCreateApiClient;
-  };
-
   afterEach(() => {
     vi.restoreAllMocks();
   });

@@ -24,6 +24,10 @@ function toAnyValue(value: AttributeValue): OtlpAnyValue {
     return { boolValue: value };
   }
   if (typeof value === "number") {
+    // JSON has no NaN or Infinity, so a doubleValue would arrive as null.
+    if (!Number.isFinite(value)) {
+      return { stringValue: String(value) };
+    }
     return Number.isInteger(value) ? { intValue: String(value) } : { doubleValue: value };
   }
   return { arrayValue: { values: value.map((item) => ({ stringValue: item })) } };

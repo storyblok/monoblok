@@ -412,6 +412,17 @@ describe("telemetry", () => {
       expect(spanAttributes()["storyblok.cli.flag.limit"]).toBe("2");
     });
 
+    it("should send a number that failed to parse as a string", async () => {
+      preconditions.consentGiven();
+
+      await run(["components", "push", "--limit", "abc"]);
+
+      expect(sentSpan().attributes).toContainEqual({
+        key: "storyblok.cli.flag.limit",
+        value: { stringValue: "NaN" },
+      });
+    });
+
     it.each([
       ["a separate value", ["components", "push", "--tokn", "SECRET", "--space", "1"]],
       ["an attached value", ["components", "push", "--tokn=SECRET"]],

@@ -35,9 +35,9 @@ import { querySerializer } from "./utils/query-serializer";
 import {
   cdnResourceOf,
   createCacheKey,
-  isCvCheckRequest,
   isDraftRequest,
   isSpacesMeRequest,
+  isStoriesRequest,
   shouldUseCache,
 } from "./utils/request";
 import { createTokenId } from "./utils/token-id";
@@ -855,10 +855,11 @@ export const createApiClientBase = <
     // shared, so it is skipped otherwise. A failed read only forgoes sharing.
     const readUnpinnedEntry = () =>
       cacheProvider.get<ApiResponse<TData, ThrowOnError>>(unpinnedKey);
-    // A caller's own `cv` is sent as given, even when it matches the known one.
+    // A caller's own `cv` is sent as given, even when it matches the known one. Only stories
+    // check: they teach the `cv` from their body too, while links teach none.
     const checkNow = readCvClock();
     const mayCheckCv =
-      cvCheckIntervalMs !== false && callerCv === undefined && isCvCheckRequest(path);
+      cvCheckIntervalMs !== false && callerCv === undefined && isStoriesRequest(path);
     const readSharedCheckTime = mayCheckCv
       ? readSharedCvCheckTime(cacheProvider, checkKey, checkNow, cvCheckIntervalMs)
       : undefined;

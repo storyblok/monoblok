@@ -88,8 +88,8 @@ type ApiClientGet<ThrowOnError extends boolean> = {
   ): Promise<ApiResponse<TData, boolean>>;
 };
 
-/** Past this, a slow discovering read costs more than the redirects it saves. */
 const LINKS_RESOURCE = "links";
+/** Past this, a slow discovering read costs more than the redirects it saves. */
 const MAX_CV_DISCOVERY_WAIT_MS = 2000;
 
 const waitForCvDiscovery = async (discovery: Promise<void>): Promise<void> => {

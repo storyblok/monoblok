@@ -1,22 +1,15 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import type { SbBlokData } from "@storyblok/vue";
 
-interface EmojiRandomizerBlok extends SbBlokData {
-  label?: string;
-}
-
-interface Props {
-  blok: EmojiRandomizerBlok;
-}
-
-defineProps<Props>();
+defineProps<StoryblokBlockComponentProps<{ label?: string }>>();
 
 // List of fun emojis to randomly choose from
 const emojis = ["😊", "🎉", "🚀", "✨", "🌈", "🎨", "🎸", "🎮", "🍕", "🌺"];
 
 // Reactive state to track current emoji
-const currentEmoji = ref<string>(emojis[Math.floor(Math.random() * emojis.length)]);
+const randomEmoji = (): string => emojis[Math.floor(Math.random() * emojis.length)] ?? "😊";
+
+const currentEmoji = ref<string>(randomEmoji());
 
 /**
  * Generates a new random emoji different from the current one
@@ -24,7 +17,7 @@ const currentEmoji = ref<string>(emojis[Math.floor(Math.random() * emojis.length
 const randomizeEmoji = (): void => {
   let newEmoji: string;
   do {
-    newEmoji = emojis[Math.floor(Math.random() * emojis.length)];
+    newEmoji = randomEmoji();
   } while (newEmoji === currentEmoji.value);
 
   currentEmoji.value = newEmoji;
@@ -33,7 +26,7 @@ const randomizeEmoji = (): void => {
 
 <template>
   <div
-    v-editable="blok"
+    v-editable="block"
     class="flex flex-col items-center gap-6 p-4 bg-gray-100 dark:bg-gray-900 rounded-lg"
     data-test="emoji-randomizer"
   >
@@ -47,7 +40,7 @@ const randomizeEmoji = (): void => {
       class="px-6 py-3 rounded-lg bg-blue-500 hover:bg-blue-600 active:bg-blue-700 text-white font-small transition-colors duration-200 dark:bg-blue-600 dark:hover:bg-blue-700 dark:active:bg-blue-800"
       @click="randomizeEmoji"
     >
-      {{ blok.label || "Randomize Emoji" }}
+      {{ block.label || "Randomize Emoji" }}
     </button>
   </div>
 </template>

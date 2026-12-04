@@ -1,17 +1,17 @@
 import { defineComponent, h } from "vue";
 import type { PropType } from "vue";
 
-import StoryblokComponent from "./StoryblokComponent.vue";
-import type { SbBlokData } from "../types.ts";
 import type { StoryblokRichTextMark, StoryblokRichTextNode } from "@storyblok/richtext";
+
 import type {
   StoryblokVueRichTextProps,
   StoryblokVueRichTextRenderContext,
-} from "@/rich-text-renderer.ts";
+} from "../rich-text-renderer";
+import StoryblokBlock from "./StoryblokBlock";
 
-const BlokRenderer = defineComponent({
+/** Renders a rich text `blok` node's embedded blocks with `StoryblokBlock`. */
+export default defineComponent({
   name: "StoryblokBlokRenderer",
-
   props: {
     type: {
       type: String as PropType<"blok">,
@@ -39,16 +39,12 @@ const BlokRenderer = defineComponent({
     },
   },
   setup(props) {
+    // Not an array, or with empty entries, when content is malformed, e.g. after a migration.
     return () =>
       Array.isArray(props.attrs.body)
-        ? props.attrs.body.map((blok, index) =>
-            h(StoryblokComponent, {
-              blok: blok as unknown as SbBlokData,
-              key: (blok as SbBlokData)._uid || index,
-            }),
+        ? props.attrs.body.map((block, index) =>
+            h(StoryblokBlock, { block, key: block?._uid ?? index }),
           )
-        : null;
+        : [];
   },
 });
-
-export default BlokRenderer;

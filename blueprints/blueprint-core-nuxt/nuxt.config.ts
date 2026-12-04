@@ -5,15 +5,18 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ["@storyblok/nuxt"],
 
-  storyblok: {
-    accessToken: process.env.STORYBLOK_DELIVERY_API_TOKEN,
-    apiOptions: {
-      /** Set the correct region for your space. Learn more: https://www.storyblok.com/docs/packages/storyblok-js#example-region-parameter */
-      region: process.env.STORYBLOK_REGION || "eu",
-      /** The following code is only required when creating a Storyblok space directly via the Blueprints feature. */
-      endpoint: process.env.STORYBLOK_API_BASE_URL
-        ? `${new URL(process.env.STORYBLOK_API_BASE_URL).origin}/v2`
-        : undefined,
+  // Blocks in `app/storyblok/` are registered automatically.
+  storyblok: {},
+
+  // Read by `app/composables/useStoryblokClient.js`. Overridable at runtime with
+  // NUXT_PUBLIC_STORYBLOK_ACCESS_TOKEN, NUXT_PUBLIC_STORYBLOK_REGION and NUXT_PUBLIC_STORYBLOK_API_BASE_URL.
+  runtimeConfig: {
+    public: {
+      storyblokAccessToken: process.env.STORYBLOK_DELIVERY_API_TOKEN,
+      /** Set the correct region for your space. Learn more: https://www.storyblok.com/docs/libraries/js/content-delivery-api-client */
+      storyblokRegion: process.env.STORYBLOK_REGION || "eu",
+      /** The following is only required when creating a Storyblok space directly via the Blueprints feature. */
+      storyblokApiBaseUrl: process.env.STORYBLOK_API_BASE_URL,
     },
   },
 

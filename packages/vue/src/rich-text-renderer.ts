@@ -1,4 +1,4 @@
-import type { Component, VNode } from "vue";
+import type { Component, PropType, VNode } from "vue";
 import { createTextVNode, h, toRaw } from "vue";
 import type {
   StoryblokRichTextElement,
@@ -23,38 +23,51 @@ import {
   splitTableRows,
 } from "@storyblok/richtext";
 
+import BlokRenderer from "./components/BlokRenderer";
+
 export interface StoryblokVueRichTextRenderContext {
   optimizeImage?: boolean | Partial<StoryblokRichTextImageOptions>;
   components?: StoryblokVueRichTextComponentMap;
+  /**
+   * Passed to custom node and mark components as `context.data`. Embedded
+   * blocks rendered by the default `blok` renderer don't receive it: pass
+   * `components.blok` and render `attrs.body` with `StoryblokBlock` to forward
+   * it as props.
+   */
   data?: unknown;
 }
 
-/**
- * @deprecated Use {@link StoryblokVueRichTextRenderContext} instead. Will be removed in the next major version.
- */
-export type SbVueRichTextRenderContext = StoryblokVueRichTextRenderContext;
-
 export type StoryblokVueRichTextProps =
   StoryblokRichTextElementByType<StoryblokVueRichTextRenderContext>;
-
-/**
- * @deprecated Use {@link StoryblokVueRichTextProps} instead. Will be removed in the next major version.
- */
-export type SbVueRichTextProps = StoryblokVueRichTextProps;
 
 export type StoryblokVueRichTextComponentMap = {
   [K in StoryblokRichTextElement]?: Component<StoryblokVueRichTextProps[K]>;
 };
 
-/**
- * @deprecated Use {@link StoryblokVueRichTextComponentMap} instead. Will be removed in the next major version.
- */
-export type SbVueRichTextComponentMap = StoryblokVueRichTextComponentMap;
-
 /** Props for the `<StoryblokRichText>` Vue component. */
 export interface StoryblokVueRichTextComponentProps extends StoryblokVueRichTextRenderContext {
   document?: StoryblokRichTextInput;
 }
+
+/** Runtime props shared by every `StoryblokRichText` component. */
+export const storyblokRichTextProps = {
+  document: {
+    type: Object as PropType<StoryblokRichTextInput>,
+    required: false,
+  },
+  optimizeImage: {
+    type: [Boolean, Object] as PropType<StoryblokVueRichTextRenderContext["optimizeImage"]>,
+    required: false,
+  },
+  components: {
+    type: Object as PropType<StoryblokVueRichTextComponentMap>,
+    required: false,
+  },
+  data: {
+    type: null as unknown as PropType<unknown>,
+    required: false,
+  },
+} as const;
 
 function resolveComponentOverride<K extends StoryblokRichTextElement>(
   type: K,
@@ -65,26 +78,44 @@ function resolveComponentOverride<K extends StoryblokRichTextElement>(
 }
 
 /**
- * Creates a Vue-compatible render function for Storyblok Rich Text documents.
+ * Creates a function that renders Storyblok rich text documents to Vue
+ * virtual nodes. Configure image optimization and custom components once and
+ * reuse the renderer for every document. Unlike a composable, it can be called
+ * anywhere, also outside `setup`.
  *
- * This is a factory that binds render-time configuration (such as image
- * optimization and component overrides) and returns a reusable renderer
- * function.
+ * Embedded `blok` nodes render with `StoryblokBlock`, which uses the block
+ * components registered with `createStoryblok` or `provideStoryblokBlocks`
+ * where the output renders. Pass `components.blok` to render them yourself.
  *
- * The returned function is designed to be used directly inside Vue render
- * functions or setup return functions, and will convert a normalized
- * Storyblok rich text document into Vue VNodes.
+ * Returns `null` for an empty document.
  *
- * If the input is null or empty, it returns null.
+ * @example
+ * ```vue
+ * <script setup lang="ts">
+ * import { createRichTextRenderer, type StoryblokRichTextInput } from "@storyblok/vue";
+ *
+ * const props = defineProps<{ block: { text: StoryblokRichTextInput } }>();
+ * const render = createRichTextRenderer({ optimizeImage: true });
+ * // Create once: an inline `:is="() => render(...)"` remounts on every render.
+ * const RichText = () => render(props.block.text);
+ * </script>
+ *
+ * <template>
+ *   <RichText />
+ * </template>
+ * ```
  */
-export function createRichTextRenderer(options: StoryblokVueRichTextRenderContext) {
-  return function render(document: StoryblokRichTextInput): VNode | VNode[] | null {
+export function createRichTextRenderer(
+  options: StoryblokVueRichTextRenderContext = {},
+): (document: StoryblokRichTextInput) => VNode | VNode[] | null {
+  const context = { ...options, components: { blok: BlokRenderer, ...options.components } };
+  return function render(document) {
     if (!document) {
       return null;
     }
 
     const nodes = normalizeNodes(document, true);
-    return nodes.length ? renderChildren(nodes, options) : null;
+    return nodes.length ? renderChildren(nodes, context) : null;
   };
 }
 
@@ -166,6 +197,12 @@ function renderNode(
           }
         : undefined,
     );
+  }
+
+  // Only when `components.blok` was set to `undefined`, e.g. to stop a custom
+  // blok renderer from rendering itself.
+  if (node.type === "blok") {
+    return createTextVNode("");
   }
 
   if (node.type === "text") {

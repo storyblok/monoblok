@@ -29,17 +29,14 @@
 
 ## Features
 
-- Fetch content from the Content Delivery API
-- Connect frontend components with the Visual Editor via StoryblokBridge
-- Render rich text content with the Storyblok Rich Text Renderer based on `@storyblok/richtext`
-- Nuxt module with automatic setup and configuration
-- Auto-imported composables: `useAsyncStoryblok`, `useStoryblok`, `useStoryblokApi`,
-  `useStoryblokBridge`
-- Auto-imported components: `StoryblokComponent`, `StoryblokRichText`
-- Auto-imported utilities: `renderRichText`, `useStoryblokRichText`
-- Built-in TypeScript support with auto-generated types
-- SSR/SSG compatibility with proper hydration
-- DevTools integration for Storyblok management
+- Register the block components in `~/storyblok` automatically.
+- Auto-import `StoryblokBlock`, `StoryblokRichText`, `useStoryblokState`, and the other
+  `@storyblok/vue` composables.
+- Connect components to the Visual Editor with the `v-editable` directive.
+- Fetch content with `useAsyncData` and
+  [`@storyblok/api-client`](https://www.storyblok.com/docs/libraries/js/content-delivery-api-client),
+  with server-side rendering and static generation.
+- Add a Storyblok tab to Nuxt DevTools.
 
 ## Documentation
 

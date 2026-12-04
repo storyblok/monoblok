@@ -113,16 +113,13 @@ describe("entryPoints", () => {
     expect(points).toEqual([{ subpath: ".", file: "dist/index.mjs" }]);
   });
 
-  it("should skip ignored exports and add extra entries", () => {
+  it("should skip ignored exports", () => {
     const points = entryPoints({
       name: "@storyblok/nuxt",
       exports: { ".": "./dist/module.mjs", "./server": "./dist/runtime/server/index.js" },
     });
 
-    expect(points).toEqual([
-      { subpath: "runtime/plugin", file: "dist/runtime/plugin.js" },
-      { subpath: "./server", file: "dist/runtime/server/index.js" },
-    ]);
+    expect(points).toEqual([{ subpath: "./server", file: "dist/runtime/server/index.js" }]);
   });
 });
 

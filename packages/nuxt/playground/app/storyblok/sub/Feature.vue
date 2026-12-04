@@ -1,16 +1,12 @@
 <script setup lang="ts">
-defineProps({
-  blok: {
-    type: Object,
-    required: true,
-  },
-});
+defineProps<StoryblokBlockComponentProps<{ name?: string }>>();
 </script>
 
 <template>
-  <div v-editable="blok" class="py-2" data-test="feature">
+  <!-- The globally registered directive, instead of the `editable` prop. -->
+  <div v-editable="block" class="py-2" data-test="feature">
     <h1 class="text-lg">
-      {{ blok.name }}
+      {{ block.name }}
     </h1>
   </div>
 </template>

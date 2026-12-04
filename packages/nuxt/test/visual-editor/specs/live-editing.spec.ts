@@ -6,13 +6,12 @@ import { QA_CONFIG } from "../qa.config";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-/;
 
 // The three checks that need the real editor. Everything else the playground
-// renders is standalone behaviour and belongs in the Cypress suite (`cy:run`).
+// renders is standalone behaviour and belongs in the e2e suite (`test:e2e`).
 //
 // The story under test is "vue", which the catch-all route `[...slug].vue`
-// serves. That route configures `bridge: {}` and inherits `resolveRelations`
-// from `api.resolve_relations` through the composable's
-// `bridge.resolveRelations ?? toValue(api).resolve_relations` fallback, so the
-// inheritance path is covered here too.
+// serves. That route fetches with `useStory`, which passes the same relations
+// to the API and to `useStoryblokState`, so the relation check below
+// covers that wiring too.
 test.describe("the Visual Editor renders and live-updates the playground", () => {
   test("the story renders inside the preview frame", async ({ page, request }) => {
     const editor = new StoryblokEditor(page, QA_CONFIG);

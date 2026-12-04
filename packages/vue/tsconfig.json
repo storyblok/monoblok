@@ -22,5 +22,5 @@
   },
   "references": [{ "path": "./tsconfig.node.json" }],
   "include": ["./src/**/*"],
-  "exclude": ["node_modules", "src/**/*.cy.ts", "src/**/*.test.ts"]
+  "exclude": ["node_modules", "src/**/*.test.ts"]
 }

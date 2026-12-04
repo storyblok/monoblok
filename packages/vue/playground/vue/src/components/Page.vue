@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { SbBlokData } from "@storyblok/vue";
+import type { StoryblokBlockComponentProps, StoryblokBlockData } from "@storyblok/vue";
 
-defineProps<{ blok: SbBlokData & { body?: SbBlokData[] } }>();
+defineProps<StoryblokBlockComponentProps<{ body?: StoryblokBlockData[] }>>();
 </script>
 
 <template>
-  <div v-editable="blok" class="px-6" data-test="page">
-    <StoryblokComponent v-for="inblok in blok.body" :key="inblok._uid" :blok="inblok" />
+  <div v-editable="block" class="px-6" data-test="page">
+    <StoryblokBlock v-for="child in block.body" :key="child._uid" :block="child" />
     <slot name="footer"></slot>
   </div>
 </template>

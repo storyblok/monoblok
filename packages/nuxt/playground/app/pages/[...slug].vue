@@ -1,16 +1,18 @@
-<script setup>
+<script setup lang="ts">
 const { slug } = useRoute().params;
-const { story } = await useAsyncStoryblok(slug && slug.length > 0 ? slug.join("/") : "home", {
-  api: {
-    version: "draft",
-    language: "en",
-    resolve_relations: ["popular-articles.articles"],
-  },
-});
+const path = Array.isArray(slug) && slug.length > 0 ? slug.join("/") : "home";
+const { story, error } = await useStory(path, ["popular-articles.articles"]);
+
+if (error.value) {
+  throw createError({
+    status: error.value.status,
+    statusText: error.value.statusText,
+  });
+}
 </script>
 
 <template>
   <div>
-    <StoryblokComponent v-if="story" :blok="story.content" />
+    <StoryblokBlock :block="story?.content" />
   </div>
 </template>

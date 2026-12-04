@@ -1,5 +1,5 @@
 import { createApp } from 'vue';
-import { StoryblokVue, apiPlugin } from '@storyblok/vue';
+import { createStoryblok } from '@storyblok/vue';
 import { createWebHistory, createRouter } from 'vue-router';
 import App from './App.vue';
 import Page from './components/Page.vue';
@@ -15,22 +15,17 @@ const router = createRouter({
 	routes,
 });
 
-const app = createApp(App);
-app.use(StoryblokVue, {
-	accessToken: import.meta.env.STORYBLOK_DELIVERY_API_TOKEN,
-	apiOptions: {
-		/** Set the correct region for your space. Learn more: https://www.storyblok.com/docs/packages/storyblok-js */
-		region: import.meta.env.STORYBLOK_REGION || 'eu',
-		/** The following code is only required when creating a Storyblok space directly via the Blueprints feature. */
-		endpoint: import.meta.env.STORYBLOK_API_BASE_URL
-			? `${new URL(import.meta.env.STORYBLOK_API_BASE_URL).origin}/v2`
-			: undefined,
-	},
-	use: [apiPlugin],
-});
-
-app.component('Page', Page);
-app.component('Teaser', Teaser);
-app.component('Grid', Grid);
-app.component('Feature', Feature);
-app.use(router).mount('#app');
+createApp(App)
+	.use(
+		createStoryblok({
+			/** Register every block component here, keyed by its technical name in Storyblok. */
+			components: {
+				page: Page,
+				teaser: Teaser,
+				grid: Grid,
+				feature: Feature,
+			},
+		}),
+	)
+	.use(router)
+	.mount('#app');

@@ -70,3 +70,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0035.md`: CLI CRUD commands share one layer: verbs and targets, strict payload flags,
   buffered stdin, a stale-record check, dry runs that run the CLI's own checks, and JSON errors on a
   non-terminal stderr.
+- `adr-0038.md`: `@storyblok/vue` and `@storyblok/nuxt` provide the block registry with a
+  `createStoryblok()` plugin and mark editable blocks with `v-editable`, instead of
+  `defineStoryblokBlocks()` and an `editable` prop.

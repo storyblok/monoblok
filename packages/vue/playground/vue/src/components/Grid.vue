@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import type { SbBlokData } from "@storyblok/vue";
+import type { StoryblokBlockComponentProps, StoryblokBlockData } from "@storyblok/vue";
 
-defineProps<{ blok: SbBlokData & { columns?: SbBlokData[] } }>();
+defineProps<StoryblokBlockComponentProps<{ columns?: StoryblokBlockData[] }>>();
 </script>
 
 <template>
-  <div v-editable="blok" class="flex py-8 mb-6" data-test="grid">
-    <div v-for="inblok in blok.columns" :key="inblok._uid" class="flex-auto px-6">
-      <StoryblokComponent :blok="inblok" />
+  <div v-editable="block" class="flex py-8 mb-6" data-test="grid">
+    <div v-for="column in block.columns" :key="column._uid" class="flex-auto px-6">
+      <StoryblokBlock :block="column" />
     </div>
   </div>
 </template>

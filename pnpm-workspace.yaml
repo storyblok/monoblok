@@ -2,6 +2,7 @@ packages:
   - packages/*
   - packages/*/playground
   - packages/*/playground/*
+  - packages/nuxt/test/fixtures/*
   - tools/*
   - blueprints/*
 
@@ -54,6 +55,9 @@ catalogs:
     react-dom: ^19.2.4
   next16:
     next: ^16.4.5
+  # Nuxt 3, which @storyblok/nuxt still supports next to Nuxt 4.
+  nuxt3:
+    nuxt: ^3.21.11
 
 # Route newly added dependencies into the catalog automatically, and warn (not
 # fail) when a package asks for a version the catalog does not carry — the

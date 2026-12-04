@@ -1,34 +1,56 @@
 import {
+  addComponent,
   addComponentsDir,
   addImports,
-  addImportsDir,
-  addPlugin,
-  createResolver,
+  addPluginTemplate,
   defineNuxtModule,
+  resolveAlias,
+  useLogger,
 } from "@nuxt/kit";
 import type { NuxtHookName } from "@nuxt/schema";
-import type { Nuxt } from "nuxt/schema";
-import type { AllModuleOptions, PublicModuleOptions } from "./types";
+import { generatePlugin, selectBlockComponents } from "./plugin-template";
+import { removedOptionsWarning } from "./removed-options";
+import type { ModuleOptions } from "./types";
 
 export * from "./types";
 
-export default defineNuxtModule<AllModuleOptions>({
+/** Composables and helpers auto-imported from `@storyblok/vue`. */
+const AUTO_IMPORTS = [
+  "useStoryblokState",
+  "useStoryblokEditorEvent",
+  "createRichTextRenderer",
+  "provideStoryblokBlocks",
+  "storyblokEditable",
+  "editableField",
+  "isInEditor",
+];
+
+/** Types auto-imported from `@storyblok/vue`. */
+const AUTO_IMPORT_TYPES = [
+  "StoryblokBlockData",
+  "StoryblokBlockComponentProps",
+  "StoryblokEditableProps",
+  "StoryblokVueRichTextComponentMap",
+  "StoryblokVueRichTextProps",
+  "StoryblokRichTextDoc",
+  "StoryblokRichTextInput",
+  "LivePreviewStory",
+];
+
+export default defineNuxtModule<ModuleOptions>({
   meta: {
     name: "@storyblok/nuxt",
     configKey: "storyblok",
+    // The lowest version CI tests, in the Nuxt 3 fixture.
+    compatibility: { nuxt: ">=3.21.0" },
   },
   defaults: {
-    accessToken: "",
-    enableSudoMode: false,
-    usePlugin: true, // legacy opt. for enableSudoMode
-    bridge: true,
-    devtools: false,
     componentsDir: "~/storyblok",
-    apiOptions: {},
-    enableServerClient: false,
+    devtools: false,
   },
-  setup(options: AllModuleOptions, nuxt: Nuxt) {
-    const resolver = createResolver(import.meta.url);
+  setup(options, nuxt) {
+    const warning = removedOptionsWarning(options);
+    if (warning) useLogger("@storyblok/nuxt").warn(warning);
 
     if (nuxt.options.vite.optimizeDeps) {
       nuxt.options.vite.optimizeDeps.include = nuxt.options.vite.optimizeDeps.include || [];
@@ -37,67 +59,45 @@ export default defineNuxtModule<AllModuleOptions>({
       nuxt.options.vite.optimizeDeps.exclude = nuxt.options.vite.optimizeDeps.exclude || [];
       nuxt.options.vite.optimizeDeps.exclude.push("fsevents");
     }
-
-    // Enable dirs
-    if (options.componentsDir) {
-      addComponentsDir({ path: options.componentsDir, global: true, pathPrefix: false });
-    }
-    nuxt.options.build.transpile.push(resolver.resolve("./runtime"));
-    nuxt.options.build.transpile.push("@storyblok/nuxt");
     nuxt.options.build.transpile.push("@storyblok/vue");
-    addImportsDir(resolver.resolve("./runtime/composables"));
-
-    if (options.enableServerClient) {
-      const { accessToken, ...publicOptions } = options;
-      nuxt.options.runtimeConfig.storyblok = { accessToken };
-      (nuxt.options.runtimeConfig.public.storyblok as unknown as PublicModuleOptions) =
-        publicOptions;
-    } else {
-      nuxt.options.runtimeConfig.public.storyblok = options;
-    }
-
-    const enablePluginCondition = options.usePlugin === true && options.enableSudoMode === false;
-    if (enablePluginCondition) {
-      addPlugin(resolver.resolve("./runtime/plugin"));
-    }
-
-    nuxt.hook("nitro:config", (nitroConfig) => {
-      nitroConfig.alias = nitroConfig.alias || {};
-      nitroConfig.alias["#storyblok/server"] = resolver.resolve("./runtime/server");
-    });
-    nuxt.options.alias["#storyblok/server"] = resolver.resolve("./runtime/server");
-
-    // Add auto imports
-    const names = [
-      "useStoryblok",
-      "useStoryblokApi",
-      "useStoryblokBridge",
-      "editableField",
-      "renderRichText",
-      "StoryblokRichText",
-      "useStoryblokRichText",
-      "SbRichTextDoc",
-      "SbRichTextImageOptions",
-      "SbRichTextMark",
-      "SbRichTextNode",
-      "SbRichTextProps",
-      "SbRichTextRenderContext",
-      "SbVueRichTextComponentMap",
-      "SbVueRichTextProps",
-      "SbVueRichTextRenderContext",
-    ];
-    for (const name of names) {
-      addImports({ name, as: name, from: "@storyblok/vue" });
-    }
-    if (!nuxt.options.imports.scan) {
-      addImports({
-        name: "useAsyncStoryblok",
-        as: "useAsyncStoryblok",
-        from: resolver.resolve("runtime/composables/useAsyncStoryblok"),
-      });
-    }
-
+    // The generated `components.d.ts` imports the bare "@storyblok/vue". Apps depend only on
+    // `@storyblok/nuxt`, so under pnpm's strict layout TypeScript can't resolve it, and
+    // `StoryblokBlock` and `StoryblokRichText` silently become `any`. Hoisting adds a path alias.
     nuxt.options.typescript.hoist.push("@storyblok/vue");
+
+    for (const name of ["StoryblokBlock", "StoryblokRichText"]) {
+      addComponent({ name, export: name, filePath: "@storyblok/vue" });
+    }
+    addImports(AUTO_IMPORTS.map((name) => ({ name, from: "@storyblok/vue" })));
+    addImports(AUTO_IMPORT_TYPES.map((name) => ({ name, from: "@storyblok/vue", type: true })));
+
+    const { componentsDir, fallbackComponent, warnings } = options;
+    if (componentsDir) {
+      addComponentsDir({ path: componentsDir, pathPrefix: false });
+    } else if (fallbackComponent || warnings !== undefined) {
+      useLogger("@storyblok/nuxt").warn(
+        "`fallbackComponent` and `warnings` are ignored because `componentsDir` is `false`. " +
+          "Pass `fallback` and `warnings` to `createStoryblok()` in your own plugin instead.",
+      );
+    }
+
+    addPluginTemplate({
+      filename: "storyblok-plugin.mjs",
+      getContents: ({ app }) => {
+        if (!componentsDir) return generatePlugin();
+
+        const blocks = selectBlockComponents(
+          app.components,
+          resolveAlias(componentsDir, nuxt.options.alias),
+        );
+        if (fallbackComponent && !blocks.some((c) => c.pascalName === fallbackComponent)) {
+          throw new Error(
+            `[@storyblok/nuxt] \`fallbackComponent\` "${fallbackComponent}" is not a component in ${componentsDir}.`,
+          );
+        }
+        return generatePlugin(blocks, fallbackComponent, warnings);
+      },
+    });
 
     if (options.devtools) {
       nuxt.hook("devtools:customTabs" as NuxtHookName, (iframeTabs: Array<unknown>): void => {

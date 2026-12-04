@@ -1,0 +1,28 @@
+{
+  "name": "@storyblok/playground-vue-integration-tests",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5174 --strictPort",
+    "qa:dev": "vite --port 5174 --strictPort",
+    "qa:stop": "true # intentionally a no-op; Vite exits with the test process",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@storyblok/api-client": "workspace:*",
+    "@storyblok/vue": "workspace:*",
+    "vue": "^3.5.42"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "typescript": "catalog:",
+    "vite": "^6.4.3",
+    "vite-plugin-mkcert": "^1.17.10",
+    "vue-tsc": "catalog:"
+  },
+  "nx": {
+    "projectType": "application"
+  }
+}

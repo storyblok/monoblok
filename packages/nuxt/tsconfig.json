@@ -1,4 +1,6 @@
 {
   "extends": "./.nuxt/tsconfig.json",
-  "include": ["./.nuxt/nuxt.d.ts", "src/**/*", "test/**/*"]
+  "include": ["./.nuxt/nuxt.d.ts", "src/**/*", "test/**/*"],
+  // Fixtures are Nuxt apps with their own generated types.
+  "exclude": ["test/fixtures"]
 }

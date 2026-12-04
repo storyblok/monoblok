@@ -25,9 +25,7 @@ export const IGNORED_EXPORTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Browser entry points that `exports` does not list, such as a plugin a framework module injects. */
-export const EXTRA_ENTRIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "@storyblok/nuxt": { "runtime/plugin": "dist/runtime/plugin.js" },
-};
+export const EXTRA_ENTRIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {};
 
 /** Marks the bundle size PR comment, so CI updates it instead of adding another. */
 export const COMMENT_MARKER = "<!-- monoblok-bundle-size -->";

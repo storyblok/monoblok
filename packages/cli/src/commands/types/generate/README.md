@@ -16,17 +16,24 @@ storyblok types generate --space <spaceId>
 
 ## Options
 
-| Option                          | Description                                                  | Default                 |
-| ------------------------------- | ------------------------------------------------------------ | ----------------------- |
-| `--sf, --separate-files`        | Generate separate type definition files for each component   | `false`                 |
-| `--strict`                      | Enable strict mode with no loose typing                      | `false`                 |
-| `--filename <name>`             | File name for the generated type files                       | `storyblok`             |
-| `--type-prefix <prefix>`        | Prefix to be prepended to all generated component type names | -                       |
-| `--suffix <suffix>`             | Suffix for component names                                   | -                       |
-| `--custom-fields-parser <path>` | Path to the parser file for Custom Field Types               | -                       |
-| `--compiler-options <options>`  | Path to the compiler options from json-schema-to-typescript  | -                       |
-| `--space <spaceId>`             | (Required) The ID of your Storyblok space                    | -                       |
-| `--path <path>`                 | Path to the directory containing your component files        | `.storyblok/components` |
+| Option                          | Description                                                  | Default                                                              |
+| ------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `--sf, --separate-files`        | Generate separate type definition files for each component   | `false`                                                              |
+| `--strict`                      | Enable strict mode with no loose typing                      | `false`                                                              |
+| `--filename <name>`             | File name for the generated type files                       | `storyblok-components`, or `storyblok-schema` with `--target schema` |
+| `--type-prefix <prefix>`        | Prefix to be prepended to all generated component type names | -                                                                    |
+| `--suffix <suffix>`             | Suffix for component names                                   | -                                                                    |
+| `--custom-fields-parser <path>` | Path to the parser file for Custom Field Types               | -                                                                    |
+| `--compiler-options <options>`  | Path to the compiler options from json-schema-to-typescript  | -                                                                    |
+| `--space <spaceId>`             | (Required) The ID of your Storyblok space                    | -                                                                    |
+| `--path <path>`                 | Path to the directory containing your component files        | `.storyblok/components`                                              |
+| `--target <target>`             | `classic`, or `schema` for the new SDK architecture          | `classic`                                                            |
+| `--field-plugins <path>`        | With `--target schema`, module exporting field plugins       | `<path>/schema/schema.ts`                                            |
+
+Refer to the [types generate reference](https://www.storyblok.com/docs/tooling/cli/types/generate)
+for `--target schema`, which reads the blocks from the space (login required) and writes
+`storyblok-schema.d.ts` for `@storyblok/schema`, `@storyblok/api-client`, and the framework SDKs
+built on them.
 
 ## Examples
 

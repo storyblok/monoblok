@@ -1665,6 +1665,14 @@ describe("saveTypesToComponentsFile", () => {
     expect(saveToFile).toHaveBeenCalledWith("/mocked/joined/path", dummyTypes);
   });
 
+  it("should not double the extension when the custom filename already ends in .d.ts", async () => {
+    const dummyTypes = "// types content";
+    await saveTypesToComponentsFile("12345", dummyTypes, { filename: "my-custom-types.d.ts" });
+
+    expect(join).toHaveBeenCalledWith(expect.any(String), "my-custom-types.d.ts");
+    expect(join).not.toHaveBeenCalledWith(expect.any(String), "my-custom-types.d.ts.d.ts");
+  });
+
   it("should save multiple files when separateFiles is true", async () => {
     const dummyFiles = [
       { name: "TestComponent", content: "// TestComponent content" },

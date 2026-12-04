@@ -1,4 +1,4 @@
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import { colorPalette, commands } from "../../../constants";
 import { CommandError, FileSystemError, handleError } from "../../../utils";
 import { type ComponentsData, readComponentsFiles } from "../../components/push/actions";
@@ -9,13 +9,16 @@ import { readDatasourcesFiles } from "../../datasources/push/actions";
 import type { SpaceDatasourcesData } from "../../../commands/datasources/constants";
 import { getUI } from "../../../lib/ui";
 import { getLogger } from "../../../lib/logger/logger";
+import { SCHEMA_ENTRY_RELATIVE_PATH, TYPES_TARGETS } from "./constants";
+import { runSchemaTargetTypes } from "./schema-target";
+import { toDeclarationFileName } from "./filename";
 
 const generateCmd = typesCommand
   .command("generate")
   .description("Generate types d.ts for your component schemas")
   .option(
     "--filename <name>",
-    "Base file name for all component types when generating a single declarations file (e.g. components.d.ts). Ignored when using --separate-files.",
+    "Base file name for all component types when generating a single declarations file (e.g. components.d.ts). Ignored when using --separate-files, except with --target schema, where it names the main file.",
   )
   .option(
     "--sf, --separate-files",
@@ -30,13 +33,56 @@ const generateCmd = typesCommand
     "--compiler-options <options>",
     "path to the compiler options from json-schema-to-typescript",
   )
-  .option("-s, --space <space>", "space ID");
+  .option("-s, --space <space>", "space ID")
+  .addOption(
+    new Option(
+      "--target <target>",
+      "What to generate types for. Use schema for the new SDK architecture (@storyblok/schema, @storyblok/api-client), e.g. @storyblok/react v8",
+    )
+      .choices(TYPES_TARGETS)
+      .default("classic"),
+  )
+  .option(
+    "--field-plugins <path>",
+    `Path to a module exporting your defineFieldPlugin declarations, used with --target schema (default: <path>/${SCHEMA_ENTRY_RELATIVE_PATH})`,
+  );
 
 generateCmd.action(async (options: GenerateTypesOptions, command: Command) => {
   const ui = getUI();
-  ui.title(`${commands.TYPES}`, colorPalette.TYPES, "Generating types...");
-
   const { space, path, verbose, suffix, filename, separateFiles } = command.optsWithGlobals();
+
+  if (options.target === "schema") {
+    await runSchemaTargetTypes({
+      options,
+      globals: { space, path, filename, separateFiles, verbose },
+      getOptionValueSource: (attributeName) => command.getOptionValueSource(attributeName),
+    });
+    return;
+  }
+
+  ui.title(`${commands.TYPES}`, colorPalette.TYPES, "Generating types...");
+  ui.info(
+    "Using @storyblok/react v8, @storyblok/astro, or @storyblok/api-client? " +
+      "Re-run with --target schema for types that work with the new SDK architecture.",
+  );
+  if (options.fieldPlugins !== undefined) {
+    ui.warn("--field-plugins is only used with --target schema, so it is ignored.");
+  }
+  // A typed --target overrides the config's, so this run cannot tell whether the
+  // config's filename was meant for the schema target. Classic is the default, so
+  // users who never pass --target don't see this.
+  if (
+    filename !== undefined &&
+    !separateFiles &&
+    command.getOptionValueSource("filename") === "config" &&
+    command.getOptionValueSource("target") === "cli"
+  ) {
+    ui.warn(
+      `Writing classic types to \`${toDeclarationFileName(filename)}\`, the filename from your config file. ` +
+        'If that config sets target: "schema", this overwrites its schema types. ' +
+        "Pass --filename to write the classic types elsewhere.",
+    );
+  }
 
   if (!space) {
     handleError(

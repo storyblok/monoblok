@@ -110,7 +110,7 @@ Drop scopes or space IDs from that POST to produce a genuinely narrow grant, whi
 to exercise the scoped-credential errors against the real API:
 
 - **Space restriction.** Post a single `space_ids[]`. Any other space then trips the pre-flight
-  guard in `program.ts`, and the API answers
+  guard in `program.ts`; a direct API request answers
   `403 {"error":"This token does not have access to this space"}`.
 - **Insufficient scope.** Dropping `stories:write` alone is not enough: the API treats `publish` as
   implying `write`, and `write` as implying `read`. Drop `stories:write` **and** `stories:publish`

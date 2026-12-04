@@ -114,6 +114,21 @@ describe("stories.iterate()", () => {
     expect(resumed.map((story) => story.id)).toEqual([3, 4, 5, 6]);
   });
 
+  it("should include the API's explanation in a failed page's message", async () => {
+    server.use(
+      http.get(`${SPACE_URL}/stories`, () =>
+        HttpResponse.json({ error: "You hit the limit of 1000 items per page." }, { status: 422 }),
+      ),
+    );
+    const client = createClient();
+
+    const error = await collect(client.stories.iterate()).catch((error: unknown) => error);
+
+    expect(error).toMatchObject({
+      message: expect.stringContaining("You hit the limit of 1000 items per page."),
+    });
+  });
+
   it("should throw the original error when the caller's signal aborts", async () => {
     mockList({ path: "stories", key: "stories", itemCount: 6 });
     const client = createClient();

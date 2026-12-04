@@ -66,10 +66,22 @@ const readCountHeader = (response: Response, name: string): number | undefined =
 
 const isSuccessStatus = (status: number) => status >= 200 && status < 300;
 
+/** The explanation an API error body carries, e.g. `{ "error": "…" }`. */
+const readApiError = (data: unknown): string | undefined =>
+  data !== null &&
+  typeof data === "object" &&
+  "error" in data &&
+  typeof data.error === "string" &&
+  data.error !== ""
+    ? data.error
+    : undefined;
+
 const describeRequestError = (error: ClientError): string => {
-  const { status, statusText } = error.response;
+  const { status, statusText, data } = error.response;
   if (status > 0) {
-    return statusText ? `HTTP ${status} ${statusText}` : `HTTP ${status}`;
+    const explanation = readApiError(data);
+    const summary = statusText ? `HTTP ${status} ${statusText}` : `HTTP ${status}`;
+    return explanation === undefined ? summary : `${summary}: ${explanation}`;
   }
   return error.cause instanceof Error ? error.cause.message : error.message;
 };

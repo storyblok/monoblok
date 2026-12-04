@@ -232,6 +232,41 @@ describe("stories.iterate()", () => {
     expect(resumed.map((story) => story.id)).toEqual([3, 4, 5, 6]);
   });
 
+  it("should include the API's explanation in a failed page's message", async () => {
+    server.use(
+      http.get(STORIES_URL, () =>
+        HttpResponse.json(
+          { error: "The per_page parameter should not exceed 100." },
+          { status: 422 },
+        ),
+      ),
+    );
+    const client = createClient();
+
+    const error = await collect(client.stories.iterate({ query: { per_page: 101 } })).catch(
+      (error: unknown) => error,
+    );
+
+    expect(error).toMatchObject({
+      message: expect.stringContaining("The per_page parameter should not exceed 100."),
+    });
+  });
+
+  it("should keep the access token out of a timed-out page's message", async () => {
+    server.use(
+      http.get(STORIES_URL, async () => {
+        await delay(200);
+        return HttpResponse.json({ stories: [] });
+      }),
+    );
+    const client = createClient({ accessToken: "secret-preview-token", timeout: 20 });
+
+    const error = await collect(client.stories.iterate()).catch((error: unknown) => error);
+
+    expect(error).toBeInstanceOf(PaginationError);
+    expect((error as PaginationError).message).not.toContain("secret-preview-token");
+  });
+
   it("should send the default page size when the query sets none", async () => {
     const requests = mockStories({ storyCount: 3 });
     const client = createClient();

@@ -394,6 +394,22 @@ describe("stories.pages()", () => {
     await walk.return();
   });
 
+  it("should throw the abort reason when the caller's signal aborts with throwOnError", async () => {
+    mockList({ path: "stories", key: "stories", itemCount: 4 });
+    const client = createClient();
+    const controller = new AbortController();
+
+    const walk = client.stories.pages({
+      query: { per_page: 2 },
+      signal: controller.signal,
+      throwOnError: true,
+    });
+    await walk.next();
+    controller.abort();
+
+    await expect(walk.next()).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("should stop when the caller's signal aborts", async () => {
     mockList({ path: "stories", key: "stories", itemCount: 4 });
     const client = createClient();

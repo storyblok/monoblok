@@ -59,6 +59,9 @@ export default defineNuxtModule<ModuleOptions>({
       nuxt.options.vite.optimizeDeps.exclude.push("fsevents");
     }
     nuxt.options.build.transpile.push("@storyblok/vue");
+    // The generated `components.d.ts` imports the bare "@storyblok/vue". Apps depend only on
+    // `@storyblok/nuxt`, so under pnpm's strict layout TypeScript can't resolve it, and
+    // `StoryblokBlock` and `StoryblokRichText` silently become `any`. Hoisting adds a path alias.
     nuxt.options.typescript.hoist.push("@storyblok/vue");
 
     for (const name of ["StoryblokBlock", "StoryblokRichText"]) {

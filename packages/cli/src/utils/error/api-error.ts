@@ -2,7 +2,9 @@ import type { CredentialContext } from "./credential-context";
 import { getCredentialContext } from "./credential-context";
 import { CommandError } from "./command-error";
 import { isSometimesRequiredScopeRefusal, matchCredentialError } from "./credential-hint";
+import { ClientError } from "@storyblok/management-api-client";
 import { FetchError } from "../fetch";
+import { isRecord } from "../object";
 
 export const API_ACTIONS = {
   login: "login",
@@ -171,7 +173,16 @@ export function requestFailure(result: {
   response: { status: number; statusText: string };
 }): unknown {
   const { error, response } = result;
-  return response.status === 0 && error ? error : new FetchError(response.statusText, response);
+  if (response.status === 0 && error) {
+    return error;
+  }
+  // Without `throwOnError`, the client's error carries the response body.
+  const data = error instanceof ClientError ? error.response.data : undefined;
+  return new FetchError(response.statusText, {
+    status: response.status,
+    statusText: response.statusText,
+    data: isRecord(data) ? data : null,
+  });
 }
 
 /** The OAuth token provider's error, thrown as is or wrapped in the client's error. */

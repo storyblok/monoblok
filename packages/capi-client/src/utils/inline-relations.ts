@@ -52,15 +52,6 @@ interface InlineContext<TStory> {
   copies: Map<string, TStory>;
 }
 
-const createInlineContext = <TStory>(
-  relationPaths: RelationPath[],
-  relationMap: ReadonlyMap<string, TStory>,
-): InlineContext<TStory> => ({
-  relationPaths: new Set(relationPaths),
-  relationMap,
-  copies: new Map(),
-});
-
 const inlineStory = <TStory extends Story | StoryWithInlinedRelations>(
   story: TStory,
   depth: number,
@@ -175,7 +166,11 @@ export const inlineStoriesContent = <TStory extends Story | StoryWithInlinedRela
   relationPaths: RelationPath[],
   relationMap: ReadonlyMap<string, TStory>,
 ): Array<TStory> => {
-  const context = createInlineContext(relationPaths, relationMap);
+  const context: InlineContext<TStory> = {
+    relationPaths: new Set(relationPaths),
+    relationMap,
+    copies: new Map(),
+  };
   return stories.map((story) => inlineStory(story, 0, context));
 };
 

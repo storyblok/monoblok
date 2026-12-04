@@ -57,6 +57,21 @@ describe("logout with an OAuth login", () => {
     expect(output.warn).not.toHaveBeenCalled();
   });
 
+  it("should revoke the login another process renewed while logout waited for it", async () => {
+    const lock = `${oauthPath()}.lock`;
+    vol.mkdirSync(lock);
+    captureOutput();
+
+    const loggingOut = logout();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    seedOAuthSession({ region: "us", tokens: { refresh_token: "sb_ort_renewed" } });
+    vol.rmdirSync(lock);
+    await loggingOut;
+
+    expect(revokeRequests.map((body) => body.get("token"))).toEqual(["sb_ort_renewed"]);
+    expect(vol.existsSync(oauthPath())).toBe(false);
+  });
+
   it("should still delete the login when Storyblok cannot revoke it", async () => {
     server.use(
       http.post(

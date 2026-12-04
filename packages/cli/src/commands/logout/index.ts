@@ -4,7 +4,8 @@ import { getProgram } from "../../program";
 import { handleError } from "../../utils";
 import { session } from "../../session";
 import { getUI } from "../../lib/ui";
-import { deleteOAuthSession, hasOAuthSession, readOAuthSession } from "../../lib/oauth/store";
+import type { OAuthSession } from "../../lib/oauth/store";
+import { deleteOAuthSession, hasOAuthSession } from "../../lib/oauth/store";
 import { revokeToken } from "../../lib/oauth/token-endpoint";
 
 const program = getProgram(); // Get the shared singleton instance
@@ -43,8 +44,9 @@ const describeRemainingLogins = async (envLogin: boolean): Promise<string | unde
 // Revoking ends the grant in Storyblok, so copies of the tokens stop working too. It is best
 // effort: the local logout goes ahead either way.
 // Returns why revoking failed, if it did.
-const revokeOAuthLogin = async (): Promise<string | undefined> => {
-  const oauthSession = await readOAuthSession();
+const revokeOAuthLogin = async (
+  oauthSession: OAuthSession | undefined,
+): Promise<string | undefined> => {
   if (!oauthSession) {
     return undefined;
   }
@@ -69,8 +71,7 @@ export const logoutCommand = program
       }
       let revokeFailure: string | undefined;
       if (state.authType === "oauth") {
-        revokeFailure = await revokeOAuthLogin();
-        await deleteOAuthSession();
+        revokeFailure = await deleteOAuthSession(revokeOAuthLogin);
       } else {
         await removeAllCredentials();
       }

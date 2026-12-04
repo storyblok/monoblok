@@ -289,6 +289,8 @@ export const createCommand = program
           userData = user;
         } catch {
           ui.error("Failed to fetch user info. Your session may have expired.");
+          // Errors from here on concern the new login, not the session's credential.
+          setCredentialContext(undefined);
           const loginResult = await promptForLogin(verbose);
           if (!loginResult) {
             ui.br();
@@ -305,8 +307,6 @@ export const createCommand = program
           if (refusesRequestedRegion(retryState)) {
             return;
           }
-          // The new login may be another kind of credential than the session's.
-          setCredentialContext(undefined);
           const retryCredential = sessionCredential(retryState);
           try {
             const user = await getUser(retryCredential!, retryState.region!);

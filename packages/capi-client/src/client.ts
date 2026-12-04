@@ -697,6 +697,11 @@ export const createApiClientBase = <
     ) {
       return { versions };
     }
+    // Links teach no `cv` while none is known, so they wait for another read's discovery but
+    // never start one.
+    if (!cvDiscovery && cdnResourceOf(path) === LINKS_RESOURCE) {
+      return { versions };
+    }
     if (cvDiscovery) {
       await waitForCvDiscovery(cvDiscovery);
       // Still unknown after a failed, slow or cv-less discovery: go out unpinned rather than

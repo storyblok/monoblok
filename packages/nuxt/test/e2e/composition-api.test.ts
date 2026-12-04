@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { $fetch, setup } from "@nuxt/test-utils/e2e";
+import { $fetch, fetch, setup } from "@nuxt/test-utils/e2e";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -55,5 +55,10 @@ describe("@storyblok/nuxt playground (Composition API)", async () => {
     const html = await $fetch<string>("/client-only");
     expect(html).toContain('data-test="client-only-page"');
     expect(html).not.toContain('data-test="viewport-width"');
+  });
+
+  it("should answer an unknown slug with a 404", async () => {
+    const response = await fetch("/vue/this-story-does-not-exist");
+    expect(response.status).toBe(404);
   });
 });

@@ -11,8 +11,8 @@ const { data, error } = await useAsyncData(`story:${path}`, async () => {
 	// such as 404 for a missing story.
 	if (!data) {
 		throw createError({
-			statusCode: error?.response.status || 502,
-			statusMessage: error?.message,
+			status: error?.response.status || 502,
+			statusText: error?.message,
 		});
 	}
 	return data.story;
@@ -21,8 +21,8 @@ const { data, error } = await useAsyncData(`story:${path}`, async () => {
 // Shows Nuxt's error page with the API's status.
 if (error.value) {
 	throw createError({
-		statusCode: error.value.statusCode,
-		statusMessage: error.value.statusMessage,
+		status: error.value.status,
+		statusText: error.value.statusText,
 		fatal: true,
 	});
 }

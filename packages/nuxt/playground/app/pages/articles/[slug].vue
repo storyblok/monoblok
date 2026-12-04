@@ -1,6 +1,13 @@
 <script setup lang="ts">
 const route = useRoute();
-const { story } = await useStory(`vue/articles/${route.params.slug}`);
+const { story, error } = await useStory(`vue/articles/${route.params.slug}`);
+
+if (error.value) {
+  throw createError({
+    status: error.value.status,
+    statusText: error.value.statusText,
+  });
+}
 </script>
 
 <template>

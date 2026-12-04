@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { NuxtLink } from "#components";
 
-const { story } = await useStory("vue/test-richtext");
+const { story, error } = await useStory("vue/test-richtext");
+
+if (error.value) {
+  throw createError({
+    status: error.value.status,
+    statusText: error.value.statusText,
+  });
+}
+
 const richText = computed(() => {
   const field = story.value?.content?.richText;
   return isRichTextDoc(field) ? field : undefined;

@@ -1048,13 +1048,25 @@ const slug = useRoute().params.slug;
 const path = slug && slug.length > 0 ? slug.join("/") : "home";
 
 const apiClient = useStoryblokClient();
-const { data } = await useAsyncData(`story:${path}`, async () => {
+const { data, error } = await useAsyncData(`story:${path}`, async () => {
   const { data, error } = await apiClient.stories.get(path, {
     query: { version: "draft" },
   });
-  if (!data) throw error;
+  if (!data) {
+    throw createError({
+      status: error?.response.status || 502,
+      statusText: error?.message,
+    });
+  }
   return data.story;
 });
+
+if (error.value) {
+  throw createError({
+    status: error.value.status,
+    statusText: error.value.statusText,
+  });
+}
 
 const story = useStoryblokState(data);
 </script>
@@ -1066,6 +1078,11 @@ const story = useStoryblokState(data);
 
 The story renders on the server, and `useStoryblokState()` applies changes from the Visual Editor in
 the browser.
+
+When a request fails, throw `createError()` with the status from `error.response.status`, so an
+unknown slug answers with a 404. Nuxt reads the status only from a top-level `status`, so a
+`ClientError` thrown as is becomes a 500. A failure without an HTTP response has status `0` and
+becomes a 502.
 
 <Aside type="caution">
   Call `useStoryblokState()` synchronously in `setup`. Inside a composable, call it before any `await`: Nuxt restores the component instance only after a
@@ -1085,7 +1102,12 @@ export const useStory = async (slug: string, resolveRelations: string[] = []) =>
         ...(resolveRelations.length ? { resolve_relations: resolveRelations.join(",") } : {}),
       },
     });
-    if (!data) throw error;
+    if (!data) {
+      throw createError({
+        status: error?.response.status || 502,
+        statusText: error?.message,
+      });
+    }
     return data.story;
   });
 
@@ -1108,7 +1130,7 @@ export default defineEventHandler(async (event) => {
   const apiClient = createApiClient({ accessToken: useRuntimeConfig(event).storyblokAccessToken });
   const { data, error } = await apiClient.stories.get("home", { query: { version: "draft" } });
   if (!data) {
-    throw createError({ statusCode: 502, statusMessage: error?.message });
+    throw createError({ status: 502, statusText: error?.message });
   }
   return { story: data.story };
 });
@@ -1401,14 +1423,19 @@ const { data, error } = await useAsyncData("story:home", async () => {
   const { data, error } = await apiClient.stories.get("home", {
     query: { version: "draft", resolve_relations: "featured-articles.posts" },
   });
-  if (!data) throw error;
+  if (!data) {
+    throw createError({
+      status: error?.response.status || 502,
+      statusText: error?.message,
+    });
+  }
   return data.story;
 });
 
 if (error.value) {
   throw createError({
-    statusCode: error.value.statusCode,
-    statusMessage: error.value.statusMessage,
+    status: error.value.status,
+    statusText: error.value.statusText,
   });
 }
 
@@ -1477,7 +1504,7 @@ export default defineEventHandler(async (event) => {
   const apiClient = createApiClient({ accessToken: useRuntimeConfig(event).storyblokAccessToken });
   const { data, error } = await apiClient.stories.get("home", { query: { version: "draft" } });
   if (!data) {
-    throw createError({ statusCode: 502, statusMessage: error?.message });
+    throw createError({ status: 502, statusText: error?.message });
   }
   return { story: data.story };
 });

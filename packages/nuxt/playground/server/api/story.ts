@@ -3,7 +3,7 @@ export default defineEventHandler(async (event) => {
     query: { version: "draft" },
   });
   if (!data) {
-    throw createError({ statusCode: 502, statusMessage: error?.message ?? "Story not found" });
+    throw createError({ status: 502, statusText: error?.message ?? "Story not found" });
   }
   return { story: data.story };
 });

@@ -10,7 +10,7 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 describe("links.list()", () => {
-  it("should send later requests with the cv a cache-busting links request was redirected to", async () => {
+  it("should not learn the cv a cache-busting links request was redirected to", async () => {
     const CURRENT_CV = "2000";
     const storyUrls: string[] = [];
     server.use(
@@ -34,7 +34,7 @@ describe("links.list()", () => {
     await client.links.list({ query: { cv: 9_999_999_999 } });
     await client.stories.list();
 
-    expect(new URL(storyUrls[0] ?? "").searchParams.get("cv")).toBe(CURRENT_CV);
+    expect(new URL(storyUrls[0] ?? "").searchParams.has("cv")).toBe(false);
   });
 
   it("should keep caching after a query parameter name smuggles in a cv", async () => {
@@ -111,43 +111,15 @@ describe("links.list()", () => {
       return { state, linkUrls, client: createApiClient({ accessToken }) };
     };
 
-    it("should send the cv it was redirected to on the next request", async () => {
+    it("should not learn the cv it was redirected to", async () => {
       const { linkUrls, client } = setup("links-only-learn-token");
 
       await client.links.list();
       await client.links.list({ query: { starts_with: "blog/" } });
 
-      // The first request is redirected and followed; the second goes out with the cv.
-      expect(linkUrls).toHaveLength(3);
-      expect(new URL(linkUrls[2] ?? "").searchParams.get("cv")).toBe("2000");
-    });
-
-    it("should refetch after a space poll notices a publish", async () => {
-      const { state, linkUrls, client } = setup("links-only-poll-token");
-
-      await client.links.list();
-      await client.spaces.get();
-      await client.links.list();
-      expect(linkUrls).toHaveLength(2);
-
-      state.currentCv = 3000; // content was published
-      await client.spaces.get();
-      await client.links.list();
-
+      // Both requests go out without a cv and are redirected to the current one.
       expect(linkUrls).toHaveLength(4);
-      expect(new URL(linkUrls[3] ?? "").searchParams.get("cv")).toBe("3000");
-    });
-
-    it("should refetch after a redirect reveals a publish", async () => {
-      const { state, linkUrls, client } = setup("links-only-redirect-token");
-
-      await client.links.list();
-      state.currentCv = 3000; // content was published
-      await client.links.list({ query: { cv: 9_999_999_999 } });
-      await client.links.list();
-
-      expect(linkUrls).toHaveLength(5);
-      expect(new URL(linkUrls[4] ?? "").searchParams.get("cv")).toBe("3000");
+      expect(new URL(linkUrls[2] ?? "").searchParams.has("cv")).toBe(false);
     });
   });
 

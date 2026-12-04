@@ -1027,7 +1027,7 @@ describe("cache and cv", () => {
     let currentCv = 1;
     let requestCount = 0;
     server.use(
-      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+      http.get("https://api.storyblok.com/v2/cdn/stories", ({ request }) => {
         // The edge holds only the current cv and redirects any other.
         const url = new URL(request.url);
         if (url.searchParams.get("cv") !== String(currentCv)) {
@@ -1035,26 +1035,18 @@ describe("cache and cv", () => {
           return HttpResponse.redirect(url.toString(), 301);
         }
         requestCount++;
-        return HttpResponse.json({ links: {} });
+        return HttpResponse.json({ stories: [], cv: currentCv });
       }),
     );
     const client = createApiClient({
       accessToken: "test-token",
     });
 
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 1 },
-    });
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 1 },
-    });
+    await client.stories.list({ query: { page: 1 } });
+    await client.stories.list({ query: { page: 1 } });
     currentCv = 2; // content was published
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 2 },
-    });
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 1 },
-    });
+    await client.stories.list({ query: { page: 2 } });
+    await client.stories.list({ query: { page: 1 } });
 
     expect(requestCount).toBe(3);
   });

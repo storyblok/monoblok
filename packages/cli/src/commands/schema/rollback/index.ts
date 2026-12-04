@@ -12,7 +12,7 @@ import { schemaCommand } from "../command";
 import { fetchRemoteSchema } from "../actions";
 import { saveChangeset } from "../changeset";
 import { displayPath } from "../utils";
-import { renameRepair } from "../rename-block";
+import { renameRepair, shellQuote } from "../rename-block";
 import type { SchemaRollbackOptions } from "./constants";
 import {
   assertRollbackApplicable,
@@ -237,6 +237,11 @@ schemaCommand
         });
       } catch (error) {
         rollbackSpinner.failed("Failed to apply rollback");
+        const rollBackCommand = (file: string) =>
+          `storyblok schema rollback ${shellQuote(displayPath(file, basePath))} --space ${space}${basePath ? ` --path ${shellQuote(basePath)}` : ""}`;
+        ui.warn(
+          `The rollback stopped partway. Rollback changeset ${basename(rollbackChangesetPath)} records the changes it applied, and --latest now selects it. To finish the rollback, run ${rollBackCommand(resolvedFile)}. To undo the applied changes, run ${rollBackCommand(rollbackChangesetPath)}.`,
+        );
         throw error;
       }
 

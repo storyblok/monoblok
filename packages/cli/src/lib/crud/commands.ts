@@ -7,6 +7,7 @@ import { session } from "../../session";
 import { notLoggedInMessage } from "../../utils/auth";
 import { EXIT_CODE_USAGE_ERROR, isPromptCancellation } from "../../utils/error";
 import { getReporter } from "../reporter/reporter";
+import { recordTelemetryError } from "../telemetry/run";
 import { MalformedInputError, readRecords } from "../pipe/input";
 import type { InputRecord } from "../pipe/input";
 import { SECRET_CHANGED } from "../pipe";
@@ -132,6 +133,7 @@ function action<T extends ResourceRecord, Args extends unknown[]>(
       await run(scrubber, ...args);
     } catch (maybeError) {
       if (maybeError instanceof Error && isPromptCancellation(maybeError)) {
+        recordTelemetryError(maybeError);
         getUI().info(CANCELED);
         return;
       }

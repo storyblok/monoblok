@@ -109,8 +109,10 @@ describe("stories.iterate()", () => {
     expect((error as PaginationError).cause).toBeInstanceOf(ClientError);
 
     mockList({ path: "stories", key: "stories", itemCount: 6 });
-    const { page } = error as PaginationError;
-    const resumed = await collect(client.stories.iterate({ query: { per_page: 2, page } }));
+    const { resumePage } = error as PaginationError;
+    const resumed = await collect(
+      client.stories.iterate({ query: { per_page: 2, page: resumePage } }),
+    );
     expect(resumed.map((story) => story.id)).toEqual([3, 4, 5, 6]);
   });
 

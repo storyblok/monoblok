@@ -1,6 +1,7 @@
 import { OAUTH_LOGIN_SCOPES } from "../../lib/oauth/constants";
 import type { RegionCode } from "../../constants";
 import type { CredentialContext } from "./credential-context";
+import { isRecord } from "../object";
 
 // 403 `error` bodies the Management API returns for a credential it refuses. An endpoint that
 // accepts any of several scopes names them all: "Insufficient scope: a or b is required".
@@ -9,10 +10,14 @@ const UNSUPPORTED_TOKEN_TYPE = "This endpoint does not support this token type";
 const SPACE_RESTRICTED = "This token is restricted to specific spaces";
 const SPACE_NOT_ALLOWED = "This token does not have access to this space";
 
-const readServerError = (body: unknown): string | undefined =>
-  typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
-    ? body.error
-    : undefined;
+// Most endpoints answer `{ error: "…" }`; semantic search nests it as `{ error: { message } }`.
+const readServerError = (body: unknown): string | undefined => {
+  const error = isRecord(body) ? body.error : undefined;
+  if (typeof error === "string") {
+    return error;
+  }
+  return isRecord(error) && typeof error.message === "string" ? error.message : undefined;
+};
 
 // The API asks for these only on some requests, such as publishing, so the rest of a run still
 // succeeds without them.

@@ -34,6 +34,7 @@ export interface FetchOptions {
   body?: any;
   maxRetries?: number;
   baseDelay?: number;
+  signal?: AbortSignal;
 }
 
 export async function customFetch<T>(

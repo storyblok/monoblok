@@ -3,7 +3,15 @@ import type { Middleware } from "./generated/mapi/client/utils.gen";
 import { createClient, createConfig } from "./generated/mapi/client";
 import { getManagementBaseUrl, getRegion } from "@storyblok/region-helper";
 import type { Region } from "@storyblok/region-helper";
-import type { RetryOptions } from "ky";
+import ky from "ky";
+import type {
+  AfterResponseHook,
+  BeforeRequestHook,
+  Input,
+  KyInstance,
+  Options,
+  RetryOptions,
+} from "ky";
 import type { Block } from "./generated/types/block";
 import { ClientError } from "./error";
 import type { RateLimitConfig } from "./utils/rate-limit";
@@ -86,6 +94,14 @@ export interface MapiResourceDeps<DefaultThrowOnError extends boolean = false> {
   ) => Promise<ApiResponse<TData, ThrowOnError>>;
 }
 
+export interface TokenProviderContext {
+  /**
+   * Set when the API rejected this token as unknown, expired or revoked. Return a different
+   * token to retry the request once with it, or the same one to fail the request.
+   */
+  rejectedToken?: string;
+}
+
 type TokenConfig =
   | {
       /** Personal access token for authentication. */
@@ -94,8 +110,11 @@ type TokenConfig =
     }
   | {
       personalAccessToken?: never;
-      /** OAuth bearer token for authentication. */
-      oauthToken: string;
+      /**
+       * OAuth bearer token for authentication, or a function resolving one before every
+       * request, for tokens that expire while the client is in use.
+       */
+      oauthToken: string | ((context: TokenProviderContext) => string | Promise<string>);
     }
   | {
       personalAccessToken?: undefined;
@@ -154,14 +173,31 @@ export type ManagementApiClientConfig<ThrowOnError extends boolean = false> = To
 // Client factory
 // ---------------------------------------------------------------------------
 
+// The API answers every token it cannot accept (unknown, expired, revoked) with exactly this
+// body. Other 401s, e.g. for a space that requires 2FA, name their cause.
+const isRejectedToken = async (response: Response): Promise<boolean> => {
+  try {
+    const body: unknown = await response.json();
+    return (
+      typeof body === "object" && body !== null && "error" in body && body.error === "Unauthorized"
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** ky's own default when `retry` sets no `limit`. */
+const DEFAULT_KY_RETRY_LIMIT = 2;
+
+const asBearer = (token: string): string =>
+  token.startsWith("Bearer ") ? token : `Bearer ${token}`;
+
 function getAuthorizationHeader(config: ManagementApiClientConfig<boolean>): string | undefined {
   if (config.personalAccessToken) {
     return config.personalAccessToken;
   }
-  if (config.oauthToken) {
-    return config.oauthToken.startsWith("Bearer ")
-      ? config.oauthToken
-      : `Bearer ${config.oauthToken}`;
+  if (typeof config.oauthToken === "string" && config.oauthToken) {
+    return asBearer(config.oauthToken);
   }
   return undefined;
 }
@@ -190,6 +226,117 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
 
   const throttleManager = createThrottleManager(rateLimit ?? {});
   const authHeader = getAuthorizationHeader(config);
+  const provideToken = typeof config.oauthToken === "function" ? config.oauthToken : undefined;
+
+  // ky runs the hooks inside its retry loop, which would otherwise retry a failed token
+  // resolution, e.g. an ended OAuth login, as if it were a network error.
+  const tokenFailures = new WeakSet<object>();
+  const resolveToken = async (context: TokenProviderContext): Promise<string> => {
+    try {
+      const token = await provideToken?.(context);
+      if (typeof token !== "string" || token === "") {
+        throw new TypeError("The oauthToken function must return a non-empty string.");
+      }
+      return token;
+    } catch (error) {
+      if (error instanceof Error) {
+        tokenFailures.add(error);
+      }
+      throw error;
+    }
+  };
+
+  // Every attempt of one call, retries included, shares its state.
+  type CallState = {
+    sentToken?: string;
+    renewedToken?: string;
+    askedForRenewal?: boolean;
+    retriedWithRenewedToken?: boolean;
+  };
+
+  // Resolves the token after admission: a request can wait in the rate-limit queue for
+  // longer than a token stays valid.
+  const admitWithToken =
+    (state: CallState, admit: boolean): BeforeRequestHook =>
+    async (request) => {
+      if (admit) {
+        await throttleManager.beforeRequest(request);
+      }
+      try {
+        const token = state.renewedToken ?? (await resolveToken({}));
+        state.renewedToken = undefined;
+        request.headers.set("Authorization", asBearer(token));
+        state.sentToken = token;
+      } catch (error) {
+        await throttleManager.abandon(request);
+        throw error;
+      }
+    };
+
+  // A token can be revoked before it expires, e.g. when another process rotates it, so a
+  // rejected token gives the provider one chance to hand out another. This runs after the
+  // attempt's timeout has stopped, so waiting for the renewal cannot time the request out.
+  const retryWithRenewedToken =
+    (state: CallState): AfterResponseHook =>
+    async (_request, _options, response) => {
+      const rejectedToken = state.sentToken;
+      if (
+        response.status !== 401 ||
+        !rejectedToken ||
+        state.askedForRenewal ||
+        !(await isRejectedToken(response))
+      ) {
+        return;
+      }
+      state.askedForRenewal = true;
+      const renewedToken = await resolveToken({ rejectedToken });
+      if (renewedToken === rejectedToken) {
+        return;
+      }
+      state.renewedToken = renewedToken;
+      state.retriedWithRenewedToken = true;
+      return ky.retry({ delay: 0, code: "TOKEN_RENEWED" });
+    };
+
+  // Applied per call rather than as client options, so `fetchOptions` that replace `retry`
+  // or `hooks` for one request keep the token handling. The token hook goes first, because
+  // a hook returning a request or response makes ky skip the hooks after it.
+  const withTokenProvider = (options: Options = {}): Options => {
+    const state: CallState = {};
+    const retry: RetryOptions =
+      typeof options.retry === "number" ? { limit: options.retry } : (options.retry ?? {});
+    const failureRetryLimit = retry.limit ?? DEFAULT_KY_RETRY_LIMIT;
+    const hooks = options.hooks ?? {};
+    const callHooks = (hooks.beforeRequest ?? []).filter(
+      (hook) => hook !== throttleManager.beforeRequest,
+    );
+    // A call that passes its own hooks drops the admission hook; `wrapFetch` admits it then.
+    const admit = callHooks.length < (hooks.beforeRequest ?? []).length;
+    return {
+      ...options,
+      hooks: {
+        ...hooks,
+        beforeRequest: [admitWithToken(state, admit), ...callHooks],
+        afterResponse: [retryWithRenewedToken(state), ...(hooks.afterResponse ?? [])],
+      },
+      retry: {
+        ...retry,
+        // The renewal retry must not depend on, or use up, the retries configured for failures.
+        limit: failureRetryLimit + 1,
+        shouldRetry: (retryState) => {
+          const failureRetries = retryState.retryCount - (state.retriedWithRenewedToken ? 1 : 0);
+          return tokenFailures.has(retryState.error) || failureRetries > failureRetryLimit
+            ? false
+            : retry.shouldRetry?.(retryState);
+        },
+      },
+    };
+  };
+
+  const kyWithTokenProvider: KyInstance = Object.assign(
+    (input: Input, options?: Options) => ky(input, withTokenProvider(options)),
+    ky,
+  );
 
   const client: Client = createClient(
     createConfig({
@@ -202,6 +349,7 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
       // serialized as a nested hash (`filter_query[field][op]=value`).
       querySerializer,
       throwOnError,
+      ...(provideToken ? { ky: kyWithTokenProvider } : {}),
       kyOptions: {
         throwHttpErrors: true,
         timeout,

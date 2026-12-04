@@ -1,15 +1,19 @@
+import { removeAllCredentials } from "../../creds";
 import {
   CommandError,
   handleError,
   isRegion,
   requireAuthentication,
+  sessionCredential,
   toHumanReadable,
 } from "../../utils";
-import { colorPalette, commands, type RegionCode, regions } from "../../constants";
-import { performInteractiveLogin } from "../login/helpers";
+import { colorPalette, commands, type RegionCode, regionNames, regions } from "../../constants";
+import { type InteractiveLoginResult, performInteractiveLogin } from "../login/helpers";
 import { getProgram } from "../../program";
 import type { CreateOptions } from "./constants";
+import type { SessionState } from "../../session";
 import { session } from "../../session";
+import { configureMapiClientForSession } from "../../session-client";
 import { confirm, input, select } from "@inquirer/prompts";
 import {
   fetchBlueprintRepositories,
@@ -24,6 +28,13 @@ import { createSpace, type SpaceCreate, type SpaceCreateQuery } from "../spaces"
 import type { User } from "../user/actions";
 import { getUser } from "../user/actions";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
+import { loginCommandFor } from "../../lib/oauth/space-guard";
+
+const describeRegion = (region: RegionCode): string => `${regionNames[region]} (${region})`;
+
+const oauthRegionMismatchMessage = (requested: RegionCode, loginRegion: RegionCode): string =>
+  `Cannot create a space in region "${requested}": with an OAuth login, the CLI creates new spaces in the region you logged in to, ${describeRegion(loginRegion)}. ` +
+  `To create it in ${describeRegion(requested)}, run \`storyblok logout\`, then \`${loginCommandFor(requested)}\`. Or drop \`--region\` to create it in ${describeRegion(loginRegion)}.`;
 
 // Helper to show next steps and project ready message
 function showNextSteps(technologyTemplate: string, finalProjectPath: string) {
@@ -38,9 +49,7 @@ function showNextSteps(technologyTemplate: string, finalProjectPath: string) {
 }
 
 // Helper to handle interactive login prompt
-async function promptForLogin(
-  verbose: boolean,
-): Promise<{ token: string; region: RegionCode } | null> {
+async function promptForLogin(verbose: boolean): Promise<InteractiveLoginResult | null> {
   const ui = getUI();
   try {
     ui.br();
@@ -109,9 +118,21 @@ export const createCommand = program
 
     const { state, initializeSession } = session();
 
-    // Declare these outside to be used throughout the function
-    let password: string | undefined;
     let region: RegionCode | undefined;
+    // Space creation uses the login's region, so `--region` must match it.
+    const refusesRequestedRegion = (loginState: SessionState): boolean => {
+      if (!options.region || options.region === region) {
+        return false;
+      }
+      handleError(
+        new CommandError(
+          loginState.authType === "oauth" && region
+            ? oauthRegionMismatchMessage(options.region, region)
+            : `Cannot create space in region "${options.region}". Your account is configured for region "${region}". Space creation must use your account's region.`,
+        ),
+      );
+      return true;
+    };
 
     // Get region from session for fallback (even when using --token)
     if (state.region) {
@@ -128,35 +149,19 @@ export const createCommand = program
         }
         // Re-initialize session after login
         await initializeSession();
+        configureMapiClientForSession(session().state);
       }
 
-      // After authentication check, password and region are guaranteed to be defined
-      const authenticatedState = state as {
-        isLoggedIn: true;
-        password: string;
-        region: RegionCode;
-        login?: string;
-        envLogin?: boolean;
-      };
-      password = authenticatedState.password;
-      region = authenticatedState.region;
+      region = state.region ?? region;
 
       // Validate that user-provided region matches their account region when creating a space
       // This check happens early before any project scaffolding
-      if (options.region && options.region !== region) {
-        handleError(
-          new CommandError(
-            `Cannot create space in region "${options.region}". Your account is configured for region "${region}". Space creation must use your account's region.`,
-          ),
-        );
+      if (refusesRequestedRegion(state)) {
         return;
       }
-    } else if (state.isLoggedIn && state.password) {
-      // If using --token or --skip-space but user is logged in, still get their credentials for getMapiClient
-      password = state.password;
-      if (state.region) {
-        region = state.region;
-      }
+    } else if (state.isLoggedIn && state.region) {
+      // If using --token or --skip-space but user is logged in, keep their region.
+      region = state.region;
     }
 
     let activeSpinner: CLISpinner | null = null;
@@ -272,10 +277,11 @@ export const createCommand = program
       }
       try {
         try {
-          // At this point, password and region are guaranteed to be defined because:
-          // 1. We're not in the token branch (which returns early)
-          // 2. Authentication was required and completed
-          const user = await getUser(password!, region!);
+          const credential = sessionCredential(state);
+          if (!credential) {
+            throw new Error("No credential found");
+          }
+          const user = await getUser(credential, region!);
           if (!user) {
             throw new Error("User data is undefined");
           }
@@ -287,11 +293,20 @@ export const createCommand = program
             ui.br();
             return;
           }
-          // Re-initialize session and retry fetching user
+          // The rejected stored token would otherwise take precedence over the new OAuth login.
+          if (loginResult.authType === "oauth" && state.authType === "pat" && !state.envLogin) {
+            await removeAllCredentials();
+          }
           await initializeSession();
-          const { password: newPassword, region: newRegion } = session().state;
+          const retryState = session().state;
+          configureMapiClientForSession(retryState);
+          region = retryState.region ?? region;
+          if (refusesRequestedRegion(retryState)) {
+            return;
+          }
+          const retryCredential = sessionCredential(retryState);
           try {
-            const user = await getUser(newPassword!, newRegion!);
+            const user = await getUser(retryCredential!, retryState.region!);
             if (!user) {
               throw new Error("User data is undefined");
             }

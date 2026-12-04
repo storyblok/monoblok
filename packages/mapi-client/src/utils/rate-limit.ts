@@ -55,6 +55,11 @@ export interface ThrottleManager {
    */
   beforeRequest: (request: Request) => Promise<void>;
   /**
+   * Releases the slot `beforeRequest` admitted for a request that fails before
+   * it is sent, e.g. in a later hook, and so never reaches `wrapFetch`.
+   */
+  abandon: (request: Request) => Promise<void>;
+  /**
    * Wraps `fetch` so the limiter observes and releases every HTTP request —
    * retries included — and admits the ones `beforeRequest` did not.
    */
@@ -143,6 +148,14 @@ function createManager(limiter: RateLimiter, limit: number): ThrottleManager {
     execute: (fn) => fn(),
     beforeRequest: async (request) => {
       admitted.set(request, await admit(request.url));
+    },
+    abandon: async (request) => {
+      const context = admitted.get(request);
+      if (!context) {
+        return;
+      }
+      admitted.delete(request);
+      await report(() => limiter.release?.(context));
     },
     wrapFetch: (fetchFn) => async (input, init) => {
       // Queueing here would count against the request timeout, so admission

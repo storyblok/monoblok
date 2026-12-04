@@ -5,7 +5,6 @@ import chalk from "chalk";
 
 type AuthenticatedSessionState = SessionState & {
   isLoggedIn: true;
-  password: NonNullable<SessionState["password"]>;
   region: NonNullable<SessionState["region"]>;
 };
 
@@ -14,6 +13,21 @@ export function notLoggedInMessage(
   highlight: (command: string) => string = (command) => command,
 ): string {
   return `You are currently not logged in. Please run ${highlight("storyblok login")} to authenticate, or ${highlight("storyblok signup")} to sign up.`;
+}
+
+/** A credential the management API client can authenticate with. */
+export type ApiCredential =
+  | { personalAccessToken: string }
+  | { oauthToken: NonNullable<SessionState["oauthTokenProvider"]> };
+
+export function sessionCredential(state: SessionState): ApiCredential | undefined {
+  if (state.authType === "oauth" && state.oauthTokenProvider) {
+    return { oauthToken: state.oauthTokenProvider };
+  }
+  if (state.password) {
+    return { personalAccessToken: state.password };
+  }
+  return undefined;
 }
 
 /**
@@ -26,7 +40,9 @@ export function requireAuthentication(
   state: SessionState,
   verbose = false,
 ): state is AuthenticatedSessionState {
-  if (!state.isLoggedIn || !state.password || !state.region) {
+  const hasCredential =
+    Boolean(state.password) || (state.authType === "oauth" && Boolean(state.oauthTokenProvider));
+  if (!state.isLoggedIn || !hasCredential || !state.region) {
     handleError(
       new CommandError(notLoggedInMessage((command) => chalk.hex(colorPalette.PRIMARY)(command))),
       verbose,

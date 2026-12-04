@@ -5,6 +5,7 @@ import {
 } from "@storyblok/management-api-client";
 
 import { getActiveConfig } from "./lib/config";
+import { routeToSpaceRegion } from "./lib/oauth/space-region";
 
 let instance: ManagementApiClient | null = null;
 let storedConfig: ManagementApiClientConfig | null = null;
@@ -13,15 +14,30 @@ function configsAreEqual(
   config1: ManagementApiClientConfig,
   config2: ManagementApiClientConfig,
 ): boolean {
-  return JSON.stringify(config1) === JSON.stringify(config2);
+  const keys = new Set([...Object.keys(config1), ...Object.keys(config2)]);
+  return [...keys].every((key) => {
+    const value1 = config1[key as keyof ManagementApiClientConfig];
+    const value2 = config2[key as keyof ManagementApiClientConfig];
+    // JSON.stringify drops functions, which would make every token provider look
+    // identical and hand back a client bound to the previous session's credential.
+    if (typeof value1 === "function" || typeof value2 === "function") {
+      return value1 === value2;
+    }
+    return JSON.stringify(value1) === JSON.stringify(value2);
+  });
 }
 
 export function createMapiClient(options: ManagementApiClientConfig) {
   const { api } = getActiveConfig();
-  return createManagementApiClient({
+  const client = createManagementApiClient({
     ...options,
     rateLimit: options.rateLimit ?? (api.rateLimit > 0 ? api.rateLimit : false),
   });
+  // One OAuth grant can cover spaces in several regions.
+  if (options.oauthToken && options.region && !options.baseUrl) {
+    client.interceptors.request.use(routeToSpaceRegion(options.region));
+  }
+  return client;
 }
 
 export function getMapiClient(options?: ManagementApiClientConfig) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cdnResourceOf,
   createCacheKey,
   isDraftRequest,
   isSpacesMeRequest,
@@ -155,5 +156,13 @@ describe("createCacheKey with a trailing slash", () => {
     expect(createCacheKey("GET", "/v2/cdn/stories/", { version: "published" }, "tid")).toBe(
       createCacheKey("GET", "/v2/cdn/stories", { version: "published" }, "tid"),
     );
+  });
+});
+
+describe("cdnResourceOf", () => {
+  it("should name the resource without its id or query string", () => {
+    expect(cdnResourceOf("/v2/cdn/stories/home")).toBe("stories");
+    expect(cdnResourceOf("v2/cdn/datasources?dimension=de")).toBe("datasources");
+    expect(cdnResourceOf("/v2/cdn/links/")).toBe("links");
   });
 });

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { StoryblokBlock } from "@storyblok/vue";
 import type { StoryblokBlockComponentProps, StoryblokBlockData } from "@storyblok/vue";
 
 defineProps<StoryblokBlockComponentProps<{ body?: StoryblokBlockData[] }>>();

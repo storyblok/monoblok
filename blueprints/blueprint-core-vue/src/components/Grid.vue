@@ -1,6 +1,4 @@
 <script setup>
-import { StoryblokBlock } from '@storyblok/vue';
-
 defineProps({ block: Object });
 </script>
 

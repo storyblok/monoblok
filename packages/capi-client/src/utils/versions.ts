@@ -11,11 +11,16 @@ export interface VersionWatermarks {
   /** Highest `space.version` seen from `/cdn/spaces/me`. Never sent as a `cv`. */
   knownSpaceVersion?: number;
   /**
-   * Highest current `cv` ever seen, including ones not taught as `knownCv`. Survives
-   * invalidation, which resets `knownCv`, so stale edge reads are still recognized right after
-   * it.
+   * Highest `cv` ever seen. Survives invalidation, which resets `knownCv`, so stale edge
+   * reads are still recognized right after it.
    */
   highestCv?: number;
+  /**
+   * Highest `cv` a redirected `/cdn/links` read proved current while no `cv` was known. It
+   * outdates links entries stored untagged before it, and is no stale-read floor: other reads
+   * still go out without a `cv` or under `knownCv`.
+   */
+  provenLinksCv?: number;
   /** Bumped by `flushCache()` so responses in flight across it are discarded. */
   generation?: number;
 }
@@ -52,10 +57,8 @@ export const mergeVersions = (
 ): VersionWatermarks => ({
   knownCv: advance(current?.knownCv, incoming.knownCv),
   knownSpaceVersion: advance(current?.knownSpaceVersion, incoming.knownSpaceVersion),
-  highestCv: advance(
-    advance(advance(current?.highestCv, current?.knownCv), incoming.knownCv),
-    incoming.highestCv,
-  ),
+  highestCv: advance(advance(current?.highestCv, current?.knownCv), incoming.knownCv),
+  provenLinksCv: advance(current?.provenLinksCv, incoming.provenLinksCv),
   generation: advance(current?.generation, incoming.generation),
 });
 
@@ -67,6 +70,7 @@ export const haveVersionsChanged = (
   current.knownCv !== next.knownCv ||
   current.knownSpaceVersion !== next.knownSpaceVersion ||
   current.highestCv !== next.highestCv ||
+  current.provenLinksCv !== next.provenLinksCv ||
   current.generation !== next.generation;
 
 export const readVersions = async (

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setupServer } from "msw/node";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { createApiClient } from "../index";
 
 const server = setupServer();
@@ -109,6 +109,67 @@ describe("links.list()", () => {
     expect(outcome).toBe("answered");
     // The first story read discovers the cv and the second one waits for it.
     expect(storyCvs).toEqual([null, CURRENT_CV, CURRENT_CV]);
+  });
+
+  it("should keep caching data sources whose cv is older than one a links read was redirected to", async () => {
+    let datasourceRequests = 0;
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("cv") !== "200") {
+          url.searchParams.set("cv", "200");
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        return HttpResponse.json({ links: {} });
+      }),
+      // Never redirected, so the edge keeps serving the body cv it cached.
+      http.get("https://api.storyblok.com/v2/cdn/datasources", () => {
+        datasourceRequests++;
+        return HttpResponse.json({ datasources: [], cv: 100 });
+      }),
+    );
+    const client = createApiClient({ accessToken: "links-datasources-token" });
+
+    await client.links.list();
+    await client.datasources.list();
+    await client.datasources.list();
+
+    expect(datasourceRequests).toBe(1);
+  });
+
+  it("should keep caching stories after a links read in flight across a publish", async () => {
+    let currentCv = 100;
+    const storyUrls: string[] = [];
+    const redirectToCurrentCv = (request: Request) => {
+      const url = new URL(request.url);
+      if (url.searchParams.has("cv")) {
+        return undefined;
+      }
+      url.searchParams.set("cv", String(currentCv));
+      return HttpResponse.redirect(url.toString(), 301);
+    };
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", async ({ request }) => {
+        await delay(50);
+        return redirectToCurrentCv(request) ?? HttpResponse.json({ links: {} });
+      }),
+      http.get("https://api.storyblok.com/v2/cdn/stories", ({ request }) => {
+        storyUrls.push(request.url);
+        const cv = Number(new URL(request.url).searchParams.get("cv"));
+        return redirectToCurrentCv(request) ?? HttpResponse.json({ stories: [], cv });
+      }),
+    );
+    const client = createApiClient({ accessToken: "links-in-flight-token" });
+
+    const links = client.links.list();
+    await client.stories.list();
+    currentCv = 101; // content was published
+    await links;
+    storyUrls.length = 0;
+    await client.stories.list({ query: { starts_with: "blog/" } });
+    await client.stories.list({ query: { starts_with: "blog/" } });
+
+    expect(storyUrls).toHaveLength(1);
   });
 
   it("should keep caching after a query parameter name smuggles in a cv", async () => {

@@ -40,6 +40,8 @@ export default defineNuxtModule<ModuleOptions>({
   meta: {
     name: "@storyblok/nuxt",
     configKey: "storyblok",
+    // The lowest version CI tests, in the Nuxt 3 fixture.
+    compatibility: { nuxt: ">=3.21.0" },
   },
   defaults: {
     componentsDir: "~/storyblok",

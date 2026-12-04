@@ -941,7 +941,7 @@ render it with `StoryblokBlock`. To upgrade from version 11.x, follow the
 
 ## Requirements
 
-- **Nuxt** version 3.15 or later
+- **Nuxt** version 3.21 or later
 - **Node.js** LTS (version 22.x recommended)
 - **Evergreen web browser** (for example, Chrome, Firefox, Safari, or Edge)
 
@@ -1287,7 +1287,7 @@ app.
 
 ## Requirements
 
-- **Nuxt** version 3.15 or later
+- **Nuxt** version 3.21 or later
 - **Node.js** LTS (version 22.x recommended)
 
 <Aside type="note">

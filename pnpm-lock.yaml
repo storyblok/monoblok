@@ -1303,7 +1303,7 @@ importers:
   packages/nuxt:
     dependencies:
       '@nuxt/kit':
-        specifier: ^3.15.0 || ^4.0.0
+        specifier: ^3.21.0 || ^4.0.0
         version: 4.5.2(magic-string@1.4.3)(magicast@0.5.5)(oxc-parser@0.143.0)(rolldown@1.2.19)(unplugin@3.3.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.60.2)(vite@8.3.8(@types/node@24.11.0)(esbuild@0.28.1)(jiti@2.7.0)(less@4.6.4)(sass@1.99.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.9.1)))
       '@storyblok/vue':
         specifier: workspace:^
@@ -8950,7 +8950,7 @@ packages:
     resolution: {directory: packages/nuxt, type: directory}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      nuxt: ^3.15.0 || ^4.0.0
+      nuxt: ^3.21.0 || ^4.0.0
 
   '@storyblok/openapi-codegen@file:tools/openapi-codegen':
     resolution: {directory: tools/openapi-codegen, type: directory}

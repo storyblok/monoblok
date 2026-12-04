@@ -2,6 +2,8 @@ export const OAUTH_CALLBACK_PORT = 4900;
 export const OAUTH_CALLBACK_PATH = "/oauth/callback";
 export const OAUTH_REDIRECT_URI = `http://localhost:${OAUTH_CALLBACK_PORT}${OAUTH_CALLBACK_PATH}`;
 export const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60_000;
+// A stalled token request would otherwise hold the `oauth.json` lock until the socket times out.
+export const OAUTH_REQUEST_TIMEOUT_MS = 30_000;
 
 // Credentials of the first-party "Storyblok CLI" app. The client secret is public by design
 // (ADR-0036): PKCE protects a login, not the secret, so do not move it out of the package.

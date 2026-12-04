@@ -3,6 +3,7 @@ import { CommandError } from "../../utils";
 import { isRecord } from "../../utils/object";
 import { customFetch, FetchError } from "../../utils/fetch";
 import { getStoryblokUrl } from "../../utils/api-routes";
+import { OAUTH_REQUEST_TIMEOUT_MS } from "./constants";
 import { logInAgain, oauthRequestError } from "./request-error";
 import type { OAuthGrantSpace } from "./store";
 
@@ -27,6 +28,7 @@ export const introspectGrant = async (
   try {
     body = await customFetch<typeof body>(`${getStoryblokUrl(region)}/oauth/grant`, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
     if (error instanceof FetchError) {

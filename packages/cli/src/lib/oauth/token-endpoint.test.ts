@@ -17,10 +17,20 @@ const failureOf = (promise: Promise<unknown>): Promise<Error | undefined> =>
     (failure: Error) => failure,
   );
 
+const timesOut = () =>
+  vi
+    .spyOn(AbortSignal, "timeout")
+    .mockReturnValue(
+      AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")),
+    );
+
 const completeLogin = () => exchangeToken("eu", { grant_type: "authorization_code", code: "abc" });
 
 describe("exchangeToken", () => {
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("should date the expiry of the tokens from the exchange", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -63,6 +73,15 @@ describe("exchangeToken", () => {
     const message = (await failureOf(completeLogin()))?.message;
     expect(message).toMatch(/could not reach Storyblok to complete the login/i);
     expect(message).not.toMatch(/HTTP 0/);
+  });
+
+  it("should give up on a token request that doesn't answer in time", async () => {
+    timesOut();
+    tokenEndpointResponds(() => HttpResponse.json({ access_token: "at", expires_in: 900 }));
+
+    expect((await failureOf(completeLogin()))?.message).toMatch(
+      /could not reach Storyblok to complete the login/i,
+    );
   });
 
   it("should call a server error temporary", async () => {

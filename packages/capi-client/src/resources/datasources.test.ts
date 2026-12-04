@@ -90,8 +90,9 @@ describe("datasources.get()", () => {
   it("should forward tracked cv to datasource requests", async () => {
     server.use(
       http.get(
-        "https://api.storyblok.com/v2/cdn/links",
-        ({ request }) => redirectToCurrentCv(request, 42) ?? HttpResponse.json({ links: {} }),
+        "https://api.storyblok.com/v2/cdn/stories",
+        ({ request }) =>
+          redirectToCurrentCv(request, 42) ?? HttpResponse.json({ stories: [], cv: 42 }),
       ),
       http.get(
         "https://api.storyblok.com/v2/cdn/datasources/*",
@@ -108,7 +109,7 @@ describe("datasources.get()", () => {
       accessToken: "test-token",
     });
 
-    await client.links.list({ query: { version: "published" } });
+    await client.stories.list();
     const result = await client.datasources.get("123");
 
     expect(result.error).toBeUndefined();

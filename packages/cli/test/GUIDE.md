@@ -86,6 +86,10 @@ Worth checking manually: port 4900 occupied, denied consent, out-of-grant space 
 then run any command). Manage apps through `/v1/oauth_clients` with a Personal Access Token, where
 `client_id` is `oauth_identifier` and `client_secret` is `oauth_secret`.
 
+After changing `OAUTH_LOGIN_SCOPES`, log in with the shipped app and compare the "Granted
+permissions" line with the list. The app silently drops a scope it doesn't allow: it doesn't show on
+the consent page, and the login succeeds without it.
+
 ### Headless consent
 
 Consent needs a logged-in `app.storyblok.com` session, but that session can be minted from a

@@ -87,5 +87,6 @@ against your own OAuth app instead, for example while developing against a self-
 
 - `eu` - Europe
 - `us` - United States
+- `ca` - Canada
+- `ap` - Australia
 - `cn` - China
-- `au` - Australia

@@ -66,8 +66,6 @@ describe("getUser with the session's credential", () => {
       ),
     );
 
-    await expect(getUser("sb_pat_revoked", "eu")).rejects.toThrow(
-      "Your personal access token was rejected",
-    );
+    await expect(getUser("sb_pat_revoked", "eu")).rejects.toThrow("Your stored login was rejected");
   });
 });

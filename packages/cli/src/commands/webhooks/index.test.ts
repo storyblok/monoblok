@@ -262,6 +262,25 @@ const preconditions = {
       session().state = loggedOutSessionState();
     });
   },
+  loggedInWithOAuth(accessToken: string) {
+    session().state = {
+      isLoggedIn: true,
+      region: "eu",
+      envLogin: false,
+      authType: "oauth",
+      oauthTokenProvider: async () => accessToken,
+    };
+    vi.mocked(session().initializeSession).mockImplementation(async () => {});
+  },
+  recordsAuthorizationHeaders() {
+    const headers: (string | null)[] = [];
+    const record = ({ request }: { request: Request }): void => {
+      headers.push(request.headers.get("authorization"));
+    };
+    server.events.on("request:start", record);
+    cleanups.push(() => server.events.removeListener("request:start", record));
+    return headers;
+  },
 };
 
 const stdoutWrites: string[] = [];
@@ -347,6 +366,18 @@ describe("webhooks command", () => {
       expect(stdoutLines().map((line) => line.id)).toEqual(webhooks.map(({ id }) => id));
       expect(stdoutLines()[0]).not.toHaveProperty("secret");
       expect(stdoutText()).not.toContain(SECRET);
+    });
+
+    it("should list the webhooks with an OAuth login", async () => {
+      const webhooks = preconditions.hasWebhooks({});
+      preconditions.loggedInWithOAuth("oauth-access-token");
+      const authorizationHeaders = preconditions.recordsAuthorizationHeaders();
+
+      await run("list", "--space", SPACE);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(stdoutLines().map((line) => line.id)).toEqual(webhooks.map(({ id }) => id));
+      expect(authorizationHeaders).toEqual(["Bearer oauth-access-token"]);
     });
 
     it("should tell which webhooks have a secret, without its value", async () => {

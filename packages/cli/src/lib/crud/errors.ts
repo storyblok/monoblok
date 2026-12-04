@@ -1,5 +1,6 @@
 import { ClientError } from "@storyblok/management-api-client";
 import { getLogger } from "../logger/logger";
+import { recordTelemetryError } from "../telemetry/run";
 import { getStderrTarget, getUI, sanitize } from "../ui";
 import { EXIT_CODE_RUNTIME_ERROR, EXIT_CODE_USAGE_ERROR } from "../../utils/error/exit-code";
 import { toError } from "../../utils/error/error";
@@ -199,6 +200,7 @@ export function reportError(
     hint?: string;
   } = {},
 ): void {
+  recordTelemetryError(maybeError);
   const error = toCrudError(maybeError);
   const errorLine = toErrorLine(error, context, verbose);
   const scrub = <T>(value: T): T => (scrubber ? scrubber.scrubValue(value) : value);

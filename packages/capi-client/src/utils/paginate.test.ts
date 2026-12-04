@@ -771,38 +771,188 @@ describe("links.iterate()", () => {
     expect(startsWith).toEqual(["news/", "news/"]);
   });
 
-  it("should complete a restarted walk after content was published mid-walk", async () => {
+  it.each([true, false])(
+    "should complete a restarted walk after content was published mid-walk (story read first: %s)",
+    async (readsStory) => {
+      let currentCv = 100;
+      server.use(
+        http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+          const url = new URL(request.url);
+          // The edge redirects a `cv` it no longer holds to the current one.
+          if (url.searchParams.get("cv") !== String(currentCv)) {
+            url.searchParams.set("cv", String(currentCv));
+            return HttpResponse.redirect(url.toString(), 301);
+          }
+          const page = url.searchParams.get("page");
+          const uuid = `link-${page}`;
+          return HttpResponse.json(
+            { links: { [uuid]: { id: Number(page), uuid } } },
+            { headers: { total: "2", "per-page": "1" } },
+          );
+        }),
+        http.get(`${STORIES_URL}/:slug`, () =>
+          HttpResponse.json({ story: makeStory(99), cv: currentCv }),
+        ),
+      );
+      const client = createClient();
+      if (readsStory) {
+        await client.stories.get("home");
+      }
+
+      const walk = client.links.pages({ query: { per_page: 1 } });
+      await walk.next();
+      currentCv = 200;
+      const [failed] = await collect(walk);
+      expect(failed?.error).toBeInstanceOf(PaginationError);
+
+      const links = await collect(client.links.iterate({ query: { per_page: 1 } }));
+      expect(links.map((link) => link.uuid)).toEqual(["link-1", "link-2"]);
+    },
+  );
+
+  it("should keep a links-only app free of a cv after a restarted walk", async () => {
     let currentCv = 100;
+    const linkCvs: (string | null)[] = [];
     server.use(
       http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
         const url = new URL(request.url);
-        // The edge redirects a `cv` it no longer holds to the current one.
+        linkCvs.push(url.searchParams.get("cv"));
         if (url.searchParams.get("cv") !== String(currentCv)) {
           url.searchParams.set("cv", String(currentCv));
           return HttpResponse.redirect(url.toString(), 301);
         }
         const page = url.searchParams.get("page");
-        const uuid = `link-${page}`;
         return HttpResponse.json(
-          { links: { [uuid]: { id: Number(page), uuid } } },
+          { links: { [`link-${page}`]: { id: Number(page), uuid: `link-${page}` } } },
           { headers: { total: "2", "per-page": "1" } },
         );
       }),
-      http.get(`${STORIES_URL}/:slug`, () =>
-        HttpResponse.json({ story: makeStory(99), cv: currentCv }),
-      ),
     );
     const client = createClient();
-    await client.stories.get("home");
-
     const walk = client.links.pages({ query: { per_page: 1 } });
     await walk.next();
     currentCv = 200;
-    const [failed] = await collect(walk);
-    expect(failed?.error).toBeInstanceOf(PaginationError);
+    await collect(walk);
+    await collect(client.links.iterate({ query: { per_page: 1 } }));
 
-    const links = await collect(client.links.iterate({ query: { per_page: 1 } }));
-    expect(links.map((link) => link.uuid)).toEqual(["link-1", "link-2"]);
+    linkCvs.length = 0;
+    await client.links.list({ query: { starts_with: "blog/" } });
+
+    expect(linkCvs[0]).toBeNull();
+  });
+
+  it("should complete a links-only walk restarted past page 1 after a publish", async () => {
+    let currentCv = 100;
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("cv") !== String(currentCv)) {
+          url.searchParams.set("cv", String(currentCv));
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        const page = url.searchParams.get("page");
+        return HttpResponse.json(
+          { links: { [`link-${page}`]: { id: Number(page), uuid: `link-${page}` } } },
+          { headers: { total: "3", "per-page": "1" } },
+        );
+      }),
+    );
+    const client = createClient();
+    const query = { per_page: 1, page: 2 };
+    const walk = client.links.pages({ query });
+    await walk.next();
+    currentCv = 200;
+    const [failed] = await collect(walk);
+    expect(failed?.error).toMatchObject({ reason: "snapshot-changed", resumePage: 2 });
+
+    const links = await collect(client.links.iterate({ query }));
+
+    expect(links.map((link) => link.uuid)).toEqual(["link-2", "link-3"]);
+  });
+
+  it("should send the known cv on a restarted walk once a newer one was learned", async () => {
+    let currentCv = 100;
+    const firstPageCvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+        const url = new URL(request.url);
+        const page = url.searchParams.get("page");
+        if (page === "1") {
+          firstPageCvs.push(url.searchParams.get("cv"));
+        }
+        // The edge still holds cv 200 and redirects any other cv but the current one.
+        const cv = url.searchParams.get("cv");
+        if (cv !== String(currentCv) && cv !== "200") {
+          url.searchParams.set("cv", String(currentCv));
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        return HttpResponse.json(
+          { links: { [`link-${page}`]: { id: Number(page), uuid: `link-${page}` } } },
+          { headers: { total: "2", "per-page": "1" } },
+        );
+      }),
+      http.get(`${STORIES_URL}/:slug`, ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("cv") !== String(currentCv)) {
+          url.searchParams.set("cv", String(currentCv));
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        return HttpResponse.json({ story: makeStory(99), cv: currentCv });
+      }),
+    );
+    const client = createClient();
+    await client.stories.get("home");
+    const walk = client.links.pages({ query: { per_page: 1 } });
+    await walk.next();
+    currentCv = 200;
+    await collect(walk);
+    currentCv = 300;
+    await client.stories.get("about");
+
+    firstPageCvs.length = 0;
+    await collect(client.links.pages({ query: { per_page: 1 } }));
+
+    expect(firstPageCvs[0]).toBe("300");
+  });
+
+  it("should not pin a restarted walk to a cv recorded more than a minute ago", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    let currentCv = 100;
+    const firstPageCvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+        const url = new URL(request.url);
+        const page = url.searchParams.get("page");
+        if (page === "1") {
+          firstPageCvs.push(url.searchParams.get("cv"));
+        }
+        // The edge still holds cv 200 and redirects any other cv but the current one.
+        const cv = url.searchParams.get("cv");
+        if (cv !== String(currentCv) && cv !== "200") {
+          url.searchParams.set("cv", String(currentCv));
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        return HttpResponse.json(
+          { links: { [`link-${page}`]: { id: Number(page), uuid: `link-${page}` } } },
+          { headers: { total: "2", "per-page": "1" } },
+        );
+      }),
+    );
+    const client = createClient({ accessToken: "token", cache: { strategy: "network-first" } });
+    try {
+      const walk = client.links.pages({ query: { per_page: 1 } });
+      await walk.next();
+      currentCv = 200;
+      await collect(walk);
+      currentCv = 300;
+      vi.advanceTimersByTime(60_000);
+      firstPageCvs.length = 0;
+      await collect(client.links.pages({ query: { per_page: 1 } }));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(firstPageCvs[0]).toBeNull();
   });
 
   it("should notice a publish mid-walk when a serializing cache provider serves the first page", async () => {

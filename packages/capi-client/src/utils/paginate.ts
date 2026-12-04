@@ -271,7 +271,8 @@ async function* walkPages<TData, TItem>(
     const checked = checkPage(page, current);
     if ("failure" in checked) {
       if (throwOnFailure) {
-        throw checked.failure;
+        // Aborting rejects with the abort reason, as `list()` does, so `AbortError` checks work.
+        throw signal?.aborted ? signal.reason : checked.failure;
       }
       yield {
         result: { ...current, ...meta, data: undefined, error: checked.failure },
@@ -325,21 +326,13 @@ export async function* paginatePages<TData, TItem, ThrowOnError extends boolean>
 export async function* paginateItems<TData, TItem>(
   config: PaginateConfig<TData, TItem>,
 ): AsyncGenerator<TItem, void, undefined> {
-  try {
-    for await (const { items } of walkPages(config, true)) {
-      for (const item of items) {
-        if (config.signal?.aborted) {
-          throw config.signal.reason;
-        }
-        yield item;
+  for await (const { items } of walkPages(config, true)) {
+    for (const item of items) {
+      if (config.signal?.aborted) {
+        throw config.signal.reason;
       }
+      yield item;
     }
-  } catch (error) {
-    // Aborting rejects with the abort reason, as `list()` does, so `AbortError` checks work.
-    if (config.signal?.aborted && error instanceof PaginationError) {
-      throw config.signal.reason;
-    }
-    throw error;
   }
 }
 

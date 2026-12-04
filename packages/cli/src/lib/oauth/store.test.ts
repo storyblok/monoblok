@@ -65,12 +65,13 @@ describe("oauth store", () => {
     });
   });
 
-  it("should delete the login", async () => {
-    seedOAuthSession();
+  it("should hand over the login, then delete it", async () => {
+    seedOAuthSession({ region: "us" });
 
-    await deleteOAuthSession();
+    const region = await deleteOAuthSession(async (session) => session?.region);
 
+    expect(region).toBe("us");
     expect(vol.existsSync(oauthPath())).toBe(false);
-    await expect(deleteOAuthSession()).resolves.toBeUndefined();
+    await expect(deleteOAuthSession(async (session) => session)).resolves.toBeUndefined();
   });
 });

@@ -35,8 +35,8 @@ changes only once a cached response's TTL expires.
 <!-- Inserted after the first paragraph ("By default (`flush: 'auto'`)…"). -->
 
 The CDN keeps serving the snapshot of a `cv` it holds after content is published. With `cv: 'auto'`
-and `flush: 'auto'`, the client therefore sends a published request for stories or links without the
-`cv` at most once a minute (`cvCheckIntervalMs`), even if the cache holds a response for it. The API
+and `flush: 'auto'`, the client therefore sends a published request for stories without the `cv` at
+most once a minute (`cvCheckIntervalMs`), even if the cache holds a response for it. The API
 redirects that request to the current `cv`, so the client picks up published changes without polling
 the spaces endpoint or calling `client.flushCache()`.
 
@@ -52,7 +52,7 @@ the spaces endpoint or calling `client.flushCache()`.
 - With `cvCheckIntervalMs: false` or `flush: 'manual'`, the client sends no such request.
 
 Clients that share a cache provider object send one such request per interval. Clients with separate
-provider objects over one store, such as a Redis client per request, share it once it was answered;
+provider objects over one store, such as a Redis client per request, share it once it completed;
 requests racing when the interval ends can each send one.
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#cache-flush-control -->
@@ -63,9 +63,9 @@ requests racing when the interval ends can each send one.
 Since 1.0.0, the check costs about one redirected request a minute for each cache on the server: per
 process or serverless instance with the default in-memory cache, or per shared provider. It's sent
 even when every response is cached. In the browser it's off by default. Each check counts as an API
-request against your space's plan quota: at most about 1,440 a day, or 44,000 a month, for each such
-cache with the default 60-second window. A shared cache provider or a longer `cvCheckIntervalMs`
-reduces it.
+request against your space's plan quota: about 1,440 a day, or 44,000 a month, for each such cache
+with the default 60-second window. A shared cache provider or a longer `cvCheckIntervalMs` reduces
+it.
 
 - If you invalidate from a Storyblok webhook and every client shares one cache provider, such as
   Redis, set `flush: 'manual'` and call `client.flushCache()` from the webhook. That turns the check

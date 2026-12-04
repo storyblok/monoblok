@@ -11,6 +11,70 @@ The release process is split into two main steps:
 
 This separation allows for better control and review of version changes before they are published.
 
+## Version Plans
+
+Versions and release notes come from **version plans**, not from commit messages. A version plan is
+a Markdown file in `.nx/version-plans/` that names the packages a change releases, the bump for each
+one, and the changelog entry. Add one in the same PR as the change:
+
+```bash
+pnpm nx release plan
+```
+
+The command asks which packages and which bump, and writes a file like this, which you can edit:
+
+```markdown
+---
+"@storyblok/react": patch
+"storyblok": minor
+---
+
+Fix `StoryblokPreview` re-rendering twice on the first bridge event.
+
+The bridge now subscribes once per page. If you worked around this by memoizing the story yourself,
+you can remove that code.
+```
+
+- The first line becomes the changelog entry. The rest is indented under it, so it can explain
+  migrations, breaking changes and examples in full.
+- Quote scoped package names. YAML does not accept a key that starts with `@`.
+- `patch`, `minor` and `major` set the bump on stable branches (`main` and maintenance branches).
+  `major` entries are listed under breaking changes.
+- On prerelease branches (`alpha`, `beta`, `next`, `rc`) use `prerelease`, `prepatch`, `preminor` or
+  `premajor`. nx does not combine `--preid` with a plan's bump, so a `patch` plan on `rc` would
+  release a stable version. See [Prerelease bumps](#prerelease-bumps).
+- One plan can cover several packages, and a package can appear in several plans. The largest bump
+  wins, and every plan adds its own entry.
+- `pnpm release` deletes the plans it used in the release commit.
+
+Changes that consumers can't observe (tests, docs, playgrounds, tooling, CI, internal refactors)
+need no plan. CI enforces this with the **Version plans** workflow:
+
+- `nx release plan:check` fails when a PR changes a published package without a plan. Files matching
+  `release.versionPlans.ignorePatternsForPlanCheck` in `nx.json` (tests, Markdown, playgrounds) do
+  not count as changes.
+- `tools/version-plans-guard.mjs` fails when a plan's bump does not fit the PR's target branch.
+- For a source change that should not be released, such as an internal refactor, add the
+  `no-version-plan` label to the PR.
+
+Commit messages still follow conventional commits (commitlint enforces them), but they no longer
+decide versions or release notes.
+
+### Prerelease Bumps
+
+With version plans, nx applies the plan's bump as written and ignores `--preid`:
+
+| Current version | Plan bump    | Branch | Result       |
+| --------------- | ------------ | ------ | ------------ |
+| `8.0.0`         | `patch`      | `rc`   | `8.0.1` ⚠️   |
+| `8.0.0`         | `prepatch`   | `rc`   | `8.0.1-rc.0` |
+| `8.0.0-rc.2`    | `prerelease` | `rc`   | `8.0.0-rc.3` |
+| `8.0.0-rc.2`    | `patch`      | `rc`   | `8.0.0` ⚠️   |
+| `8.0.0-rc.2`    | `major`      | `main` | `8.0.0`      |
+
+`pnpm release` and the **Version plans** workflow both reject the ⚠️ cases. `pnpm release` checks
+before running nx, because nx commits, tags, pushes and creates the GitHub release in one step.
+
 ## Prerequisites
 
 ### GitHub Personal Access Token Setup
@@ -80,9 +144,9 @@ This script will:
 - Fetch the latest changes from remote
 - Verify you're up to date with the remote branch
 - Run `nx release --skip-publish` to:
-  - Analyze conventional commits since the last release
-  - Determine appropriate version bumps
-  - Create version commits
+  - Read the version plans in `.nx/version-plans/`
+  - Determine version bumps from them
+  - Delete the used plans and create version commits
   - Create git tags
   - Push changes to the repository
   - Generate changelogs
@@ -103,9 +167,11 @@ To release a pre-release version (e.g., for testing before stable release):
    git checkout alpha
    ```
 
-2. **Make your changes and commit** using conventional commits:
+2. **Make your changes with a version plan** that uses a prerelease bump (`prerelease`, `prepatch`,
+   `preminor` or `premajor`):
 
    ```bash
+   pnpm nx release plan prerelease --projects=@storyblok/astro
    git add .
    git commit -m "feat(astro): add new feature"
    git push origin alpha
@@ -157,7 +223,7 @@ alpha-only package to stable, add `"main"` back.
 
 Marking a package alpha-only (`release.branches: [{ name: "alpha", prerelease: true }]`) freezes its
 stable version on npm, but does **not** prevent nx from bumping the package's `version` field on
-`main` if conventional commits drive a bump. Downstream consumers that reference the alpha-only
+`main` if a version plan on `main` names it. Downstream consumers that reference the alpha-only
 package via `workspace:^` will then publish tarballs carrying a caret range built from the bumped
 version, which was never published. If nothing on npm satisfies that range, anyone installing the
 consumer gets an `ETARGET` failure.
@@ -175,7 +241,7 @@ Two mitigations are in place:
 2. **The `pnpm release` guard** (see item 2 above) catches the case where main has accidentally
    accumulated bump-worthy commits for an alpha-only package and aborts before the release is
    pushed. If the guard fires, follow the recovery instructions it prints (typically
-   `git reset --hard <base-sha>` and reverting the offending commits).
+   `git reset --hard <base-sha>` and removing the package from the offending version plans).
 
 The original incident that motivated this guard is commit `f824b398e` (April 2026), which produced
 broken `@storyblok/angular@0.1.6` and `storyblok@4.16.9` tarballs on npm latest.
@@ -187,10 +253,18 @@ Once a pre-release is ready:
 ```bash
 git checkout main
 git merge alpha   # or beta, next
+pnpm nx release plan major --projects=@storyblok/astro   # any stable bump graduates the prerelease
 git push origin main
 pnpm release
 # Then run Publish workflow on main
 ```
+
+The merge brings the prerelease version (e.g. `8.0.0-rc.2`) to `main`. A stable bump on a prerelease
+version drops the suffix, so `patch`, `minor` and `major` all give `8.0.0`. Use `major` for a new
+major version so the entry is listed under breaking changes.
+
+Plans used on the prerelease branch were deleted there, so the stable release notes contain only
+this plan. Write it as the summary of the release, or link to the prerelease notes.
 
 ### Silent Versioning (without GitHub Release)
 
@@ -202,8 +276,8 @@ pnpm nx release version
 
 This will:
 
-- Analyze conventional commits since the last release
-- Determine appropriate version bumps
+- Read the version plans in `.nx/version-plans/`
+- Determine version bumps from them
 - Create version commits
 - Create git tags
 - Push changes to the repository
@@ -258,10 +332,7 @@ immediately after `pnpm nx release` in the underlying command.
 
 ### Version Bumps
 
-Version increments are determined by commit messages:
-- `feat:` → minor version bump
-- `fix:` → patch version bump
-- `BREAKING CHANGE:` or `feat!:` → major version bump
+Version increments come from version plans. See [Version Plans](#version-plans).
 
 ## Publishing
 
@@ -374,8 +445,8 @@ appropriate version for their needs.
 1. Always use `pnpm release` to ensure you're on a release branch with the latest changes
 2. Review version commits before pushing
 3. Ensure all tests pass before publishing
-4. Use conventional commits for automatic versioning
-5. Document breaking changes in commit messages
+4. Add a version plan to every PR that changes a published package
+5. Document breaking changes and migrations in full in the version plan
 6. Test the published package before announcing the release
 7. Use `nx release version` for release candidates or when you don't want to create a GitHub release
 8. Use `pnpm release` for full releases that should be announced via GitHub
@@ -495,7 +566,10 @@ git push origin main
 
 - **"You must be on a release branch"**: Switch to `main`, `alpha`, `beta`, `next`, or `rc` branch
 - **"GITHUB_TOKEN not found"**: Set up your GitHub token as described in Prerequisites
-- **"No commits since last release"**: Ensure you have commits following conventional commit format
+- **"No changes were detected within version plans"**: There is no version plan for that package in
+  `.nx/version-plans/`. Add one with `pnpm nx release plan`
+- **"Version plans do not match the release branch"**: A plan uses a stable bump on a prerelease
+  branch, or the other way round. See [Prerelease Bumps](#prerelease-bumps)
 - **"Authentication failed"**: Check your NPM_TOKEN and GITHUB_TOKEN credentials
 - **"Tag already exists"**: The version has already been tagged. Use `git tag -d <tag>` to delete if
   needed

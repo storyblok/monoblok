@@ -204,7 +204,10 @@ directly and retire most of the inference.
   first-sighting comparison.
 - Enabling a Minimum Cache TTL on a token already in use lowers the reported `cv` below the highest
   one seen, so in both clients every response reads as a stale edge read and nothing is cached until
-  the floored `cv` catches up, at most one TTL bucket later.
+  the floored `cv` catches up, at most one TTL bucket later. In an app that reads only links, the
+  floored redirect `cv` falls below `provenLinksCv`, so links entries count as outdated and links
+  aren't cached either, for the same bounded time. The same applies when the Minimum Cache TTL is
+  raised.
 - An entry read before any `cv` was known and not redirected, such as `/cdn/tags`, expires by TTL
   alone; a publish doesn't invalidate it. A `/cdn/links` entry stored that way is refetched once a
   redirected response raises `provenLinksCv` above its served `cv`, but not under

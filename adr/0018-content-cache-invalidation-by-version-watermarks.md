@@ -62,15 +62,16 @@ version watermarks in the cache provider. Invalidation is a mismatch, not a flus
    learned too: only a redirect serves it. `/cdn/links` teaches one only once a `cv` is known: an
    app that reads only links would send that `cv` from then on and get the edge's snapshot of it for
    up to a week, while without one the origin redirects each links request to the current `cv`. A
-   draft response teaches its body `cv`: the origin answers drafts, so it is current. Only a
-   cacheable published request's URL is read; draft and `/cdn/spaces/me` URLs keep whatever `cv` the
-   caller sent. A response that isn't discarded teaches its `cv` whether or not it is stored. A
-   draft response is never stored, but it invalidates published entries too; an application that
-   reads both but never polls `/cdn/spaces/me` has no other signal. `CacheEntry.cv` records the `cv`
-   the response taught, else the one the request was issued under; a caller-pinned snapshot records
-   the `cv` it reports. A read issued before any `cv` was known that taught none is stored untagged
-   and expires by TTL alone: it holds whatever the edge cached for that URL, which no `cv`
-   describes.
+   redirect to a newer `cv` still proves it current, so it raises `highestCv` (see item 3). A draft
+   response teaches its body `cv`: the origin answers drafts, so it is current. Only a cacheable
+   published request's URL is read; draft and `/cdn/spaces/me` URLs keep whatever `cv` the caller
+   sent. A response that isn't discarded teaches its `cv` whether or not it is stored. A draft
+   response is never stored, but it invalidates published entries too; an application that reads
+   both but never polls `/cdn/spaces/me` has no other signal. `CacheEntry.cv` records the `cv` the
+   response taught, else the one the request was issued under; a caller-pinned snapshot records the
+   `cv` it reports. A read issued before any `cv` was known that taught none is stored untagged. It
+   holds whatever the edge cached for that URL, which no `cv` describes, so it expires by TTL alone.
+   The exception is a `/cdn/links` entry, which a newer `highestCv` outdates (see item 3).
 3. **One watermark per signal.** `knownCv` (highest `cv` learned, see item 2) and
    `knownSpaceVersion` (highest version seen from `/cdn/spaces/me`) advance by monotonic max only,
    so a stale edge read never moves them. They are compared to each other once: on the first
@@ -78,6 +79,13 @@ version watermarks in the cache provider. Invalidation is a mismatch, not a flus
    earlier space version to compare against. `highestCv` records the highest `cv` ever held and is
    never dropped. An invalidation resets `knownCv`, and the response right after it is the one that
    teaches the next `cv`, so the floor that recognizes a stale edge read has to outlive the reset.
+   `highestCv` also takes a `cv` that a response proves current but doesn't teach: a `/cdn/links`
+   read the origin redirected to a newer `cv` while none is known. A `/cdn/links` entry stored
+   untagged and served from a lower `cv` is then stale and refetched, except with
+   `cache.flush: 'manual'`. Other untagged entries (`/cdn/datasources`, for example) stay, because
+   they may report an old body `cv` the edge keeps serving. Every client sharing the provider reads
+   `highestCv`, so a pagination walk restarted after `snapshot-changed` refetches page 1 and is
+   redirected to the current `cv`.
 4. **The watermarks live in the cache provider**, under the reserved key `sb:versions:v1:<tokenId>`,
    so they share fate with the entries they govern. Every client and process sharing a provider
    shares them, which is what makes the publish signal work for a per-request client in a serverless
@@ -195,14 +203,16 @@ directly and retire most of the inference.
 - Enabling a Minimum Cache TTL on a token already in use lowers the reported `cv` below the highest
   one seen, so in both clients every response reads as a stale edge read and nothing is cached until
   the floored `cv` catches up, at most one TTL bucket later.
-- An entry read before any `cv` was known and not redirected, such as `/cdn/tags`, or from
-  `/cdn/links` while no `cv` is known, expires by TTL alone; a publish doesn't invalidate it. An app
-  that reads only such endpoints caches as it did before watermarks. In a space whose API doesn't
-  redirect, a `/cdn/stories` read without a `cv` comes back without a `cv` in its URL, so its body
-  `cv` is learned, as before watermarks; that `cv` can be up to a week old (whatever the edge
-  cached). An app there that reads no stories still caches with TTL alone. An app that reads no
-  stories likewise falls back to TTL alone when the `Response` lost its final URL; an app that also
-  reads stories learns the story body `cv`, and later entries are tagged with it.
+- An entry read before any `cv` was known and not redirected, such as `/cdn/tags`, expires by TTL
+  alone; a publish doesn't invalidate it. A `/cdn/links` entry stored that way is refetched once a
+  redirected response raises `highestCv` above its served `cv`, but not under
+  `cache.flush: 'manual'`. An app that reads only `/cdn/tags` and the like caches as it did before
+  watermarks. In a space whose API doesn't redirect, a `/cdn/stories` read without a `cv` comes back
+  without a `cv` in its URL, so its body `cv` is learned, as before watermarks; that `cv` can be up
+  to a week old (whatever the edge cached). An app there that reads no stories still caches with TTL
+  alone. An app that reads no stories likewise falls back to TTL alone when the `Response` lost its
+  final URL; an app that also reads stories learns the story body `cv`, and later entries are tagged
+  with it.
 - After a publish is noticed, a response in flight that was already served from the new `cv` is
   still discarded until another response re-teaches that `cv`, which costs one refetch of that key.
 - A cached entry whose `cv` a publish invalidated is withheld from the cache strategy, so a

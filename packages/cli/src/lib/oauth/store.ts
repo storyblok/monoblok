@@ -75,11 +75,19 @@ export const withOAuthLock = <T>(operation: () => Promise<T>): Promise<T> =>
 export const writeOAuthSession = (session: OAuthSession): Promise<void> =>
   writeCredentialsFile({ version: FILE_VERSION, ...session }, oauthPath());
 
-export const deleteOAuthSession = (): Promise<void> =>
+/**
+ * Hands the stored login to `beforeDelete`, then deletes it, in one lock, so a renewal in
+ * another process can't replace the login in between.
+ */
+export const deleteOAuthSession = <T>(
+  beforeDelete: (session: OAuthSession | undefined) => Promise<T>,
+): Promise<T> =>
   withOAuthLock(async () => {
+    const result = await beforeDelete(await readOAuthSession());
     await unlink(oauthPath()).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") {
         throw error;
       }
     });
+    return result;
   });

@@ -58,6 +58,10 @@ Throw the typed errors from `src/utils/error/`: `APIError` (ID from `API_ERRORS`
 Exception: the CRUD commands built on `src/lib/crud/` report errors through `reportError()` in
 `src/lib/crud/errors.ts`; every other command uses `handleError()`.
 
+A command that sends one request per item stops at the first error `isFatalCredentialError()`
+matches, sends nothing more, and prints `CREDENTIAL_STOP_MESSAGE` once; otherwise one refused
+credential fails every item (ADR-0038).
+
 ## Tests
 
 Follow `docs/testing-patterns.md`. CLI specifics:

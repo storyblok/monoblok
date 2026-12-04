@@ -27,7 +27,7 @@ export const resolveOAuthClient = (): OAuthClient => {
 
 // Scopes requested at login: every scope the CLI's OAuth app allows, plus `offline_access`, so one
 // consent covers every command. Storyblok drops a scope the app doesn't allow from the consent page
-// without an error, so keep this list within the app's allowed scopes.
+// without an error, so the gap shows only when a command needs that scope.
 export const OAUTH_LOGIN_SCOPES = [
   "asset_folders:read",
   "asset_folders:write",

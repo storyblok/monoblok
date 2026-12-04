@@ -62,6 +62,7 @@ function makeChangeset(
 
 const changesetPath = (name: string) => join(resolveCommandPath(CHANGESETS_DIR), `${name}.json`);
 const CHANGESET_PATH = changesetPath("20260410120000");
+const stripDriveLetter = (p: string) => p.replace(/^[a-z]:/i, "");
 const OTHER_SPACE = 99999;
 
 const server = setupServer();
@@ -522,10 +523,12 @@ describe("schema rollback command", () => {
   });
 
   const savedChangesets = () =>
-    Object.keys(vol.toJSON()).filter((f) => f.startsWith(resolveCommandPath(CHANGESETS_DIR)));
+    Object.keys(vol.toJSON()).filter((f) =>
+      f.startsWith(stripDriveLetter(resolveCommandPath(CHANGESETS_DIR))),
+    );
 
   const savedRollbackChangeset = (): string => {
-    const saved = savedChangesets().find((f) => f !== CHANGESET_PATH);
+    const saved = savedChangesets().find((f) => f !== stripDriveLetter(CHANGESET_PATH));
     if (!saved) {
       throw new Error("No rollback changeset was saved");
     }
@@ -613,7 +616,7 @@ describe("schema rollback command", () => {
 
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("component 'hero'"));
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("nothing to roll back"));
-    expect(savedChangesets()).toEqual([CHANGESET_PATH]);
+    expect(savedChangesets()).toEqual([stripDriveLetter(CHANGESET_PATH)]);
   });
 
   it("should save the rollback changeset when the rollback fails midway", async () => {
@@ -732,7 +735,7 @@ describe("schema rollback command", () => {
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("does not record the state to restore for component 'hero'"),
     );
-    expect(savedChangesets()).toEqual([CHANGESET_PATH]);
+    expect(savedChangesets()).toEqual([stripDriveLetter(CHANGESET_PATH)]);
   });
 
   it("should refuse a changeset recorded for another space", async () => {

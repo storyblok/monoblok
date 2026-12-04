@@ -150,6 +150,45 @@ describe("StoryblokRichText with registered block components", () => {
   });
 });
 
+describe("StoryblokRichText with malformed embedded blocks", () => {
+  // Content can be malformed, e.g. after a migration, so the documents aren't typed.
+  const documentWithBody = (body: unknown) => ({
+    type: "doc",
+    content: [
+      { type: "paragraph", content: [{ type: "text", text: "Intro" }] },
+      { type: "blok", attrs: { id: "blok-1", body } },
+    ],
+  });
+  const mountDocument = (document: object) =>
+    mount(
+      defineComponent(() => () => h(StoryblokRichText, { document })),
+      {
+        global: { plugins: [registry()] },
+      },
+    );
+
+  it.each([
+    ["an object", { _uid: "1", component: "teaser" }],
+    ["null", null],
+    ["a string", "teaser"],
+  ])("should render the rest of the document when body is %s", (_, body) => {
+    const wrapper = mountDocument(documentWithBody(body));
+
+    expect(wrapper.find("p").text()).toBe("Intro");
+    expect(wrapper.find("h2").exists()).toBe(false);
+  });
+
+  it("should skip empty entries in body", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const wrapper = mountDocument(
+      documentWithBody([null, { _uid: "2", component: "teaser", headline: "Second" }]),
+    );
+
+    expect(wrapper.findAll("h2").map((h2) => h2.text())).toEqual(["Second"]);
+    warn.mockRestore();
+  });
+});
+
 describe("StoryblokRichText without registered block components", () => {
   beforeEach(() => {
     resetWarnings();

@@ -39,9 +39,12 @@ export default defineComponent({
     },
   },
   setup(props) {
+    // Not an array, or with empty entries, when content is malformed, e.g. after a migration.
     return () =>
-      (props.attrs.body ?? []).map((block, index) =>
-        h(StoryblokBlock, { block, key: block._uid ?? index }),
-      );
+      Array.isArray(props.attrs.body)
+        ? props.attrs.body.map((block, index) =>
+            h(StoryblokBlock, { block, key: block?._uid ?? index }),
+          )
+        : [];
   },
 });

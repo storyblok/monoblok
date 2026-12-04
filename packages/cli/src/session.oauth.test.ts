@@ -56,7 +56,6 @@ describe("session OAuth support", () => {
   });
 
   it("should ignore an entry in credentials.json that carries no login or token", async () => {
-    // Written by a CLI that kept OAuth state in credentials.json.
     vol.fromJSON({
       [credentialsPath()]: JSON.stringify({ oauth: { eu: { tokens: { access_token: "stale" } } } }),
     });

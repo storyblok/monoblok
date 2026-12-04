@@ -65,9 +65,7 @@ token expires, after about 15 minutes. A personal access token, stored or set th
 the CLI warns about it.
 
 The CLI ships with its own OAuth app, so there is nothing to configure. The app's client secret is
-visible in the published package by design: PKCE protects the login, not the secret. To authorize
-against your own OAuth app instead, for example while developing against a self-hosted instance, set
-`STORYBLOK_OAUTH_CLIENT_ID` and `STORYBLOK_OAUTH_CLIENT_SECRET`.
+visible in the published package by design: PKCE protects the login, not the secret.
 
 ## Notes
 

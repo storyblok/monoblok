@@ -67,8 +67,7 @@ other shape as holding no login. Back that file up: login and logout rewrite it,
 revokes the grant server-side.
 
 - **Consent as the app's org.** The "QA Manual" app is a private client, so consent accepts only
-  users of the owning org (see the app's `creator` in `GET /v1/oauth_clients/<id>`). Signing in to
-  app.storyblok.com as any other account fails consent with
+  users of the owning org. Signing in to app.storyblok.com as any other account fails consent with
   `unauthorized_client: this application is not available to your organization`. Use an incognito
   window to keep your main session.
 - **Log out first.** A PAT entry in `credentials.json` shadows the OAuth session (the session
@@ -81,38 +80,8 @@ revokes the grant server-side.
 - **Occupy port 4900** with `node -e "require('http').createServer().listen(4900)"` to check the
   port conflict. It listens on every address, the case a loopback-only bind would miss.
 
-Worth checking manually: port 4900 occupied, denied consent, out-of-grant space (restrict
-`permitted_space_ids` via `PUT /v1/oauth_clients/<id>`), and refresh (set `expires_at` to the past,
-then run any command). Manage apps through `/v1/oauth_clients` with a Personal Access Token, where
-`client_id` is `oauth_identifier` and `client_secret` is `oauth_secret`.
-
-### Headless consent
-
-Consent needs a logged-in `app.storyblok.com` session, but that session can be minted from a
-Personal Access Token instead of a browser, which makes the whole flow scriptable:
-
-1. `POST /oauth/init` with `Authorization: <PAT>` starts a session and returns its cookie. Keep it
-   in a cookie jar.
-2. `GET /oauth/authorize?<query>` with that cookie renders the consent page. Take the query string
-   from the authorize URL the CLI prints to stderr, and swap `/oauth/init` for `/oauth/authorize`
-   (`/oauth/init` only bounces to the SPA, which primes the session step 1 already did).
-3. Parse the page for `authenticity_token`, the hidden OAuth params, the `scope[]` values, and the
-   `space_ids[]` checkbox values. `POST /oauth/authorize` with those plus `approve=true`, or
-   `deny=true` to test a refused grant.
-4. Follow the `Location` header, which points at `http://localhost:4900/oauth/callback`, to hand the
-   code to the waiting CLI.
-
-Drop scopes or space IDs from that POST to produce a genuinely narrow grant, which is the only way
-to exercise the scoped-credential errors against the real API:
-
-- **Space restriction.** Post a single `space_ids[]`. Any other space then trips the pre-flight
-  guard in `program.ts`, and the API answers
-  `403 {"error":"This token does not have access to this space"}`.
-- **Insufficient scope.** Dropping `stories:write` alone is not enough: the API treats `publish` as
-  implying `write`, and `write` as implying `read`. Drop `stories:write` **and** `stories:publish`
-  to get `403 {"error":"Insufficient scope: stories:write is required"}`.
-
-Combine this with the browser stub above to run the entire login end to end with no browser at all.
+Worth checking manually: port 4900 occupied, denied consent, a space you didn't select on the
+consent page, and refresh (set `expires_at` to the past, then run any command).
 
 ## Shared asset libraries
 
@@ -123,8 +92,8 @@ space subtree at `.storyblok/assets/<space_id>/`, each with its own `manifest.js
 
 With an OAuth login, library discovery needs the `asset_folders:read` scope. Without it,
 `assets push` warns and pushes the space's assets only, while `--target shared` and `--library`
-fail. `assets pull` fails outright, because listing the space's own asset folders needs the scope
-too. Drop it during headless consent to test this.
+fail. `assets pull` pulls the space's assets without their folders and skips the libraries. Clear
+the scope on the consent page to test this.
 
 ```bash
 # Pull only the readable libraries (writes .storyblok/assets/shared/<library_id>/).

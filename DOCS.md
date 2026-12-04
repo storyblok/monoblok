@@ -137,14 +137,18 @@ defineProps({ block: Object });
 ### Fetching and rendering
 
 Use the API client to fetch a story, pass the story to `useStoryblokState()` for live editing, and
-render its content with `StoryblokBlock`:
+render its content with `StoryblokBlock`. The following examples use a
+[Vue Router](https://router.vuejs.org/) catch-all route, `{ path: "/:slug*", component: PageView }`,
+and fetch the story that matches the URL:
 
 ```vue title="src/PageView.vue" wrap
 <script setup>
+import { useRoute } from "vue-router";
 import { StoryblokBlock, useStoryblokState } from "@storyblok/vue";
 import { apiClient } from "./storyblok.js";
 
-const { data, error } = await apiClient.stories.get("home", {
+const slug = useRoute().params.slug;
+const { data, error } = await apiClient.stories.get(slug?.length ? slug.join("/") : "home", {
   query: { version: "draft" },
 });
 if (!data) throw error;
@@ -158,8 +162,63 @@ const story = useStoryblokState(data.story);
 ```
 
 A component with a top-level `await` in `<script setup>` renders only inside a
-[`<Suspense>`](https://vuejs.org/guide/built-ins/suspense.html) boundary, for example, around the
-`<RouterView>` component.
+[`<Suspense>`](https://vuejs.org/guide/built-ins/suspense.html) boundary. Wrap the routed component
+in `<Suspense>` and key it by the route path:
+
+```vue title="src/App.vue" wrap
+<template>
+  <RouterView v-slot="{ Component, route }">
+    <Suspense>
+      <component :is="Component" :key="route.path" />
+    </Suspense>
+  </RouterView>
+</template>
+```
+
+When only the slug changes, Vue Router reuses the page component, and its `setup` doesn’t run again.
+The `key` creates a new page component for each path, so the page fetches the new story.
+
+To render without `<Suspense>`, fetch the story in a watcher on the route path.
+`useStoryblokState()` accepts a ref and follows each story the watcher fetches:
+
+```vue title="src/PageView.vue" wrap
+<script setup>
+import { ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { StoryblokBlock, useStoryblokState } from "@storyblok/vue";
+import { apiClient } from "./storyblok.js";
+
+const route = useRoute();
+const fetchedStory = ref();
+
+watch(
+  () => route.path,
+  async (_path, _previousPath, onCleanup) => {
+    // Ignore the response if the user navigates again before it arrives.
+    let isCurrent = true;
+    onCleanup(() => (isCurrent = false));
+
+    const slug = route.params.slug;
+    const { data, error } = await apiClient.stories.get(slug?.length ? slug.join("/") : "home", {
+      query: { version: "draft" },
+    });
+    if (!isCurrent) return;
+    if (!data) console.error(error);
+    fetchedStory.value = data?.story;
+  },
+  { immediate: true },
+);
+
+const story = useStoryblokState(fetchedStory);
+</script>
+
+<template>
+  <StoryblokBlock v-if="story" :block="story.content" />
+</template>
+```
+
+This page component needs no `<Suspense>` and no `key`. It renders nothing until the first story
+arrives.
 
 ## API
 

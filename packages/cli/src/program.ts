@@ -58,23 +58,19 @@ async function initializeRun(targetCommand: Command): Promise<void> {
   const { state, initializeSession } = session();
   await initializeSession();
   configureMapiClientForSession(state, resolvedConfig.region);
-  if (targetCommand.name() !== commands.LOGOUT) {
-    await warnIfOAuthLoginShadowed(state);
-  }
+  // Subcommands such as `webhooks create` share names with top-level commands.
+  const topLevelName = targetCommand.parent?.parent ? undefined : targetCommand.name();
 
-  // Guard OAuth sessions against operating on spaces outside their consent grant.
-  // A thrown CommandError here propagates out of the preAction hook, rejecting
-  // `program.parseAsync()` in index.ts, which handles it once at the top level.
+  // Stop OAuth sessions before any request for `--region cn` or a space the login doesn't cover.
   if (state.authType === "oauth" && state.region) {
-    if (!REGION_GUARD_EXEMPT_COMMANDS.has(targetCommand.name())) {
+    if (!topLevelName || !REGION_GUARD_EXEMPT_COMMANDS.has(topLevelName)) {
       assertRegionAllowed(resolvedConfig.region, state.region);
     }
     assertSpaceAllowed(targetCommand.optsWithGlobals().space, state.oauthSpaces, state.region);
   }
 
   // `login` and `signup` check a new credential, so a refusal isn't the session's.
-  const checksNewCredential =
-    targetCommand.name() === commands.LOGIN || targetCommand.name() === commands.SIGNUP;
+  const checksNewCredential = topLevelName === commands.LOGIN || topLevelName === commands.SIGNUP;
   setCredentialContext(
     state.authType && !checksNewCredential
       ? {
@@ -137,6 +133,9 @@ async function initializeRun(targetCommand: Command): Promise<void> {
 
   // Initialize UI with resolved config
   getUI({ enabled: resolvedConfig.ui.enabled });
+  if (topLevelName !== commands.LOGOUT) {
+    await warnIfOAuthLoginShadowed(state);
+  }
 
   // Initialize reporter based on config
   if (resolvedConfig.report.enabled) {

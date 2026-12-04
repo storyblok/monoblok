@@ -157,7 +157,7 @@ const isOAuthLoginEnded = (error: unknown): boolean =>
 export const CREDENTIAL_STOP_MESSAGE =
   "Stopped after a credential failure; the remaining items were not sent.";
 
-/** A failure every later request would repeat, so bulk runs stop on it (ADR-0037). */
+/** A failure every later request would repeat, so bulk runs stop on it (ADR-0038). */
 export function isFatalCredentialError(error: unknown): boolean {
   return (error instanceof APIError && error.fatal) || isOAuthLoginEnded(error);
 }

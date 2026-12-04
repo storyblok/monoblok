@@ -108,3 +108,25 @@ runs. Set `flush: 'manual'` to keep one run consistent.
 | Property            | Default  | Description                                                                                                                            |
 | ------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `requestsPerSecond` | Per tier | Fixed number of requests to start per second. Setting it disables tier detection, and all requests share this limit. Capped at `1000`. |
+
+<!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#rate-limiting -->
+<!-- Replaces the text of the Aside note about the `X-RateLimit-Policy` response header. -->
+
+The client paces the requests it starts per second. When the `X-RateLimit-Policy` response header
+advertises a per-second rate, the client adopts it, unless `adaptToServerHeaders` is `false`. It
+ignores policies that cap simultaneous requests.
+
+<!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#rate-limiting -->
+<!-- Replaces the `undefined` and `number` rows of the `rateLimit` table (the Description cells). -->
+
+| Value       | Description                                                                                                          |
+| ----------- | -------------------------------------------------------------------------------------------------------------------- |
+| `undefined` | The default. Auto-detect the per-second tier from the request path and `per_page` query parameter.                   |
+| `number`    | Fixed number of requests to start per second. Setting it disables tier detection, and all requests share this limit. |
+
+<!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#rate-limiting -->
+<!-- Replaces the `adaptToServerHeaders` row of the `RateLimitConfig` table (the Description cell). -->
+
+| Property               | Default | Description                                                                                                                          |
+| ---------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `adaptToServerHeaders` | `true`  | Adopt a per-second rate advertised in the `X-RateLimit-Policy` response header. Policies that cap simultaneous requests are ignored. |

@@ -448,20 +448,31 @@ describe("createApiClient cv refresh window", () => {
     vi.useRealTimers();
   });
 
-  it("should show a publish to a links-only app within one window", async () => {
+  it("should show a publish to a links-only app once its entry expires", async () => {
     const cdn = createCdn();
     const client = createApiClient({ accessToken: "links-only", cache: { ttlMs: 3_000 } });
 
     await client.links.list();
     cdn.publish();
     elapse(4_000);
-    const withinWindow = await client.links.list();
-    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
-    const afterWindow = await client.links.list();
+    const links = await client.links.list();
 
-    // Until the window elapses, the edge serves the snapshot of the cv the client sends.
-    expect(withinWindow.data?.links?.home?.name).toBe(BEFORE_PUBLISH);
-    expect(afterWindow.data?.links?.home?.name).toBe(AFTER_PUBLISH);
+    // Links send no cv, so the origin redirects them to the current one.
+    expect(links.data?.links?.home?.name).toBe(AFTER_PUBLISH);
+  });
+
+  it("should check a story read when a links read comes first in the window", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({ accessToken: "links-first", cache: { ttlMs: LONG_TTL_MS } });
+    await client.stories.get("home");
+    await client.links.list();
+
+    cdn.publish();
+    elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    await client.links.list({ query: { page: 2 } });
+    const story = await client.stories.get("home");
+
+    expect(story.data?.story.name).toBe(AFTER_PUBLISH);
   });
 
   it("should bypass a cached story once the window elapsed and invalidate older entries", async () => {
@@ -821,7 +832,7 @@ describe("createApiClient cv refresh window", () => {
       },
     });
     let isAnswered = false;
-    const read = client.stories.get("home").then(() => {
+    const read = client.stories.get("home").finally(() => {
       isAnswered = true;
     });
     let roundTrips = 0;
@@ -1045,6 +1056,7 @@ describe("createApiClient cv refresh window", () => {
     elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     for (let i = 0; i < 5; i++) {
       await client.links.list({ query: { page: i + 1 } });
+      await client.stories.list({ query: { page: i + 1 } });
     }
 
     expect(cdn.bareRequests - bareRequestsBefore).toBe(1);

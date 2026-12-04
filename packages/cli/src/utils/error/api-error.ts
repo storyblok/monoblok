@@ -199,7 +199,7 @@ export function handleAPIError(
     const apiError = new APIError("generic", action);
     apiError.message = providerError.message;
     apiError.cause = providerError.message;
-    apiError.messageStack = [API_ACTIONS[action], providerError.message];
+    apiError.messageStack = [customMessage || API_ACTIONS[action], providerError.message];
     apiError.fatal = isOAuthLoginEnded(providerError);
     throw apiError;
   }

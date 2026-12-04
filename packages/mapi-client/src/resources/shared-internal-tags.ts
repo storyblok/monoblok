@@ -130,18 +130,22 @@ export function createSharedInternalTagsResource<DefaultThrowOnError extends boo
   ): PaginateConfig<
     ListSharedInternalTagsResponses[200],
     ListSharedInternalTagsResponses[200]["internal_tags"][number]
-  > => ({
-    query: options.query,
-    signal: options.signal,
-    fetchPage: (pageQuery, signal) =>
-      resource.list({
-        ...options,
-        query: { ...options.query, ...pageQuery },
-        signal,
-        throwOnError: false,
-      }),
-    getItems: (data) => data.internal_tags,
-  });
+  > => {
+    // Every page filters by the query the walk started with, whatever the caller changes later.
+    const query = { ...options.query };
+    return {
+      query,
+      signal: options.signal,
+      fetchPage: (pageQuery, signal) =>
+        resource.list({
+          ...options,
+          query: { ...query, ...pageQuery },
+          signal,
+          throwOnError: false,
+        }),
+      getItems: (data) => data.internal_tags,
+    };
+  };
 
   return {
     ...resource,

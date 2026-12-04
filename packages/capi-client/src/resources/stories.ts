@@ -956,20 +956,24 @@ export function createStoriesResource<
   ): PaginateConfig<
     PageData<ResolveRelationsStr, ResolveLinksStr>,
     PageData<ResolveRelationsStr, ResolveLinksStr>["stories"][number]
-  > => ({
-    path: "/v2/cdn/stories",
-    query: options.query,
-    signal: options.signal,
-    pinCv: cvMode !== "manual",
-    fetchPage: (pageQuery, signal) =>
-      resource.list<false, ResolveRelationsStr, ResolveLinksStr>({
-        ...options,
-        query: { ...options.query, ...pageQuery },
-        signal,
-        throwOnError: false,
-      }),
-    getItems: (data) => data.stories,
-  });
+  > => {
+    // Every page filters by the query the walk started with, whatever the caller changes later.
+    const query = options.query && { ...options.query };
+    return {
+      path: "/v2/cdn/stories",
+      query,
+      signal: options.signal,
+      pinCv: cvMode !== "manual",
+      fetchPage: (pageQuery, signal) =>
+        resource.list<false, ResolveRelationsStr, ResolveLinksStr>({
+          ...options,
+          query: { ...query, ...pageQuery },
+          signal,
+          throwOnError: false,
+        }),
+      getItems: (data) => data.stories,
+    };
+  };
 
   const ENVELOPE_ONLY_PARAMS = [
     { param: "resolve_relations", envelope: "rels", inlinedBy: "inlineRelations" },

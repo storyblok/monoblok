@@ -134,6 +134,18 @@ describe("stories.iterate()", () => {
     expect(requests).toHaveLength(3);
   });
 
+  it("should filter every page by the query the walk started with", async () => {
+    const requests = mockStories({ storyCount: 4 });
+    const client = createClient();
+    const options = { query: { per_page: 2, starts_with: "news/" } };
+
+    const walk = client.stories.iterate(options);
+    options.query.starts_with = "events/";
+    await collect(walk);
+
+    expect(requests.map((params) => params.get("starts_with"))).toEqual(["news/", "news/"]);
+  });
+
   it("should start at the page given in the query", async () => {
     mockStories({ storyCount: 5 });
     const client = createClient();

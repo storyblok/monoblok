@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { StoryblokSvelteRichTextProps } from '$lib/richtext-helpers';
+  import type { StoryblokSvelteRichTextProps } from '../../lib/richtext-helpers';
   import { StoryblokBlock } from './localized-registry';
 
   // `locale` comes from `StoryblokRichText`'s `data`, typed without a cast.

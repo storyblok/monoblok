@@ -190,8 +190,13 @@ export interface ResourceDeps<DefaultThrowOnError extends boolean = false> {
     p: Promise<unknown>,
   ) => Promise<ApiResponse<TData, ThrowOnError>>;
   throttleManager: ThrottleManager;
-  /** `'manual'` keeps follow-up requests free of a `cv`. */
+  /** `'manual'` keeps follow-up requests free of a `cv` and pagination walks from pinning one. */
   cvMode?: CacheConfig["cv"];
+  /**
+   * The served `cv` stored with the cache entry a result was read from, for a provider that
+   * serializes entries and so loses the `Response` URL it is otherwise read from.
+   */
+  readCachedServedCv?: (result: ApiResponse<unknown, boolean>) => number | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -610,7 +615,10 @@ export const createApiClientBase = <
    * version.
    *
    * @param servedCv the `cv` of the snapshot served, which exposes a stale edge read.
-   * @param currentCv a `cv` the response proves current, which may advance the watermark.
+   * @param currentCv a `cv` the response proves current and teaches, which may advance the
+   * watermark.
+   * @param untaughtCv a `cv` the response proves current but doesn't teach; it raises only
+   * `provenLinksCv`.
    * @param honorOlderSnapshot keep a response reporting a `cv` below the known one, which
    * only a caller-pinned snapshot may.
    * @param issuedUnder the versions the request was issued under; omitted for a pinned
@@ -623,12 +631,14 @@ export const createApiClientBase = <
     {
       servedCv,
       currentCv,
+      untaughtCv,
       honorOlderSnapshot = false,
       issuedUnder,
       generationAtIssue,
     }: {
       servedCv: number | undefined;
       currentCv: number | undefined;
+      untaughtCv?: number;
       honorOlderSnapshot?: boolean;
       issuedUnder?: { knownCv?: number; knownSpaceVersion?: number };
       generationAtIssue: number;
@@ -661,6 +671,7 @@ export const createApiClientBase = <
     let next = mergeVersions(current, {
       knownCv: mayCache ? currentCv : undefined,
       knownSpaceVersion: spaceVersion,
+      provenLinksCv: untaughtCv,
     });
 
     if (spaceVersion !== undefined && cacheFlush === "auto") {
@@ -798,6 +809,8 @@ export const createApiClientBase = <
     return { versions, endDiscovery };
   };
 
+  const cachedServedCvs = new WeakMap<ApiResponse<unknown, boolean>, number>();
+
   const requestWithCache = async <TData = unknown, ThrowOnError extends boolean = false>(
     method: "GET",
     path: string,
@@ -895,7 +908,21 @@ export const createApiClientBase = <
       !holdsPinnedSnapshot &&
       cachedEntry?.cv !== undefined &&
       cachedEntry.cv !== versions?.knownCv;
-    const cachedResult = isStaleByCv ? undefined : cachedEntry?.value;
+    // A links entry stored while no `cv` was known is outdated once a links read proved a newer
+    // `cv` current (`provenLinksCv`), so a restarted walk doesn't reread the old page 1. Other
+    // untagged entries may report an old body `cv` the edge keeps serving.
+    const isUntaggedLinksBehind =
+      cacheFlush === "auto" &&
+      cdnResourceOf(path) === LINKS_RESOURCE &&
+      cachedEntry !== undefined &&
+      cachedEntry.cv === undefined &&
+      cachedEntry.servedCv !== undefined &&
+      versions?.provenLinksCv !== undefined &&
+      cachedEntry.servedCv < versions.provenLinksCv;
+    const cachedResult = isStaleByCv || isUntaggedLinksBehind ? undefined : cachedEntry?.value;
+    if (cachedResult !== undefined && cachedEntry?.servedCv !== undefined) {
+      cachedServedCvs.set(cachedResult, cachedEntry.servedCv);
+    }
     // Without a known `cv`, the read goes out without one anyway.
     const cvCheck =
       mayCheckCv && versions?.knownCv !== undefined
@@ -944,10 +971,14 @@ export const createApiClientBase = <
         const teachesCv =
           !isPinnedSnapshot &&
           (cdnResourceOf(path) !== LINKS_RESOURCE || versions?.knownCv !== undefined);
-        const currentCv = teachesCv ? extractCurrentCv(result, { method, path, query }) : undefined;
+        const provenCv = isPinnedSnapshot
+          ? undefined
+          : extractCurrentCv(result, { method, path, query });
+        const currentCv = teachesCv ? provenCv : undefined;
         return applyResponseVersions(path, result.data, {
           servedCv,
           currentCv,
+          untaughtCv: teachesCv ? undefined : provenCv,
           honorOlderSnapshot: isPinnedSnapshot,
           issuedUnder,
           generationAtIssue: versions?.generation ?? 0,
@@ -1004,7 +1035,7 @@ export const createApiClientBase = <
       const isUndescribedCheck = isCvCheck && cv === undefined;
       if (result.error === undefined && mayCache && !isUndescribedCheck) {
         // Untagged (no `cv` sent, none learned), the entry expires by TTL alone.
-        await cacheProvider.set(key, { value: result, ttlMs: cacheTtlMs, cv });
+        await cacheProvider.set(key, { value: result, ttlMs: cacheTtlMs, cv, servedCv });
       }
 
       return result;
@@ -1070,6 +1101,7 @@ export const createApiClientBase = <
     asApiResponse,
     throttleManager,
     cvMode,
+    readCachedServedCv: (result) => cachedServedCvs.get(result),
   };
 
   // Keep the declaration output aligned with ContentApiClient["stories"].

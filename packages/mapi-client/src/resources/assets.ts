@@ -19,6 +19,7 @@ import type {
 } from "../generated/mapi/types.gen";
 import type { Asset } from "../generated/mapi/types-aliased.gen";
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
+import { createPaginationMethods } from "../utils/paginate";
 import { replaceAssetFile, runSignedUpload } from "./asset-upload";
 import { resolveSpaceId, type SpaceIdPathOverride } from "./shared";
 
@@ -92,7 +93,7 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
       ),
   });
 
-  return {
+  const resource = {
     list<ThrowOnError extends boolean = DefaultThrowOnError>(
       options: {
         query?: ListAssetsData["query"];
@@ -507,4 +508,19 @@ export function createAssetsResource<DefaultThrowOnError extends boolean = false
       );
     },
   };
+
+  type ListOptions = Omit<NonNullable<Parameters<typeof resource.list>[0]>, "throwOnError">;
+
+  const paginationMethods = createPaginationMethods(deps, {
+    fetchPage: (options: ListOptions | undefined, pageQuery, signal) =>
+      resource.list({
+        ...options,
+        query: { ...options?.query, ...pageQuery },
+        signal,
+        throwOnError: false,
+      }),
+    getItems: (data) => data.assets,
+  });
+
+  return { ...resource, ...paginationMethods };
 }

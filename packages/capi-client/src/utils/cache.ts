@@ -51,6 +51,12 @@ export interface CacheEntry<TValue = unknown> {
    * as for a read that went out before any `cv` was known and wasn't redirected.
    */
   cv?: number;
+  /**
+   * The `cv` of the snapshot the response was served from, which pagination walks pin later
+   * pages to. It differs from `cv` for an untagged entry, such as a links read while no `cv` is
+   * known.
+   */
+  servedCv?: number;
 }
 
 export interface CacheEntryInput<TValue = unknown> {
@@ -59,14 +65,22 @@ export interface CacheEntryInput<TValue = unknown> {
   ttlMs: number;
   /** See {@link CacheEntry.cv}. */
   cv?: number;
+  /** See {@link CacheEntry.servedCv}. */
+  servedCv?: number;
 }
 
 /**
  * Stores cache entries for the client.
  *
- * Providers must round-trip entries unchanged, including `cv`: losing it silently degrades
- * invalidation to TTL alone. The keys `sb:versions:v1:<tokenId>` and `sb:cv-checked:v1:<tokenId>`
- * are reserved for the client's version watermarks and `cv` check.
+ * Providers must round-trip entries unchanged, including `cv` and `servedCv`: losing `cv`
+ * silently degrades invalidation to TTL alone. Losing `servedCv` together with the response URL
+ * keeps `/cdn/links` walks from noticing a publish mid-walk (a provider that keeps the `Response`
+ * still pins from its URL), and keeps a links entry stored while no `cv` was known from being
+ * outdated by a newer `cv`. The keys `sb:versions:v1:<tokenId>` and
+ * `sb:cv-checked:v1:<tokenId>` are reserved for the client's version watermarks and `cv` check.
+ *
+ * A provider that serializes entries loses the `Response` in `value.response`: its headers and
+ * URL. Pagination walks then report no `total`.
  *
  * Providers must expire entries after `ttlMs`; the client doesn't check it and leaves
  * invalidated entries in place.

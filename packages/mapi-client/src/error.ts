@@ -50,3 +50,43 @@ export class ClientError extends Error {
     };
   }
 }
+
+/**
+ * Why a page of a pagination walk failed:
+ * - `request`: the request failed or was aborted. `response` and `cause` hold the HTTP or
+ *   transport error.
+ * - `invalid-response`: the API answered, but not with a page of items.
+ */
+export type PaginationFailureReason = "request" | "invalid-response";
+
+/**
+ * A failed page of a pagination walk. `iterate()` throws it, and `pages()` yields it as `error`
+ * or, with `throwOnError`, throws it. Unlike `list()` with `throwOnError`, transport failures
+ * (timeouts, network errors) are wrapped too, with `response.status` 0 and the original error in
+ * `cause.cause`, so they keep the resume point:
+ * `iterate({ query: { ...query, page: error.resumePage } })`. Aborting the walk's `signal` makes
+ * `iterate()` and `pages()` with `throwOnError` throw the abort reason instead.
+ */
+export class PaginationError extends ClientError {
+  readonly reason: PaginationFailureReason;
+  /** The page that failed. */
+  readonly page: number;
+  /** The page a new walk resumes from: always the failed page. */
+  readonly resumePage: number;
+
+  constructor(
+    message: string,
+    options: {
+      reason: PaginationFailureReason;
+      page: number;
+      response: ClientError["response"];
+      cause?: unknown;
+    },
+  ) {
+    super(message, { ...options.response, cause: options.cause });
+    this.name = "PaginationError";
+    this.reason = options.reason;
+    this.page = options.page;
+    this.resumePage = options.page;
+  }
+}

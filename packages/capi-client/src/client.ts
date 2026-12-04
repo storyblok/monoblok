@@ -856,7 +856,7 @@ export const createApiClientBase = <
     const readUnpinnedEntry = () =>
       cacheProvider.get<ApiResponse<TData, ThrowOnError>>(unpinnedKey);
     // A caller's own `cv` is sent as given, even when it matches the known one. Only stories
-    // check: they teach the `cv` from their body too, while links teach none.
+    // check: they teach the `cv` from their body too, while links need the response URL.
     const checkNow = readCvClock();
     const mayCheckCv =
       cvCheckIntervalMs !== false && callerCv === undefined && isStoriesRequest(path);

@@ -89,6 +89,7 @@ type ApiClientGet<ThrowOnError extends boolean> = {
 };
 
 /** Past this, a slow discovering read costs more than the redirects it saves. */
+const LINKS_RESOURCE = "links";
 const MAX_CV_DISCOVERY_WAIT_MS = 2000;
 
 const waitForCvDiscovery = async (discovery: Promise<void>): Promise<void> => {
@@ -836,9 +837,12 @@ export const createApiClientBase = <
       const issuedUnder = isPinnedSnapshot
         ? undefined
         : { knownCv: versions?.knownCv, knownSpaceVersion: versions?.knownSpaceVersion };
-      const currentCv = isPinnedSnapshot
-        ? undefined
-        : extractCurrentCv(result, { method, path, query });
+      // Links teach a `cv` only once one is known: an app that reads only links would send it
+      // from then on and get the edge's snapshot of it for up to a week.
+      const teachesCv =
+        !isPinnedSnapshot &&
+        (cdnResourceOf(path) !== LINKS_RESOURCE || versions?.knownCv !== undefined);
+      const currentCv = teachesCv ? extractCurrentCv(result, { method, path, query }) : undefined;
       if (
         isDiscovery &&
         result.error === undefined &&

@@ -60,12 +60,12 @@ requests racing when the interval ends can each send one.
 
 ### Cost and migration
 
-Since 1.0.0, the check costs about one redirected request a minute for each cache on the server: per
-process or serverless instance with the default in-memory cache, or per shared provider. It's sent
-even when every response is cached. In the browser it's off by default. Each check counts as an API
-request against your space's plan quota: about 1,440 a day, or 44,000 a month, for each such cache
-with the default 60-second window. A shared cache provider or a longer `cvCheckIntervalMs` reduces
-it.
+Since 1.0.0, the check costs up to about one redirected request a minute for each cache on the
+server that reads stories: per process or serverless instance with the default in-memory cache, or
+per shared provider. It's sent even when every response is cached. In the browser it's off by
+default. Each check counts as an API request against your space's plan quota: up to about 1,440 a
+day, or 44,000 a month, for each such cache with the default 60-second window. A shared cache
+provider or a longer `cvCheckIntervalMs` reduces it.
 
 - If you invalidate from a Storyblok webhook and every client shares one cache provider, such as
   Redis, set `flush: 'manual'` and call `client.flushCache()` from the webhook. That turns the check

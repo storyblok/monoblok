@@ -46,6 +46,8 @@ export function createLinksResource<DefaultThrowOnError extends boolean = false>
 
   const paginationMethods = createPaginationMethods(deps, {
     path: "/v2/cdn/links",
+    // The API's maximum: links are small, and a walk sends its requests one after another.
+    defaultPerPage: 1000,
     fetchPage: (options: ListOptions | undefined, pageQuery, signal) =>
       resource.list({
         ...options,

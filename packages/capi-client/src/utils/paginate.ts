@@ -23,7 +23,7 @@ export type PageResult<TData, ThrowOnError extends boolean = false> = PageEnvelo
   request: Request;
   /** The page this response holds. */
   page: number;
-  /** Items per page from the `Per-Page` header, else the requested `per_page`, else 25. */
+  /** Items per page from the `Per-Page` header, else the `per_page` the walk sent. */
   perPage: number;
   /** Total number of items across all pages, or `undefined` if the API didn't report it. */
   total: number | undefined;
@@ -42,6 +42,8 @@ export type PaginateConfig<TData, TItem> = {
   signal: AbortSignal | undefined;
   /** Pins published pages to the `cv` of the first page. Draft queries are never pinned. */
   pinCv: boolean;
+  /** The `per_page` sent when the query sets none. Defaults to the API's 25. */
+  defaultPerPage?: number;
   /**
    * A failed request resolves with `error` set. A rejection fails the page like a transport
    * failure.
@@ -118,7 +120,8 @@ async function* walkPages<TData, TItem>(
 ): AsyncGenerator<WalkedPage<TData, TItem>, void, undefined> {
   const { path, query = {}, signal, pinCv, fetchPage, getItems, readCachedServedCv } = config;
   // Sent explicitly: some endpoints ignore `page` unless `per_page` is set too.
-  const requestedPerPage = readPositiveInteger(query.per_page) ?? DEFAULT_PER_PAGE;
+  const requestedPerPage =
+    readPositiveInteger(query.per_page) ?? config.defaultPerPage ?? DEFAULT_PER_PAGE;
   const firstPage = readPositiveInteger(query.page) ?? 1;
   const isPinnable = pinCv && !isDraftRequest(query);
   const callerCv = isCvPinned(query.cv) ? Number(query.cv) : undefined;
@@ -357,10 +360,13 @@ export const createPaginationMethods = <
   deps: ResourceDeps<DefaultThrowOnError>,
   {
     path,
+    defaultPerPage,
     fetchPage,
     getItems,
   }: {
     path: string;
+    /** See `PaginateConfig.defaultPerPage`. */
+    defaultPerPage?: number;
     /**
      * Calls `list()` with `throwOnError: false`, merging `pageQuery` into the caller's query
      * and replacing the caller's `signal`.
@@ -380,6 +386,7 @@ export const createPaginationMethods = <
       query: walkOptions?.query,
       signal: walkOptions?.signal,
       pinCv: deps.cvMode !== "manual",
+      defaultPerPage,
       fetchPage: (pageQuery, signal) => fetchPage(walkOptions, pageQuery, signal),
       getItems,
       readCachedServedCv: deps.readCachedServedCv,

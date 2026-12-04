@@ -778,6 +778,21 @@ describe("links.iterate()", () => {
     expect(requests.every((params) => params.get("paginated") === "1")).toBe(true);
   });
 
+  it("should request 1000 links per page when the query sets no per_page", async () => {
+    const perPages: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }) => {
+        perPages.push(new URL(request.url).searchParams.get("per_page"));
+        return HttpResponse.json({ links: {} }, { headers: { total: "0" } });
+      }),
+    );
+    const client = createClient();
+
+    await collect(client.links.iterate());
+
+    expect(perPages).toEqual(["1000"]);
+  });
+
   it("should filter every page by the query the walk started with", async () => {
     const startsWith: (string | null)[] = [];
     server.use(

@@ -157,7 +157,7 @@ const preconditions = {
     { stalls = false, renamedPerPoll }: { stalls?: boolean; renamedPerPoll?: number } = {},
   ) {
     const writes: { name: string; updateContent: boolean }[] = [];
-    let pending: { from: string; to: string } | undefined;
+    let pending: { from: string; to: string; write: (typeof writes)[number] } | undefined;
     server.use(
       http.put(
         `https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/components/:id`,
@@ -171,7 +171,9 @@ const preconditions = {
       http.get(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/stories`, ({ request }) => {
         const block = new URL(request.url).searchParams.get("contain_component") ?? "";
         const last = writes.at(-1);
-        if (last?.updateContent && !pending) pending = { from: block, to: last.name };
+        if (last?.updateContent && pending?.write !== last) {
+          pending = { from: block, to: last.name, write: last };
+        }
         if (pending && !stalls) {
           const moved = Math.min(renamedPerPoll ?? Infinity, usage[pending.from] ?? 0);
           usage[pending.to] = (usage[pending.to] ?? 0) + moved;
@@ -602,6 +604,38 @@ describe("schema rollback command", () => {
     await rollBack(savedRollbackChangeset(), "--yes");
 
     expect(created).toEqual([expect.objectContaining({ name: "hero" })]);
+  });
+
+  it("should rename the block again when a rollback that renamed it back is rolled back", async () => {
+    const landing = makeMockComponent({ name: "landing" });
+    preconditions.hasChangeset(
+      makeChangeset([
+        {
+          type: "component",
+          name: "landing",
+          action: "update",
+          before: { ...landing, name: "page" },
+          after: { ...landing },
+        },
+      ]),
+    );
+    preconditions.hasRemoteComponents([landing]);
+    preconditions.hasRemoteFolders();
+    preconditions.hasRemoteDatasources();
+    preconditions.hasRemoteTags();
+    const usage: Record<string, number> = { landing: 138 };
+    const writes = preconditions.renamesBlocksInStories(usage);
+
+    await rollBack(CHANGESET_PATH, "--yes");
+    preconditions.hasRemoteComponents([{ ...landing, name: "page" }]);
+    await rollBack(savedRollbackChangeset(), "--yes");
+
+    expect(writes).toEqual([
+      { name: "page", updateContent: true },
+      { name: "landing", updateContent: true },
+    ]);
+    expect(usage).toEqual({ landing: 138, page: 0 });
+    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("nothing to roll back"));
   });
 
   it("should skip a block that no longer exists and save no changeset", async () => {

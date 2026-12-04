@@ -375,10 +375,7 @@ export const createPaginationMethods = <
     path: string;
     /** See `PaginateConfig.defaultPerPage`. */
     defaultPerPage?: number;
-    /**
-     * Calls `list()` with `throwOnError: false`, merging `pageQuery` into the caller's query
-     * and replacing the caller's `signal`.
-     */
+    /** Calls `list()` with `throwOnError: false` and `pageQuery` merged into the caller's query. */
     fetchPage: (
       options: TOptions | undefined,
       pageQuery: PageQuery,
@@ -410,7 +407,7 @@ export const createPaginationMethods = <
      * Published walks fail with a `snapshot-changed` `PaginationError` when content is
      * published mid-walk: later pages are pinned to the first page's `cv`, which the CDN serves
      * only for pages it still caches. Draft walks, and walks under `cache.cv: 'manual'`, aren't
-     * pinned, so concurrent edits can skip or repeat items.
+     * pinned, so content changed mid-walk can skip or repeat items.
      */
     pages: <ThrowOnError extends boolean = DefaultThrowOnError>(
       options?: TOptions & { throwOnError?: ThrowOnError },
@@ -428,7 +425,7 @@ export const createPaginationMethods = <
      * Published walks fail with a `snapshot-changed` `PaginationError` when content is
      * published mid-walk: later pages are pinned to the first page's `cv`, which the CDN serves
      * only for pages it still caches. Draft walks, and walks under `cache.cv: 'manual'`, aren't
-     * pinned, so concurrent edits can skip or repeat items.
+     * pinned, so content changed mid-walk can skip or repeat items.
      */
     iterate: (options?: TOptions): AsyncGenerator<TItem, void, undefined> =>
       paginateItems(toConfig(options)),

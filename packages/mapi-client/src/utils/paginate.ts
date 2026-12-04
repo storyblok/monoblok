@@ -307,10 +307,7 @@ export const createPaginationMethods = <
     fetchPage,
     getItems,
   }: {
-    /**
-     * Calls `list()` with `throwOnError: false`, merging `pageQuery` into the caller's query
-     * and replacing the caller's `signal`.
-     */
+    /** Calls `list()` with `throwOnError: false` and `pageQuery` merged into the caller's query. */
     fetchPage: (
       options: TOptions | undefined,
       pageQuery: PageQuery,

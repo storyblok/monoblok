@@ -53,7 +53,8 @@ export interface CacheEntry<TValue = unknown> {
   cv?: number;
   /**
    * The `cv` of the snapshot the response was served from, which pagination walks pin later
-   * pages to. It can differ from `cv`, e.g. when a custom `fetch` lost the response's URL.
+   * pages to. It differs from `cv` for an untagged entry, such as a links read while no `cv` is
+   * known.
    */
   servedCv?: number;
 }
@@ -72,8 +73,10 @@ export interface CacheEntryInput<TValue = unknown> {
  * Stores cache entries for the client.
  *
  * Providers must round-trip entries unchanged, including `cv` and `servedCv`: losing `cv`
- * silently degrades invalidation to TTL alone, and losing `servedCv` keeps pagination walks over
- * `/cdn/links` from noticing a publish mid-walk. The keys `sb:versions:v1:<tokenId>` and
+ * silently degrades invalidation to TTL alone. Losing `servedCv` together with the response URL
+ * keeps `/cdn/links` walks from noticing a publish mid-walk (a provider that keeps the `Response`
+ * still pins from its URL), and keeps a links entry stored while no `cv` was known from being
+ * outdated by a newer `cv`. The keys `sb:versions:v1:<tokenId>` and
  * `sb:cv-checked:v1:<tokenId>` are reserved for the client's version watermarks and `cv` check.
  *
  * A provider that serializes entries loses the `Response` in `value.response`: its headers and

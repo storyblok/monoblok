@@ -20,5 +20,5 @@ const story = useStoryblokState(data.story, {
 </script>
 
 <template>
-  <StoryblokBlock :block="story?.content" />
+  <StoryblokBlock :block="story.content" />
 </template>

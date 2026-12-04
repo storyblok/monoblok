@@ -22,8 +22,10 @@ export type StoryblokStateSource = { id: number };
  * over the current story, so the ref keeps the type of `source`. Only updates
  * for the same story ID are applied. A new `source` value with a different ID
  * or different content replaces any editor update; one with the same ID and
- * equal content (e.g. a refetch that returns the same story) keeps it. `source` can still be empty when this is called, e.g.
- * `useAsyncData` data before you await it.
+ * equal content (e.g. a refetch that returns the same story) keeps it.
+ *
+ * When `source` is never empty, neither is the ref. When it can be empty, e.g.
+ * `useAsyncData` data before you await it, the ref is `undefined` while it is.
  *
  * Call it synchronously in `setup`, before any `await` inside your own
  * composables. `useAsyncData` returns its refs before you await it, so pass
@@ -37,15 +39,35 @@ export type StoryblokStateSource = { id: number };
  * <script setup lang="ts">
  * import { StoryblokBlock, useStoryblokState } from "@storyblok/vue";
  *
- * const { data } = await client.stories.get("home");
- * const story = useStoryblokState(data?.story);
+ * const { data, error } = await client.stories.get("home");
+ * if (!data) throw error;
+ *
+ * const story = useStoryblokState(data.story);
  * </script>
  *
  * <template>
- *   <StoryblokBlock :block="story?.content" />
+ *   <StoryblokBlock :block="story.content" />
  * </template>
  * ```
  */
+export function useStoryblokState<TStory extends StoryblokStateSource>(
+  source: MaybeRefOrGetter<TStory>,
+  options?: UseStoryblokStateOptions,
+): ComputedRef<TStory>;
+/**
+ * Returns a computed ref that follows `source` (the story you fetched) and
+ * takes Visual Editor updates for that story in between. `source` can be
+ * empty, e.g. `useAsyncData` data before you await it; the ref is `undefined`
+ * while it is.
+ *
+ * Call it synchronously in `setup`, before any `await` inside your own
+ * composables. Pass the same `resolveRelations` and `resolveLinks` values you
+ * use to fetch the story, so updated content keeps its resolved relations.
+ */
+export function useStoryblokState<TStory extends StoryblokStateSource>(
+  source: MaybeRefOrGetter<TStory | null | undefined>,
+  options?: UseStoryblokStateOptions,
+): ComputedRef<TStory | undefined>;
 export function useStoryblokState<TStory extends StoryblokStateSource>(
   source: MaybeRefOrGetter<TStory | null | undefined>,
   options: UseStoryblokStateOptions = {},

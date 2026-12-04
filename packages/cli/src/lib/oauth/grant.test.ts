@@ -1,14 +1,32 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { introspectGrant } from "./grant";
 
 const server = setupServer();
-beforeAll(() => server.listen());
-afterEach(() => server.resetHandlers());
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+afterEach(() => {
+  server.resetHandlers();
+  vi.restoreAllMocks();
+});
 afterAll(() => server.close());
 
 describe("introspectGrant", () => {
+  it("should give up on a grant request that doesn't answer in time", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(
+      AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")),
+    );
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/oauth/grant", () =>
+        HttpResponse.json({ grant: { scopes: [], spaces: [{ id: 1, region: "eu" }] } }),
+      ),
+    );
+
+    await expect(introspectGrant("eu", "sb_oat_token")).rejects.toThrow(
+      /could not reach Storyblok/i,
+    );
+  });
+
   // The API nests the payload under a `grant` root key.
   it("should unwrap the `grant` root and return scopes and granted spaces", async () => {
     server.use(

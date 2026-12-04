@@ -1,7 +1,7 @@
 # ADR-0021: CLI JSONL Pipe Contract
 
-**Status:** Accepted; consumer side (decision 4, `input.ts`) not yet implemented. **Date:**
-2026-08-27
+**Status:** Accepted; the streaming consumer (decision 5) isn't implemented. Resource commands read
+`-` through a buffered `input.ts` ([ADR-0035](adr-0035.md)). **Date:** 2026-08-27
 
 ## Context
 

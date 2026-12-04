@@ -1,4 +1,4 @@
-import { Command } from "commander";
+import { Command, CommanderError } from "commander";
 import { join } from "pathe";
 import {
   CommandError,
@@ -9,6 +9,8 @@ import {
   setRuntimeErrorExitCode,
 } from "./utils";
 import { directories } from "./constants";
+import { isCrudCommand } from "./lib/crud/commands";
+import { reportError } from "./lib/crud/errors";
 
 import type { LogLevel, LogTransport } from "./lib/logger/logger";
 import { getLogger, setLoggerTransports } from "./lib/logger/logger";
@@ -28,6 +30,106 @@ import {
 } from "./lib/config";
 
 const packageJson = getPackageJson();
+
+/** Config, session, logger, UI and reporter, in that order, before a command's action runs. */
+async function initializeRun(targetCommand: Command): Promise<void> {
+  // Set before config resolution so a failure there can't read as a result.
+  setRuntimeErrorExitCode(
+    targetCommand.opts().exitCode ? EXIT_CODE_USAGE_ERROR : EXIT_CODE_RUNTIME_ERROR,
+  );
+
+  // Step 1: Resolve and apply configuration
+  const ancestry = getCommandAncestry(targetCommand);
+  const resolvedConfig = await resolveConfig(targetCommand, ancestry);
+  applyConfigToCommander(ancestry, resolvedConfig);
+  setActiveConfig(resolvedConfig);
+
+  // Initialize mapiClient
+  const { state, initializeSession } = session();
+  await initializeSession();
+  if (state.password) {
+    getMapiClient({
+      personalAccessToken: state.password,
+      region: state.region ?? resolvedConfig.region,
+    });
+  }
+
+  // Step 2: Setup logging, UI, and reporting with resolved config
+  const options = targetCommand.optsWithGlobals();
+  const commandPieces: string[] = [];
+  for (let c: Command | null = targetCommand; c; c = c.parent as Command | null) {
+    commandPieces.unshift(c.name());
+  }
+  const command = commandPieces.join(" ");
+
+  const runId = Date.now();
+
+  // Initialize logger with transports based on config
+  let logFilePath: string | undefined;
+
+  const transports: LogTransport[] = [];
+
+  // Add console transport if enabled
+  if (resolvedConfig.log.console.enabled) {
+    transports.push(
+      new ConsoleTransport({
+        level: resolvedConfig.log.console.level as LogLevel,
+      }),
+    );
+  }
+
+  // Add file transport if enabled
+  if (resolvedConfig.log.file.enabled) {
+    const logsPath = resolveCommandPath(directories.logs, options.space, options.path);
+    const logFilename = getRunFileName(commandPieces, runId, FileTransport.FILE_EXTENSION);
+    logFilePath = join(logsPath, logFilename);
+    transports.push(
+      new FileTransport({
+        filePath: logFilePath,
+        level: resolvedConfig.log.file.level as LogLevel,
+        maxFiles: resolvedConfig.log.file.maxFiles,
+      }),
+    );
+  }
+
+  // Initialize logger with configured transports
+  const logger = getLogger({
+    context: { runId, command, options, cliVersion: packageJson.version },
+    transports,
+  });
+
+  // If logger already existed (created before preAction), update its transports
+  if (logger.transports.length === 0 && transports.length > 0) {
+    setLoggerTransports(transports);
+  }
+
+  // Initialize UI with resolved config
+  getUI({ enabled: resolvedConfig.ui.enabled });
+
+  // Initialize reporter based on config
+  if (resolvedConfig.report.enabled) {
+    const reportPath = resolveCommandPath(directories.reports, options.space, options.path);
+    const reportFilename = getRunFileName(commandPieces, runId, Reporter.FILE_EXTENSION);
+    const reportFilePath = join(reportPath, reportFilename);
+    const reporter = getReporter({
+      enabled: true,
+      filePath: reportFilePath,
+      maxFiles: resolvedConfig.report.maxFiles,
+    });
+
+    // Add metadata to reporter
+    reporter
+      .addMeta("command", command)
+      .addMeta("cliVersion", packageJson.version)
+      .addMeta("runId", String(runId))
+      .addMeta("config", options);
+
+    // Add logPath if file logging is enabled
+    if (logFilePath) {
+      reporter.addMeta("logPath", logFilePath);
+    }
+  }
+}
 
 // Declare a variable to hold the singleton instance
 let programInstance: Command | null = null;
@@ -67,105 +169,18 @@ export function getProgram(): Command {
       }
     }
 
-    // Unified preAction hook: handles config resolution, then logging/reporting setup
+    // A CRUD command's setup errors, such as a broken configuration file, take its error path (ADR-0035).
     programInstance.hook("preAction", async (thisCommand, actionCommand) => {
       const targetCommand = actionCommand ?? thisCommand;
-
-      // Set before config resolution so a failure there can't read as a result.
-      setRuntimeErrorExitCode(
-        targetCommand.opts().exitCode ? EXIT_CODE_USAGE_ERROR : EXIT_CODE_RUNTIME_ERROR,
-      );
-
-      // Step 1: Resolve and apply configuration
-      const ancestry = getCommandAncestry(targetCommand);
-      const resolvedConfig = await resolveConfig(targetCommand, ancestry);
-      applyConfigToCommander(ancestry, resolvedConfig);
-      setActiveConfig(resolvedConfig);
-
-      // Initialize mapiClient
-      const { state, initializeSession } = session();
-      await initializeSession();
-      if (state.password) {
-        getMapiClient({
-          personalAccessToken: state.password,
-          region: state.region ?? resolvedConfig.region,
-        });
-      }
-
-      // Step 2: Setup logging, UI, and reporting with resolved config
-      const options = targetCommand.optsWithGlobals();
-      const commandPieces: string[] = [];
-      for (let c: Command | null = targetCommand; c; c = c.parent as Command | null) {
-        commandPieces.unshift(c.name());
-      }
-      const command = commandPieces.join(" ");
-
-      const runId = Date.now();
-
-      // Initialize logger with transports based on config
-      let logFilePath: string | undefined;
-
-      const transports: LogTransport[] = [];
-
-      // Add console transport if enabled
-      if (resolvedConfig.log.console.enabled) {
-        transports.push(
-          new ConsoleTransport({
-            level: resolvedConfig.log.console.level as LogLevel,
-          }),
-        );
-      }
-
-      // Add file transport if enabled
-      if (resolvedConfig.log.file.enabled) {
-        const logsPath = resolveCommandPath(directories.logs, options.space, options.path);
-        const logFilename = getRunFileName(commandPieces, runId, FileTransport.FILE_EXTENSION);
-        logFilePath = join(logsPath, logFilename);
-        transports.push(
-          new FileTransport({
-            filePath: logFilePath,
-            level: resolvedConfig.log.file.level as LogLevel,
-            maxFiles: resolvedConfig.log.file.maxFiles,
-          }),
-        );
-      }
-
-      // Initialize logger with configured transports
-      const logger = getLogger({
-        context: { runId, command, options, cliVersion: packageJson.version },
-        transports,
-      });
-
-      // If logger already existed (created before preAction), update its transports
-      if (logger.transports.length === 0 && transports.length > 0) {
-        setLoggerTransports(transports);
-      }
-
-      // Initialize UI with resolved config
-      getUI({ enabled: resolvedConfig.ui.enabled });
-
-      // Initialize reporter based on config
-      if (resolvedConfig.report.enabled) {
-        const reportPath = resolveCommandPath(directories.reports, options.space, options.path);
-        const reportFilename = getRunFileName(commandPieces, runId, Reporter.FILE_EXTENSION);
-        const reportFilePath = join(reportPath, reportFilename);
-        const reporter = getReporter({
-          enabled: true,
-          filePath: reportFilePath,
-          maxFiles: resolvedConfig.report.maxFiles,
-        });
-
-        // Add metadata to reporter
-        reporter
-          .addMeta("command", command)
-          .addMeta("cliVersion", packageJson.version)
-          .addMeta("runId", String(runId))
-          .addMeta("config", options);
-
-        // Add logPath if file logging is enabled
-        if (logFilePath) {
-          reporter.addMeta("logPath", logFilePath);
+      try {
+        await initializeRun(targetCommand);
+      } catch (error) {
+        if (!isCrudCommand(targetCommand)) {
+          throw error;
         }
+        reportError(error, { verbose: Boolean(targetCommand.optsWithGlobals().verbose) });
+        // The entry point takes a CommanderError as already reported, with the exit code set.
+        throw new CommanderError(Number(process.exitCode), "storyblok.crud.setup", String(error));
       }
     });
 

@@ -1,3 +1,4 @@
+import { OAUTH_LOGIN_SCOPES } from "../../lib/oauth/constants";
 import type { RegionCode } from "../../constants";
 import type { CredentialContext } from "./credential-context";
 
@@ -13,10 +14,6 @@ const readServerError = (body: unknown): string | undefined =>
     ? body.error
     : undefined;
 
-/**
- * Whether a 403 refuses the credential the endpoint itself, because of its token type or a
- * missing scope, rather than the space.
- */
 // The API asks for these only on some requests, such as publishing, so the rest of a run still
 // succeeds without them.
 const SOMETIMES_REQUIRED_SCOPES = new Set(["stories:publish", "releases:publish"]);
@@ -27,6 +24,10 @@ export function isSometimesRequiredScopeRefusal(body: unknown): boolean {
   return missingScopes?.every((scope) => SOMETIMES_REQUIRED_SCOPES.has(scope)) ?? false;
 }
 
+/**
+ * Whether a 403 refuses the credential the endpoint itself, because of its token type or a
+ * missing scope, rather than the space.
+ */
 export function isEndpointRefusedToCredential(body: unknown): boolean {
   const serverError = readServerError(body);
   return serverError === UNSUPPORTED_TOKEN_TYPE || INSUFFICIENT_SCOPE.test(serverError ?? "");
@@ -87,6 +88,9 @@ export function matchCredentialError(
   if (missingScopes) {
     const scopeList = missingScopes.map((scope) => `"${scope}"`).join(" or ");
     const anyOf = missingScopes.length > 1;
+    if (isOAuth && !missingScopes.some((scope) => OAUTH_LOGIN_SCOPES.includes(scope))) {
+      return `The CLI's OAuth login can't grant ${anyOf ? `any of the ${scopeList} permissions` : `the ${scopeList} permission`}. ${relogin(tokenLogin)} with a personal access token that has ${anyOf ? "one of them" : "it"}.`;
+    }
     return isOAuth
       ? `Your OAuth login is missing ${anyOf ? `one of the ${scopeList} permissions` : `the ${scopeList} permission`}. ${relogin(oauthLogin)} and grant ${anyOf ? "one of them" : "it"} on the consent page.`
       : `Your personal access token${patSource} is missing ${anyOf ? `one of the ${scopeList} scopes` : `the ${scopeList} scope`}. Create a new token with ${anyOf ? "one of those scopes" : "that scope"} under My account, Personal access tokens${useNewPat}`;

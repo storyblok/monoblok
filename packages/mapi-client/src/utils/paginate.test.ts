@@ -490,4 +490,16 @@ describe("sharedInternalTags.iterate()", () => {
 
     expect(tags.map((tag) => tag.id)).toEqual([1, 2, 3]);
   });
+
+  it("should filter every page by the query the walk started with", async () => {
+    const requests = mockList({ path: "shared_internal_tags", key: "internal_tags", itemCount: 4 });
+    const client = createClient();
+    const options = { query: { asset_folder_id: 1, per_page: 2 } };
+
+    const walk = client.sharedInternalTags.iterate(options);
+    options.query.asset_folder_id = 2;
+    await collect(walk);
+
+    expect(requests.map(({ params }) => params.get("asset_folder_id"))).toEqual(["1", "1"]);
+  });
 });

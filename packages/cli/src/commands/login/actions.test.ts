@@ -77,10 +77,24 @@ describe("login actions", () => {
       expect(result).toEqual(expected);
     });
 
-    it("should throw an error for invalid credentials", async () => {
+    it("should not point to OAuth in China, where it isn't available", async () => {
+      server.use(
+        http.post("https://app.storyblokchina.cn/v1/users/login", () =>
+          HttpResponse.json({ error: "Unauthorized" }, { status: 401 }),
+        ),
+      );
+
+      await expect(
+        loginWithEmailAndPassword("david.bisbal@storyblok.com", "password", "cn"),
+      ).rejects.toThrow(/^The provided credentials are invalid$/);
+    });
+
+    it("should throw an error for invalid credentials and point SSO accounts to OAuth", async () => {
       await expect(
         loginWithEmailAndPassword("david.bisbal@storyblok.com", "password", "eu"),
-      ).rejects.toThrow("The provided credentials are invalid");
+      ).rejects.toThrow(
+        "The provided credentials are invalid. If your account uses SSO, run `storyblok login --oauth` instead.",
+      );
     });
   });
 

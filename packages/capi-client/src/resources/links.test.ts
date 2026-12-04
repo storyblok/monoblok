@@ -69,6 +69,48 @@ describe("links.list()", () => {
     expect(storyRequests.map((url) => url.searchParams.get("cv"))).toEqual(["2000"]);
   });
 
+  it("should not make story reads wait for a links read while no cv is known", async () => {
+    const CURRENT_CV = "2000";
+    let openLinksGate = () => {};
+    const linksGate = new Promise<void>((resolve) => {
+      openLinksGate = resolve;
+    });
+    const storyCvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/links", async () => {
+        await linksGate;
+        return HttpResponse.json({ links: {} });
+      }),
+      http.get("https://api.storyblok.com/v2/cdn/stories", ({ request }) => {
+        const url = new URL(request.url);
+        storyCvs.push(url.searchParams.get("cv"));
+        if (url.searchParams.get("cv") !== CURRENT_CV) {
+          url.searchParams.set("cv", CURRENT_CV);
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        return HttpResponse.json({ stories: [], cv: Number(CURRENT_CV) });
+      }),
+    );
+    const client = createApiClient({ accessToken: "links-no-discovery-token" });
+
+    const links = client.links.list();
+    const stories = Promise.all([
+      client.stories.list(),
+      client.stories.list({ query: { starts_with: "blog/" } }),
+    ]).then(() => "answered");
+    // Well below the 2 s a read waits for a discovering one.
+    const outcome = await Promise.race([
+      stories,
+      new Promise((resolve) => setTimeout(resolve, 500, "waited")),
+    ]);
+    openLinksGate();
+    await Promise.all([links, stories]);
+
+    expect(outcome).toBe("answered");
+    // The first story read discovers the cv and the second one waits for it.
+    expect(storyCvs).toEqual([null, CURRENT_CV, CURRENT_CV]);
+  });
+
   it("should keep caching after a query parameter name smuggles in a cv", async () => {
     const CURRENT_CV = "2000";
     const storyUrls: string[] = [];

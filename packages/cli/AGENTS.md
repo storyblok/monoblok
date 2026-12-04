@@ -62,6 +62,10 @@ Telemetry reports an error by its class name (`TimeoutError` → `TIMEOUT_ERROR`
 classes a name that reads as a code. A command that exits non-zero to report a result, not a
 failure, calls `recordTelemetryFindings()`; any other non-zero exit counts as an error.
 
+A command that sends one request per item stops at the first error `isFatalCredentialError()`
+matches, sends nothing more, and prints `CREDENTIAL_STOP_MESSAGE` once; otherwise one refused
+credential fails every item (ADR-0038).
+
 ## Tests
 
 Follow `docs/testing-patterns.md`. CLI specifics:

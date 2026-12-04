@@ -15,9 +15,8 @@ Ships in 1.0.0: keep the current page as `v0.mdx` before these changes land in `
 
 - Related stories are inlined up to two levels deep, and the result is never circular. Refer to
   [relation depth](#relation-depth).
-- Unless the request sets `resolve_level`, the client sends `resolve_level: 2`. With more related
-  stories than the API resolves in one response, the API then lists the second level in `rel_uuids`
-  too, and the client inlines it.
+- With `resolve_relations`, the client sends `resolve_level: 2` unless the request sets
+  `resolve_level`.
 
 <!-- target: src/content/docs/docs/libraries/js/content-delivery-api-client/index.mdx#inline-relations -->
 <!-- Removes the caution aside about cyclic object references, including both `devalue` examples. -->
@@ -28,10 +27,9 @@ Ships in 1.0.0: keep the current page as `v0.mdx` before these changes land in `
 ## Relation depth
 
 With `inlineRelations: true`, the client inlines the relations of the requested stories and the
-relations of those related stories, the same way `storyblok-js-client` does. Relations one level
-deeper stay UUID strings, so the result is never circular. `JSON.stringify` and framework features
-that serialize data as JSON (such as Astro island props or Next.js Pages Router props) accept every
-result.
+relations of those related stories. Relations one level deeper stay UUID strings, so the result is
+never circular. `JSON.stringify` and framework features that serialize data as JSON, such as Astro
+island props or Next.js Pages Router props, accept every result.
 
 For example, if story A references story B and story B references story A, the client inlines story
 B into story A and a copy of story A into story B. The relation field of that copy keeps the UUID of

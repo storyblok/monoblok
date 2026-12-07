@@ -52,6 +52,7 @@ export const OAUTH_LOGIN_SCOPES = [
   "stories:read",
   "stories:write",
   "stories:publish",
+  "strata:read",
   "tags:read",
   "tags:write",
   "users:read",

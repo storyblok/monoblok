@@ -1,7 +1,8 @@
 # Blueprints
 
 Source of the template repos `storyblok create` uses. Each folder is synced to the repo of the same
-name by `.github/workflows/sync-blueprints.yaml` (see `adr/0023-sync-blueprints-from-the-monorepo.md`).
+name by `.github/workflows/sync-blueprints.yaml` (see
+[ADR-0023](../adr/0023-sync-blueprints-from-the-monorepo.md)).
 `stage` composes each blueprint's `AGENTS.template.md` with `AGENTS.storyblok.md` into the target's
 `AGENTS.md`. The template has another name so that agents working in this repo do not load it.
 
@@ -15,7 +16,8 @@ name by `.github/workflows/sync-blueprints.yaml` (see `adr/0023-sync-blueprints-
    `blueprint` tag, `outputs`, `inputs`, the implicit dependency and `"smoke": {}`). Copy the `nx`
    key of its `package.json` too (`includedScripts: ["build"]`). `stage` ships neither.
 4. Run `pnpm --filter @storyblok/blueprint-sync verify <repo-name>` (see
-   `tools/blueprint-sync/README.md`), and again after every change.
+   [`tools/blueprint-sync/README.md`](../tools/blueprint-sync/README.md)), and again after every
+   change.
 5. Create the `storyblok/<repo-name>` repo, install the sync's GitHub App on it, and add it to the
    template list of `storyblok create` (`packages/cli/src/commands/create/constants.ts`).
 

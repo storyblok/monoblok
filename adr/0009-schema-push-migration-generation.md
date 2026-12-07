@@ -1,7 +1,8 @@
 # ADR-0009: Migration Generation Integrated into Schema Push
 
-**Status:** Accepted. Partly superseded by [ADR-0034](adr-0034.md) for typed migrations; `.js`
-migrations are deprecated. **Date:** 2026-04-10
+**Status:** Accepted. Partly superseded by `adr/adr-0034.md` for typed migrations; `.js` migrations
+are deprecated.  
+**Date:** 2026-04-10
 
 ## Context
 

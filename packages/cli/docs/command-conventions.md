@@ -1,9 +1,8 @@
 # CLI Command Conventions
 
 Rules for a command's verbs, targets, flags, stdin, stdout, and safety behavior. Resource commands
-built on `src/lib/crud/` follow them where the resource supports the verb or flag.
-[ADR-0035](../../../adr/adr-0035.md) records why;
-[ADR-0021](../../../adr/0021-cli-jsonl-pipe-contract.md) defines the JSONL pipe contract.
+built on `src/lib/crud/` follow them where the resource supports the verb or flag. `adr/adr-0035.md`
+records why; `adr/0021-cli-jsonl-pipe-contract.md` defines the JSONL pipe contract.
 
 - Build a new resource command on `src/lib/crud/`. Change a convention there, for every resource,
   never in one command.

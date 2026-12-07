@@ -1,6 +1,7 @@
 # ADR-0025: Drop Astro 4.x from `@storyblok/astro`'s Peer Range
 
-**Status:** Accepted **Date:** 2026-10-13
+**Status:** Accepted  
+**Date:** 2026-10-13
 
 ## Context
 

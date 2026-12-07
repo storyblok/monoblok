@@ -164,6 +164,8 @@ by UUID. The CLI resolves paths to group UUIDs at push time. To test:
 4. Push the schema. `schema push` creates missing groups parent-first, resolves membership to UUIDs,
    and (with `--delete`) removes stale groups children-first.
 
+See `adr/0010-block-folder-identity-by-name-path.md` for the identity model.
+
 ## Known quirks
 
 - **Spinner continues after error in `migrations run`** — when `readMigrationFiles` throws (e.g.,

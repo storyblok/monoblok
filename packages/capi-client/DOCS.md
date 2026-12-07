@@ -69,5 +69,7 @@ Options for fresher or cheaper content:
 
 Polling `client.spaces.get()` or reading drafts also picks up publishes.
 
-A job that runs longer than the interval, such as a static build, can see content published while it
-runs. Set `flush: 'manual'` to keep one run consistent.
+A job that runs while content is published, such as a static build, can mix content from before and
+after the publish, whatever the settings. The edge serves an old `cv` only for URLs it already
+cached, so other requests get the new content. `flush: 'manual'` keeps cached entries, not one
+snapshot.

@@ -6,7 +6,7 @@ import { QA_CONFIG } from "../qa.config";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-/;
 
 // The three checks that need the real editor. Everything else the playground
-// renders is standalone behaviour and belongs in the Cypress suite (`cy:run`).
+// renders is standalone behaviour and belongs in the e2e suite (`test:e2e`).
 //
 // The story under test is "vue", which the catch-all route `[...slug].vue`
 // serves. That route configures `bridge: {}` and inherits `resolveRelations`

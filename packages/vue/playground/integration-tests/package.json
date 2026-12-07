@@ -1,0 +1,26 @@
+{
+  "name": "@storyblok/playground-vue-integration-tests",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Dedicated Vue integration-test playground for the e2e and Visual Editor QA suites",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@storyblok/vue": "workspace:*",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^1.2.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "pathe": "catalog:",
+    "typescript": "catalog:",
+    "vite": "^6.4.3",
+    "vue-tsc": "catalog:"
+  },
+  "nx": {
+    "projectType": "application"
+  }
+}

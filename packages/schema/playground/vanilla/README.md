@@ -6,21 +6,21 @@ Test playground for `storyblok schema push`, `init`, and `rollback`, covering co
 ## Setup
 
 1. Create an empty space.
-2. Log in and set the space ID:
-
-   ```bash
-   pnpm exec storyblok login
-   export STORYBLOK_SPACE_ID=<your-space-id>
-   ```
-
-3. Install and build from the monorepo root:
+2. Install and build from the monorepo root:
 
    ```bash
    pnpm install
    pnpm nx run-many --target=build --parallel=3 -p=tag:npm:public
    ```
 
-4. Run scripts from `packages/schema/playground/vanilla`.
+3. From `packages/schema/playground/vanilla`, log in and set the space ID:
+
+   ```bash
+   pnpm exec storyblok login
+   export STORYBLOK_SPACE_ID=<your-space-id>
+   ```
+
+4. Run the scripts below from the same directory.
 
 ## Commands
 

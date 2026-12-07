@@ -1,6 +1,7 @@
 # ADR-0024: Deprecate CJS
 
-**Status:** Accepted. **Date:** 2026-10-29
+**Status:** Accepted  
+**Date:** 2026-10-29
 
 ## Context
 

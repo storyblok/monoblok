@@ -6,8 +6,8 @@
 
 ## Context
 
-`stories find` (ADR-0020, `adr/0020-cli-stories-find-command.md`) is the first CLI command whose
-result is data rather than a report, and the first written to be read by another command. The target
+`stories find` ([ADR-0020](0020-cli-stories-find-command.md)) is the first CLI command whose result
+is data rather than a report, and the first written to be read by another command. The target
 pipeline, once a consumer accepts `-`:
 
 ```bash

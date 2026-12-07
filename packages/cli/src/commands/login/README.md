@@ -80,8 +80,7 @@ visible in the published package by design: PKCE protects the login, not the sec
 - If a command reports a missing permission, the message names it and the fix. For an OAuth login,
   run `storyblok logout`, then `storyblok login --oauth`, and grant the permission on the consent
   page. For a personal access token, create a new token with that scope. A permission the CLI's
-  OAuth login can't request, such as `strata:read` for `stories find --mode semantic`, needs a
-  personal access token instead.
+  OAuth login can't request needs a personal access token instead.
 
 > If you sign in with SSO (e.g., Google, GitHub, Azure AD), log in with `storyblok login --oauth`,
 > which signs you in through your browser. A Personal Access Token works as well, e.g. for CI.

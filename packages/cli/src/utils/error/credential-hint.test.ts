@@ -28,9 +28,9 @@ describe("matchCredentialError", () => {
 
     it("should point to a personal access token for a permission the OAuth login can't request", () => {
       expect(
-        matchCredentialError(403, missing("strata:read"), { kind: "oauth", region: "us" }),
+        matchCredentialError(403, missing("strata:write"), { kind: "oauth", region: "us" }),
       ).toBe(
-        "The CLI's OAuth login can't grant the \"strata:read\" permission. Run `storyblok logout`, then `storyblok login --token <token> --region us` with a personal access token that has it.",
+        "The CLI's OAuth login can't grant the \"strata:write\" permission. Run `storyblok logout`, then `storyblok login --token <token> --region us` with a personal access token that has it.",
       );
     });
 
@@ -44,13 +44,13 @@ describe("matchCredentialError", () => {
       };
 
       expect(matchCredentialError(403, nested, { kind: "oauth", region: "us" })).toBe(
-        "The CLI's OAuth login can't grant the \"strata:read\" permission. Run `storyblok logout`, then `storyblok login --token <token> --region us` with a personal access token that has it.",
+        'Your OAuth login is missing the "strata:read" permission. Run `storyblok logout`, then `storyblok login --oauth --region us` and grant it on the consent page.',
       );
     });
 
     it("should word several permissions the OAuth login can't request in the plural", () => {
-      expect(matchCredentialError(403, missing("strata:read or strata:write"), oauth)).toBe(
-        'The CLI\'s OAuth login can\'t grant any of the "strata:read" or "strata:write" permissions. Run `storyblok logout`, then `storyblok login --token <token>` with a personal access token that has one of them.',
+      expect(matchCredentialError(403, missing("strata:write or taxonomies:write"), oauth)).toBe(
+        'The CLI\'s OAuth login can\'t grant any of the "strata:write" or "taxonomies:write" permissions. Run `storyblok logout`, then `storyblok login --token <token>` with a personal access token that has one of them.',
       );
     });
 

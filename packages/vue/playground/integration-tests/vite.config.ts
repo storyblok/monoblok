@@ -3,16 +3,17 @@ import vue from "@vitejs/plugin-vue";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import { resolve } from "pathe";
 
-// Falls back to the shared public demo space (the one playground/vue uses), so
-// the e2e suite runs without a token. For `qa:editor`, export
-// STORYBLOK_PREVIEW_TOKEN with the QA space's token, so `_uid`-addressed
-// assertions find seeded content.
+// Falls back to the shared public demo space (the one playground/vue uses).
+// The e2e suite depends on that space's `vue/test*` stories, so its Playwright
+// config blanks the token. For `qa:editor`, export STORYBLOK_PREVIEW_TOKEN with
+// the QA space's token, so `_uid`-addressed assertions find seeded content.
+// The env token is read only in serve mode, so a build never inlines it.
 const DEMO_ACCESS_TOKEN = "OurklwV5XsDJTIE1NJaD2wtt";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   define: {
     "import.meta.env.VITE_STORYBLOK_ACCESS_TOKEN": JSON.stringify(
-      process.env.STORYBLOK_PREVIEW_TOKEN ?? DEMO_ACCESS_TOKEN,
+      (command === "serve" && process.env.STORYBLOK_PREVIEW_TOKEN) || DEMO_ACCESS_TOKEN,
     ),
   },
   plugins: [vue(), basicSsl()],
@@ -28,4 +29,4 @@ export default defineConfig({
     port: 5275,
     strictPort: true,
   },
-});
+}));

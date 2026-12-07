@@ -62,6 +62,14 @@ describe("StoryblokComponent", () => {
         expect.stringContaining('Component could not be found for blok "storyblok_component"!'),
       );
     });
+
+    it("should render the fallback for a blok named like StoryblokComponent", async () => {
+      const wrapper = await renderBlok(blok("storyblok_component"), {
+        options: { enableFallbackComponent: true },
+      });
+
+      await vi.waitFor(() => expect(wrapper.find(".fallback-component").exists()).toBe(true));
+    });
   });
 
   describe("name resolution", () => {

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, withDirectives, resolveDirective } from "vue";
-import { mount } from "@vue/test-utils";
+import { defineComponent, h, Suspense, withDirectives, resolveDirective } from "vue";
+import { flushPromises, mount } from "@vue/test-utils";
 
-import { apiPlugin, StoryblokVue, useStoryblokApi } from "../index";
+import { apiPlugin, StoryblokVue, useStoryblok, useStoryblokApi } from "../index";
 import type { SbVueSDKOptions } from "../types";
 
 const ACCESS_TOKEN = "OurklwV5XsDJTIE1NJaD2wtt";
@@ -64,10 +64,31 @@ describe("StoryblokVue", () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
       install({ accessToken: ACCESS_TOKEN });
-      useStoryblokApi();
 
+      expect(useStoryblokApi()).toBeNull();
       expect(error).toHaveBeenCalledWith(
         expect.stringContaining("You can't use useStoryblokApi if you're not loading apiPlugin"),
+      );
+    });
+  });
+
+  describe("useStoryblok", () => {
+    it("should log an error and return no story when apiPlugin is not used", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      let story: Awaited<ReturnType<typeof useStoryblok>> | undefined;
+      const Story = defineComponent(async () => {
+        story = await useStoryblok("home");
+        return () => h("div");
+      });
+
+      mount(() => h(Suspense, null, { default: () => h(Story) }), {
+        global: { plugins: [[StoryblokVue, { accessToken: ACCESS_TOKEN }]] },
+      });
+      await flushPromises();
+
+      expect(story?.value).toBeNull();
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("You can't use useStoryblok if you're not loading apiPlugin"),
       );
     });
   });

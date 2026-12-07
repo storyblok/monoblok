@@ -226,6 +226,22 @@ verify_seeded() {
   exit 1
 }
 
+# `stories push` exits 0 when single stories fail to save or publish, so with
+# --publish a draft left behind would pass the count check above.
+verify_published() {
+  local drafts="" attempt=1
+  while [ "${attempt}" -le "${VERIFY_ATTEMPTS}" ]; do
+    drafts=$(bash "${skill_dir}/scripts/list.sh" --resource stories --space "${space_id}" 2>/dev/null | awk -F '\t' '$3 == "draft" { print $2 }') || drafts="?"
+    if [ -z "${drafts}" ]; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    if [ "${attempt}" -le "${VERIFY_ATTEMPTS}" ]; then sleep 2; fi
+  done
+  printf "Verification FAILED: --publish left these stories unpublished:\n%s\n" "${drafts}" >&2
+  exit 1
+}
+
 # ---------------------------------------------------------------------------
 # Stage scenario data
 # ---------------------------------------------------------------------------
@@ -352,6 +368,10 @@ for resource in components stories assets datasources; do
     verify_seeded "${resource}" "${expected}"
   fi
 done
+
+if [ "${publish}" = true ] && [ "${skip_stories}" = false ] && [ "$(count_staged stories)" -gt 0 ]; then
+  verify_published
+fi
 
 # ---------------------------------------------------------------------------
 # Summary

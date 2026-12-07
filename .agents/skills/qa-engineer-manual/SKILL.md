@@ -244,8 +244,10 @@ moving to the next.
 
 - Published reads redirect to the current `cv` (`?cv=<version>`). Pass `-L` to `curl`; `fetch` and
   the clients follow the redirect.
-- A publish reaches the CDN within a few seconds. To wait for it, poll `/v2/cdn/spaces/me` until
-  `space.version` changes, rather than sleeping a fixed time.
+- A publish reaches the CDN within a few seconds. To wait for it, read `space.version` from
+  `/v2/cdn/spaces/me` before you publish, then poll it until it changes, with a timeout, rather than
+  sleeping a fixed time. It counts in seconds, so a second publish in the same second doesn't change
+  it again.
 - The first published read of a freshly seeded story can take about 2 seconds. Start
   timing-sensitive measurements, such as a cache window, after that read.
 - With `resolve_relations`, the API resolves up to 50 relations into `rels`. With more, it lists all

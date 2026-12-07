@@ -91,6 +91,7 @@ node ./packages/cli/dist/index.mjs login --token "$STORYBLOK_TOKEN" --region eu
 | `has-stories`            | Testing pull/push with realistic cross-references, asset references, nested blocks | 4 components, 10 stories, 2 assets, 1 datasource |
 | `has-many-stories`       | Load/bulk testing with many stories                                                | 4 components, 150 stories                        |
 | `has-many-assets`        | Load/bulk testing with many assets                                                 | 4 components, 150 assets                         |
+| `has-relations`          | Testing relation resolving past 50 relations (`rel_uuids` follow-up requests)      | 5 components, 53 stories                         |
 
 ### Seed a scenario
 
@@ -129,6 +130,19 @@ bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh \
 ```
 
 Flags: `--skip-components`, `--skip-datasources`, `--skip-assets`, `--skip-stories`
+
+### Seed published stories (`--publish`)
+
+Seeded stories are drafts. Published reads (the Content Delivery API without `version=draft`) answer
+404 for them until they are published. Pass `--publish` to publish every seeded story:
+
+```bash
+bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh \
+  --scenario has-stories --publish
+```
+
+To publish a single story later, call the Management API:
+`curl "https://mapi.storyblok.com/v1/spaces/$STORYBLOK_SPACE_ID/stories/<storyId>/publish" -H "Authorization: $STORYBLOK_TOKEN"`.
 
 ### Seed without cleaning (`--no-clean`)
 
@@ -225,6 +239,18 @@ moving to the next.
   `undefined` in `cdn/links` responses. Fetch individual stories for full content.
 - When using two spaces (for example, mapping references between source and target), use
   `STORYBLOK_SPACE_ID_TARGET` for the target (loaded via `.env.qa-engineer-manual`).
+
+### Reading from the Content Delivery API
+
+- Published reads redirect to the current `cv` (`?cv=<version>`). Pass `-L` to `curl`; `fetch` and
+  the clients follow the redirect.
+- A publish reaches the CDN within a few seconds. To wait for it, poll `/v2/cdn/spaces/me` until
+  `space.version` changes, rather than sleeping a fixed time.
+- The first published read of a freshly seeded story can take about 2 seconds. Start
+  timing-sensitive measurements, such as a cache window, after that read.
+- With `resolve_relations`, the API resolves up to 50 relations into `rels`. With more, it lists all
+  of them by UUID in `rel_uuids`, and the clients fetch them in follow-up requests. Seed
+  `has-relations` to test that path.
 
 ## Helper scripts
 

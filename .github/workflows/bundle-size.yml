@@ -91,6 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: ./.github/actions/setup-node
@@ -104,18 +105,10 @@ jobs:
       # base build skips the comparison: once it succeeded, measuring it must
       # too, so an expired artifact can't turn a re-run green. Re-run all jobs
       # then.
-      - uses: actions/checkout@v4
-        if: needs.base.result == 'success'
-        with:
-          fetch-depth: 2
-          path: base
-          persist-credentials: false
-
       # The same base commit the `base` job built.
       - name: Check out the base commit
         if: needs.base.result == 'success'
-        working-directory: base
-        run: git checkout --detach HEAD^1
+        run: git worktree add --detach base HEAD^1
 
       - name: Install base
         if: needs.base.result == 'success'

@@ -41,9 +41,6 @@ export const ACCEPT_LABEL = "bundle-size-accepted";
  */
 export type Kind = "entry" | "file" | "total";
 
-/** Names a package's file total in the report. */
-export const FILES_TOTAL = "files total";
-
 /** Growth over the base, in percent, past which an entry or a package's file total fails the check. */
 export const THRESHOLD_PERCENT = 5;
 
@@ -626,7 +623,7 @@ export function compare(head: Measurement, base: Measurement | undefined): Compa
     comparison.changes.push({
       package: name,
       kind: "total",
-      name: FILES_TOTAL,
+      name: "files total",
       size,
       base: baseSize,
       status,

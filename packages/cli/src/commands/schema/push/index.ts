@@ -30,7 +30,7 @@ import {
   removedDimensionNames,
 } from "../dimensions";
 import { buildChangesetEntries, executePush, formatDiffOutput } from "./actions";
-import { saveChangeset } from "../changeset";
+import { saveChangeset, updateChangeset } from "../changeset";
 import { analyzeBreakingChanges } from "./migrations/analyze";
 import type { BreakingChange, ComponentBreakingChanges } from "./migrations/types";
 import {
@@ -856,7 +856,7 @@ schemaCommand
           }
           // `migrations generate --snapshot before-push` reads the changeset, so it
           // must not take a block the push failed to change for changed.
-          await saveChangeset(resolvedPath, {
+          await updateChangeset(changesetPath, {
             ...changeset,
             changes: changeset.changes.map((change) =>
               change.type === "component" && !pushedComponents.has(change.name)

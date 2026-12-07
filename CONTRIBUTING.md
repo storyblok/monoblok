@@ -115,7 +115,9 @@ the pull request.
 ## Documentation
 
 - Draft user-facing docs in a `DOCS.md` (see [`docs/docs-platform.md`](docs/docs-platform.md)); the
-  docs live on the Storyblok docs site, and package READMEs stay minimal
+  docs live on the Storyblok docs site, and package READMEs stay minimal. External contributors can
+  leave the `DOCS.md` in place: a maintainer moves the drafted docs to the docs site, then removes
+  the `DOCS.md` or asks you to; the failing `staged-docs` check is expected until then
 - Add JSDoc comments for new functions and classes
 - Update type definitions
 - Add examples for new features

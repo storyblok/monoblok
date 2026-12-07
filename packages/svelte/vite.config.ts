@@ -1,9 +1,18 @@
 import { defineConfig, type Plugin } from "vitest/config";
+import adapter from "@sveltejs/adapter-auto";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import dts from "vite-plugin-dts";
 
 export default defineConfig({
-  plugins: [dts({ insertTypesEntry: true, exclude: "**/*.spec.ts" }), sveltekit()] as Plugin[],
+  plugins: [
+    dts({ insertTypesEntry: true, exclude: "**/*.spec.ts" }),
+    sveltekit({
+      adapter: adapter(),
+      preprocess: vitePreprocess(),
+      compilerOptions: { preserveWhitespace: false },
+    }),
+  ] as Plugin[],
 
   test: {
     environment: "jsdom",

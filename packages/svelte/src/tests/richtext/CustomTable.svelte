@@ -1,8 +1,8 @@
 <script lang="ts">
   import { splitTableRows } from '@storyblok/richtext';
 
-  import type { StoryblokSvelteRichTextProps } from '$lib';
-  import StoryblokRichText from '$lib/components/StoryblokRichText.svelte';
+  import type { StoryblokSvelteRichTextProps } from '../../lib';
+  import StoryblokRichText from '../../lib/components/StoryblokRichText.svelte';
 
   const { content, context }: StoryblokSvelteRichTextProps<'table'> = $props();
   const { headerRows, bodyRows } = $derived(splitTableRows(content));

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { StoryblokSvelteRichTextProps } from '$lib/richtext-helpers';
+  import type { StoryblokSvelteRichTextProps } from '../../lib/richtext-helpers';
   /* eslint-disable svelte/no-navigation-without-resolve */
 
   const { attrs, children }: StoryblokSvelteRichTextProps<'link'> = $props();

@@ -1,0 +1,52 @@
+name: Version plans
+
+# Every PR that changes a published package's source needs a version plan in
+# `.nx/version-plans/` (run `pnpm nx release plan`). The plan sets the bump and
+# holds the changelog entry. Tests, docs and playgrounds are ignored, see
+# `release.versionPlans.ignorePatternsForPlanCheck` in nx.json. For a change
+# that should not be released, add the `no-version-plan` label. See RELEASING.md.
+#
+# A workflow of its own so that adding or removing the label re-runs only this
+# check, not the whole CI.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    branches:
+      - main
+      - next
+      - alpha
+      - beta
+      - rc
+      - "*-v[0-9]"
+
+env:
+  HUSKY: 0
+
+permissions:
+  contents: read
+
+jobs:
+  version-plans:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-version-plan') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # `plan:check` compares against the base branch, so the history is fetched in full.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-node
+
+      # nx ignores `--preid` for version plans, so on prerelease branches plans
+      # must use `pre*` bumps, and stable branches must not.
+      - name: Check bumps fit the target branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node tools/version-plans-guard.mjs "$BASE_REF"
+
+      - name: Check touched packages have a version plan
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: pnpm nx release plan:check --base="origin/$BASE_REF" --head=HEAD

@@ -7,6 +7,7 @@ import { exit, argv, stdin, stdout } from "process";
 import * as readline from "readline";
 
 import { getBranchEligiblePackages } from "./release-branches.mjs";
+import { describeMismatches, findMismatchedBumps } from "./version-plans-guard.mjs";
 
 const MAIN_BRANCH = "main";
 const RELEASE_BRANCHES = ["main", "alpha", "beta", "next", "rc"];
@@ -200,6 +201,23 @@ async function main() {
 
   log(`✅ Up to date with origin/${currentBranch}`, GREEN);
 
+  // Check 5: Do the version plans fit this branch? nx ignores `--preid` for
+  // version plans, so a `patch` plan on `rc` would release a stable version.
+  // Checked before `nx release` runs, because it commits, tags and pushes.
+  const mismatchedPlans = findMismatchedBumps(currentBranch);
+  if (mismatchedPlans.length > 0) {
+    log(`❌ Error: ${describeMismatches(currentBranch, mismatchedPlans)}`, RED);
+    log("\n📋 Instructions:", BLUE);
+    log(
+      isPrerelease
+        ? `  Change the bumps to ${YELLOW}prerelease${RESET}, ${YELLOW}prepatch${RESET}, ${YELLOW}preminor${RESET} or ${YELLOW}premajor${RESET}, or release from main.`
+        : `  Change the bumps to ${YELLOW}patch${RESET}, ${YELLOW}minor${RESET} or ${YELLOW}major${RESET}, or release from a prerelease branch.`,
+    );
+    log(`  Then commit, push and run the release script again.\n`);
+    exit(1);
+  }
+  log("✅ Version plans fit this branch", GREEN);
+
   // Filter packages by their `release.branches` config.
   const { eligible, excluded } = getBranchEligiblePackages(currentBranch);
 
@@ -297,7 +315,7 @@ async function main() {
         log(`   git reset --hard ${baseSha}`, YELLOW);
         log(`   for t in $(git tag --points-at HEAD); do git tag -d "$t"; done`, YELLOW);
         log("\nThen either run from a branch the package(s) allow, or revert", BLUE);
-        log("the conventional-commit changes that are driving the bump.\n", BLUE);
+        log("remove the version plan entries that are driving the bump.\n", BLUE);
         exit(1);
       }
 

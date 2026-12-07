@@ -46,7 +46,9 @@ temp
 
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
-.nx
+# Keep version plans (release notes for the next release); ignore the rest of .nx.
+.nx/*
+!.nx/version-plans/
 .cursor
 .zed
 .rules

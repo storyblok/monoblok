@@ -985,8 +985,8 @@ importers:
   packages/js:
     dependencies:
       '@storyblok/preview-bridge':
-        specifier: ^2.6.0
-        version: 2.6.0
+        specifier: ^2.12.0
+        version: 2.12.0
       '@storyblok/richtext':
         specifier: workspace:^
         version: link:../richtext
@@ -1170,8 +1170,8 @@ importers:
   packages/live-preview:
     dependencies:
       '@storyblok/preview-bridge':
-        specifier: ^2.6.0
-        version: 2.6.0
+        specifier: ^2.12.0
+        version: 2.12.0
       morphdom:
         specifier: ^2.7.8
         version: 2.7.8
@@ -8166,8 +8166,8 @@ packages:
   '@storyblok/openapi-codegen@file:tools/openapi-codegen':
     resolution: {directory: tools/openapi-codegen, type: directory}
 
-  '@storyblok/preview-bridge@2.6.0':
-    resolution: {integrity: sha512-KcLKPHSeFxqy+vYLPoflCfvl7L+/d298CpbGg54Yefqb7DLLnjXzjbJiIqYzvKC08rfM6ozy6DGFvRhrwAUI/Q==}
+  '@storyblok/preview-bridge@2.12.0':
+    resolution: {integrity: sha512-Ae7KHIjWLKJuzeLBjcAAB07fxPfEEO8EgUHBVnjmM4IJecIawuCwEHUQz3iNbNtnx2LZZTpuI89F2Vp2zd0+kw==}
 
   '@storyblok/react@file:packages/react':
     resolution: {directory: packages/react, type: directory}
@@ -14911,8 +14911,8 @@ packages:
     resolution: {integrity: sha512-LjgDO2zPtoXP2wJpDjZrGdojii1uqO0cnwKoIoUzkfS98HDmbeiGmYiXo3lXeFlq2xvne1QFQhwYXSUCLKtEuA==}
     engines: {node: '>=12.20'}
 
-  pure-parse@0.0.0-beta.8:
-    resolution: {integrity: sha512-9i10sb9eVsQ3RioUa8M5Y96HKW2Nw181xRdBDIwwkff9mOc4RxswXVfy2+76OgwOi6p0f8EqxlMZeK1paHfE2g==}
+  pure-parse@1.0.3:
+    resolution: {integrity: sha512-w8H18pppPyKN+b6EuUxcBjAsxbrIUtNJG1ODfx/zm6ZT5VUuUgBCCcu0H4nH9flGKJfFLvnkmx/hIvtRegPhBA==}
 
   qified@0.10.1:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
@@ -24829,7 +24829,7 @@ snapshots:
 
   '@storyblok/js@file:packages/js':
     dependencies:
-      '@storyblok/preview-bridge': 2.6.0
+      '@storyblok/preview-bridge': 2.12.0
       '@storyblok/richtext': file:packages/richtext
       storyblok-js-client: file:packages/js-client
     transitivePeerDependencies:
@@ -24862,7 +24862,7 @@ snapshots:
 
   '@storyblok/live-preview@file:packages/live-preview':
     dependencies:
-      '@storyblok/preview-bridge': 2.6.0
+      '@storyblok/preview-bridge': 2.12.0
       morphdom: 2.7.8
 
   '@storyblok/management-api-client@file:packages/mapi-client':
@@ -24897,9 +24897,9 @@ snapshots:
     transitivePeerDependencies:
       - magicast
 
-  '@storyblok/preview-bridge@2.6.0':
+  '@storyblok/preview-bridge@2.12.0':
     dependencies:
-      pure-parse: 0.0.0-beta.8
+      pure-parse: 1.0.3
 
   '@storyblok/react@file:packages/react(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
@@ -34423,7 +34423,7 @@ snapshots:
     dependencies:
       escape-goat: 4.0.0
 
-  pure-parse@0.0.0-beta.8: {}
+  pure-parse@1.0.3: {}
 
   qified@0.10.1:
     dependencies:

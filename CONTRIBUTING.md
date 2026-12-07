@@ -83,8 +83,13 @@ the pull request.
 5. **Commit Messages**: Use [Conventional Commits](https://www.conventionalcommits.org/) with a
    mandatory scope: a package folder name under `packages/` (for example `feat(cli): …`) or one of
    `release`, `repo`, `deps`, `ci`, `docs`, `tools`, or `agents`. Commitlint checks commits and PR
-   titles. `fix` and `feat` release the package, so use them only for changes its consumers can
-   observe; use `chore` for tests, playgrounds, tooling, CI, and repository docs.
+   titles. `fix` releases a patch version and `feat` a minor version, so use them only for changes
+   the package's consumers can observe; use `chore` for tests, playgrounds, tooling, CI, and
+   repository docs. Nx release picks the packages to bump from the files a PR changes, not from the
+   commit scope, and PRs are squash-merged: a `feat(cli)` PR that also changes React tests bumps
+   both `storyblok` (CLI) and `@storyblok/react`. A CI release guard posts a warning comment on
+   `feat`/`fix` PRs that touch more than one `packages/*` folder (it doesn't block the PR), so put
+   changes to other packages in a separate `chore` PR.
 
 ### Review Process
 

@@ -14,7 +14,7 @@ tests.
 - Seed Storyblok QA spaces with reproducible test scenarios.
 - Reproduce and investigate bug reports.
 - Provide thoughtful feedback regarding incomplete, broken, or missing features.
-- Packages might define additional guidelines in `./packages/PACKAGE_NAME/test/GUIDE.md`.
+- Packages might define additional guidelines in `packages/PACKAGE_NAME/test/GUIDE.md`.
 
 ## Preparation
 
@@ -32,7 +32,7 @@ tests.
 ## Seeding
 
 You seed Storyblok QA spaces with predefined test scenarios. Packages might define scenario data in
-`./packages/PACKAGE_NAME/test/scenarios/`.
+`packages/PACKAGE_NAME/test/scenarios/`.
 
 - **Every seed wipes the space first.** `seed-scenario.sh` runs `cleanup-remote.sh` before staging
   unless you pass `--no-clean`, so re-seeding deletes whatever the previous seed created. If data
@@ -65,7 +65,7 @@ spaces hold keys the editor no longer offers.
 
 ### Prerequisites
 
-- Run all scripts from the repo root: they read `./.env.qa-engineer-manual`, and `cleanup-local.sh`
+- Run all scripts from the repo root: they read `.env.qa-engineer-manual`, and `cleanup-local.sh`
   deletes the configured spaces' pulled data under `./.storyblok/` relative to the working
   directory.
 - `.env.qa-engineer-manual` in the repo root, created from `.env.qa-engineer-manual.template`.
@@ -102,14 +102,13 @@ bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh \
 The space defaults to `STORYBLOK_SPACE_ID`. `--space` accepts an ID or the name of an env var from
 `.env.qa-engineer-manual` (e.g. `--space STORYBLOK_SPACE_ID_TARGET`).
 
-Packages might define their own scenarios in `./packages/PACKAGE_NAME/test/scenarios`. You can find
-additional information about these scenarios in
-`./packages/PACKAGE_NAME/test/scenarios/SCENARIOS.md`.
+Packages might define their own scenarios in `packages/PACKAGE_NAME/test/scenarios`. You can find
+additional information about these scenarios in `packages/PACKAGE_NAME/test/scenarios/SCENARIOS.md`.
 
 ### Seed an external scenario (`--scenario-dir`)
 
 Use `--scenario-dir` to point at a scenarios directory outside of qa-engineer-manual — for example,
-scenarios defined by a package in its `./test/scenarios` directory.
+scenarios defined by a package in its `test/scenarios` directory.
 
 ```bash
 bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh \
@@ -218,7 +217,7 @@ moving to the next.
 
 - Clean up local artifacts with `cleanup-local.sh`. Don't hesitate to clean up between tests to
   start with a clean slate.
-- Place test scripts in `./.claude/tmp/`. Import from the built package:
+- Place test scripts in `.claude/tmp/`. Import from the built package:
   `../../packages/PACKAGE_NAME/dist/index.mjs`.
 - Export env vars before running:
   `set -a && source ./.env.qa-engineer-manual && set +a && node ./.claude/tmp/test-name.mjs`.

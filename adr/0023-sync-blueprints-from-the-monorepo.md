@@ -71,7 +71,8 @@ flowchart LR
   commit being synced is ahead of it or identical. A direct commit on top of a sync turns the check
   off.
 - **Deploy from `main` only.** Both environments must, because a branch brings its own copy of the
-  workflow and the ref check alone would not be a barrier (`blueprints/README.md`).
+  workflow and the ref check alone would not be a barrier
+  ([`blueprints/README.md`](../blueprints/README.md)).
 
 ### 2. Ask two questions
 
@@ -151,7 +152,8 @@ flowchart LR
 - **nx treats each blueprint as a project** with the tag `blueprint`. The root `build` script and
   the `build` job exclude the tag, so `-p="*"` does not start seven framework builds. The root
   `oxlint` and `vp fmt` skip blueprints, which ship their own ESLint and Prettier config. How the
-  projects are inferred and what a new blueprint needs: `blueprints/README.md`.
+  projects are inferred and what a new blueprint needs:
+  [`blueprints/README.md`](../blueprints/README.md).
 
 ### 5. Operate it
 
@@ -236,8 +238,9 @@ flowchart LR
 
 ## Follow-ups
 
-Not decided, not in this change. Each closes a gap named above or in `blueprints/README.md` or
-`tools/blueprint-sync/README.md`.
+Not decided, not in this change. Each closes a gap named above or in
+[`blueprints/README.md`](../blueprints/README.md) or
+[`tools/blueprint-sync/README.md`](../tools/blueprint-sync/README.md).
 
 - **Contract test for `storyblok create`.** `verify` copies two behaviors of the CLI: the `.env` it
   writes and Angular's placeholder replacement. A test in `packages/cli` that runs the real

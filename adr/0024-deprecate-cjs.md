@@ -8,8 +8,8 @@
 The packages are `"type": "module"` and ship both ESM and CommonJS builds. We want to stop shipping
 CJS. ESM is the module system of the platform, `require(esm)` is available in current Node releases,
 and a dual build doubles the surface that has to be tested and kept correct. The node-mode interop
-bug ([ADR-0022](0022-fix-cjs-node-mode-interop.md)) is an example: it broke the CJS build of four
-packages and was invisible in the ESM one.
+bug (ADR-0022, `adr/0022-fix-cjs-node-mode-interop.md`) is an example: it broke the CJS build of
+four packages and was invisible in the ESM one.
 
 CJS consumers still exist, and so do plain JavaScript users who never see a type declaration, so
 removal needs a warning period that reaches both.

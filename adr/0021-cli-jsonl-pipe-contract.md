@@ -1,13 +1,13 @@
 # ADR-0021: CLI JSONL Pipe Contract
 
 **Status:** Accepted; the streaming consumer (decision 5) isn't implemented. Resource commands read
-`-` through a buffered `input.ts` ([ADR-0035](adr-0035.md)).  
+`-` through a buffered `input.ts` (ADR-0035, `adr/adr-0035.md`).  
 **Date:** 2026-08-27
 
 ## Context
 
-`stories find` ([ADR-0020](0020-cli-stories-find-command.md)) is the first CLI command whose result
-is data rather than a report, and the first written to be read by another command. The target
+`stories find` (ADR-0020, `adr/0020-cli-stories-find-command.md`) is the first CLI command whose
+result is data rather than a report, and the first written to be read by another command. The target
 pipeline, once a consumer accepts `-`:
 
 ```bash

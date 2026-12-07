@@ -1,6 +1,6 @@
 # ADR-0022: Bundle Size Compared With the Base Branch
 
-**Status:** Accepted  
+**Status:** Accepted; the per-file check is superseded by [ADR-0039](adr-0039.md)  
 **Date:** 2026-10-26
 
 ## Context
@@ -22,8 +22,9 @@ nothing is committed.
 Every package under `packages/` is measured unless it never reaches a browser. Each export is
 bundled the way a consumer's bundler would: with its dependencies and theirs, minified and gzipped,
 leaving out peer dependencies the app provides and chunks that load lazily. Every published file is
-also measured on its own. Growth of more than both 5% and 100 B fails. The `bundle-size-accepted`
-label turns failing growth into a warning.
+also measured on its own (_superseded by ADR-0039: files are checked as a total per package_).
+Growth of more than both 5% and 100 B fails. The `bundle-size-accepted` label turns failing growth
+into a warning.
 
 The entry size is the up-front cost of importing an export: what every page that uses it downloads
 before it runs. Lazily loaded chunks still reach the browser, but later and only when their feature

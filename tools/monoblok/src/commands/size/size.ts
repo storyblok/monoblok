@@ -35,14 +35,21 @@ export const COMMENT_MARKER = "<!-- monoblok-bundle-size -->";
 /** PR label that turns growth past the threshold into a warning. */
 export const ACCEPT_LABEL = "bundle-size-accepted";
 
-export type Kind = "entry" | "file";
+/**
+ * `total` is the sum of a package's files. A single file never fails the check; its package's total
+ * does, so moving code between files cancels out.
+ */
+export type Kind = "entry" | "file" | "total";
 
-/** Growth over the base, in percent, past which an entry or a file fails the check. */
+/** Names a package's file total in the report. */
+export const FILES_TOTAL = "files total";
+
+/** Growth over the base, in percent, past which an entry or a package's file total fails the check. */
 export const THRESHOLD_PERCENT = 5;
 
 /**
- * Growth in gzipped bytes that an entry or a file must also exceed to fail the check. Files are not
- * minified, so without it a comment added to a file of a few hundred bytes would fail.
+ * Growth in gzipped bytes that an entry or a file total must also exceed to fail the check. Files
+ * are not minified, so without it a comment added to a package of a few hundred bytes would fail.
  */
 export const THRESHOLD_BYTES = 100;
 
@@ -161,7 +168,7 @@ export function entryPoints(pkg: PackageJson): Array<{ subpath: string; file: st
   const { exports } = pkg;
   if (isRecord(exports) && Object.keys(exports).some((key) => key.startsWith("."))) {
     for (const [subpath, target] of Object.entries(exports)) {
-      // A pattern subpath maps to many files: the per-file check covers those.
+      // A pattern subpath maps to many files: the file total covers those.
       if (!subpath.includes("*")) {
         collect(subpath, target);
       }
@@ -523,8 +530,8 @@ export function readMeasurement(file: string): Measurement {
 
 /**
  * `no-base`: the base build has no measurement of the package, so nothing is compared.
- * `over`: grew past the threshold. `new` and `removed` are entries or files that only one of the
- * builds has.
+ * `over`: grew past the threshold, which only entries and file totals can. `new` and `removed` are
+ * entries or files that only one of the builds has.
  */
 export type ChangeStatus = "ok" | "over" | "new" | "removed" | "no-base";
 
@@ -580,7 +587,7 @@ export function compare(head: Measurement, base: Measurement | undefined): Compa
           status = "no-base";
         } else if (baseSize === undefined) {
           status = "new";
-        } else if (isOver(item.size, baseSize)) {
+        } else if (kind === "entry" && isOver(item.size, baseSize)) {
           status = "over";
         }
         comparison.changes.push({
@@ -605,6 +612,25 @@ export function compare(head: Measurement, base: Measurement | undefined): Compa
         }
       }
     }
+
+    const sum = (files: Record<string, Measured>): number =>
+      Object.values(files).reduce((total, file) => total + file.size, 0);
+    const size = sum(measured.files);
+    const baseSize = hasBase ? sum(baseMeasured.files ?? {}) : undefined;
+    let status: ChangeStatus = "ok";
+    if (baseSize === undefined) {
+      status = "no-base";
+    } else if (isOver(size, baseSize)) {
+      status = "over";
+    }
+    comparison.changes.push({
+      package: name,
+      kind: "total",
+      name: FILES_TOTAL,
+      size,
+      base: baseSize,
+      status,
+    });
   }
   return comparison;
 }
@@ -618,7 +644,7 @@ export function hasFailed(comparison: Comparison, accepted = false): boolean {
 }
 
 /**
- * Whether the report has anything to show: a changed entry, a file past the threshold, a package
+ * Whether the report has anything to show: a changed entry, a file total past the threshold, a package
  * that could not be measured, or no base to compare with. CI only opens a PR comment for these.
  */
 export function hasReport(comparison: Comparison): boolean {
@@ -715,14 +741,22 @@ function toPackageTable(entries: Change[]): string[] {
 }
 
 /**
- * Markdown report for the PR comment and the job summary: the entries that changed up front, files
- * past the threshold below them, and every package in a collapsed table.
+ * Markdown report for the PR comment and the job summary: the entries that changed up front, file
+ * totals past the threshold below them with the files that changed, and every package in a collapsed
+ * table.
  */
 export function toMarkdown(comparison: Comparison, baseLabel = "Base", accepted = false): string {
   const { changes, errors } = comparison;
   const entries = changes.filter((change) => change.kind === "entry");
   const changed = entries.filter(isChanged);
-  const files = changes.filter((change) => change.kind === "file" && change.status === "over");
+  const files = changes
+    .filter((change) => change.kind === "total" && change.status === "over")
+    .flatMap((total) => [
+      total,
+      ...changes.filter(
+        (change) => change.kind === "file" && change.package === total.package && isChanged(change),
+      ),
+    ]);
   const over = changes.some((change) => change.status === "over");
   const hasBase = changes.some((change) => change.status !== "no-base");
 
@@ -745,7 +779,12 @@ export function toMarkdown(comparison: Comparison, baseLabel = "Base", accepted 
     "",
     ...(changed.length > 0 ? [...toTable(changed, baseLabel, "Entry"), ""] : []),
     ...(files.length > 0
-      ? ["Files past the threshold:", "", ...toTable(files, baseLabel, "File"), ""]
+      ? [
+          "Packages whose files grew past the threshold in total, with the files that changed:",
+          "",
+          ...toTable(files, baseLabel, "File"),
+          "",
+        ]
       : []),
     ...(errors.length > 0
       ? [
@@ -769,7 +808,7 @@ export function toMarkdown(comparison: Comparison, baseLabel = "Base", accepted 
           "",
         ]
       : []),
-    `<sub>Each export minified and gzipped with its dependencies, without peers. Fails past ${THRESHOLD_PERCENT}% and ${THRESHOLD_BYTES} B growth.</sub>`,
+    `<sub>Each export minified and gzipped with its dependencies, without peers. Files gzipped, and checked as a total per package. Fails past ${THRESHOLD_PERCENT}% and ${THRESHOLD_BYTES} B growth.</sub>`,
     "",
     "<details>",
     "<summary>All packages</summary>",

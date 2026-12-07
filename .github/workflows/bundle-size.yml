@@ -146,7 +146,12 @@ jobs:
           if gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -x bundle-size-accepted >/dev/null; then
             accept=(--accept)
           fi
-          pnpm monoblok size compare size-head.json size-base.json --base-label "$BASE_REF" --markdown bundle-size.md "${accept[@]}"
+          # Name the measured commit: for a stacked PR, `base_ref` names the trunk, not the parent branch.
+          base_label="$BASE_REF"
+          if [ -d base ]; then
+            base_label="$(git -C base rev-parse --short HEAD) ($BASE_REF)"
+          fi
+          pnpm monoblok size compare size-head.json size-base.json --base-label "$base_label" --markdown bundle-size.md "${accept[@]}"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

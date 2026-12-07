@@ -101,9 +101,9 @@ Worktrees live in `.worktrees/<prefix>-<branch-name>` e.g., `.worktrees/fix-pull
 When writing or editing documentation pages, `DOCS.md`, READMEs, guides, or announcement posts, read
 `../storyblok-docs-platform/editorial/style-guide.md` first and apply every rule.
 
-In docs mainly for people (READMEs, `CONTRIBUTING.md`, `RELEASING.md`, `DOCS.md`), link files with
-Markdown links relative to the file. Elsewhere, use backtick paths relative to the repo root (or the
-package, in its own docs), without `./` or `/`.
+In docs meant for human readers (READMEs, `CONTRIBUTING.md`, `RELEASING.md`, `DOCS.md`), link files
+with Markdown links relative to the file. Elsewhere, use backtick paths relative to the repo root
+(or the package, in its own docs), without `./` or `/`.
 
 For more context, read relevant files in `docs/`:
 

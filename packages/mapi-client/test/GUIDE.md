@@ -47,10 +47,22 @@ const result = await client.stories.get(story.id);
 console.info(result.data?.story?.content);
 ```
 
-## Push component JSONs via the CLI
+## Push blocks via the CLI
 
-To push `defineBlock` blocks, serialize the component objects to JSON and stage them under
-`.storyblok/components/<space_id>/`:
+To push `defineBlock` definitions, export them from an entry file and run `schema push`. The CLI
+maps the DSL to the wire format:
+
+```bash
+node packages/cli/dist/index.mjs schema push <entry-file> --space $STORYBLOK_SPACE_ID
+```
+
+Don't serialize `defineBlock` output to JSON for `components push`. It returns the DSL shape (with
+`fields`), not the MAPI wire shape, and the components loader only accepts items with a `schema`
+key, so the push fails with "No components found in <path>".
+
+`components push` works for component JSON in the MAPI wire shape (with a `schema` object), such as
+the files `components pull` writes. Stage them under `.storyblok/components/<from>/`, here
+`qa-test`:
 
 ```bash
 node packages/cli/dist/index.mjs components push \

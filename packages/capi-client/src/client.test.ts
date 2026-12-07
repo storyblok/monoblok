@@ -311,12 +311,19 @@ describe("createApiClient cv refresh window", () => {
   const AFTER_PUBLISH = "after publish";
 
   /**
-   * Serves every snapshot it ever served for its `cv` (the edge holds old ones for a week) and
-   * redirects a published request without a `cv`, or with one it doesn't hold, to the current
-   * one. Drafts are served from the origin and never redirected.
+   * Serves an old `cv` only for URLs it already served under it (the edge holds them for a week)
+   * and redirects a published request without a `cv`, or with one it doesn't hold for that URL,
+   * to the current one. Drafts are served from the origin and never redirected.
    */
   const createCdn = () => {
     const snapshots = new Map<number, string>([[1000, BEFORE_PUBLISH]]);
+    const heldUrlsByCv = new Map<number, Set<string>>();
+    const edgeKeyOf = (url: URL) => {
+      const key = new URL(url);
+      key.searchParams.delete("cv");
+      key.searchParams.sort();
+      return `${key.pathname}?${key.searchParams}`;
+    };
     const cdn = {
       cv: 1000,
       requests: [] as URL[],
@@ -347,8 +354,11 @@ describe("createApiClient cv refresh window", () => {
         cdn.bareRequests++;
         return HttpResponse.json(body(cdn.staleEdgeCv, snapshots.get(cdn.staleEdgeCv) ?? ""));
       }
-      const name = snapshots.get(Number(url.searchParams.get("cv")));
-      if (name === undefined) {
+      const requestedCv = Number(url.searchParams.get("cv"));
+      const name = snapshots.get(requestedCv);
+      const isHeld =
+        requestedCv === cdn.cv || heldUrlsByCv.get(requestedCv)?.has(edgeKeyOf(url)) === true;
+      if (name === undefined || !isHeld) {
         if (!url.searchParams.has("cv")) {
           cdn.bareRequests++;
         }
@@ -360,7 +370,9 @@ describe("createApiClient cv refresh window", () => {
         return HttpResponse.redirect(url.toString(), 301);
       }
       await cdn.snapshotsHeld;
-      return HttpResponse.json(body(Number(url.searchParams.get("cv")), name));
+      const heldUrls = heldUrlsByCv.get(requestedCv) ?? new Set<string>();
+      heldUrlsByCv.set(requestedCv, heldUrls.add(edgeKeyOf(url)));
+      return HttpResponse.json(body(requestedCv, name));
     };
 
     server.use(
@@ -565,7 +577,9 @@ describe("createApiClient cv refresh window", () => {
     const afterFlush = await client.stories.get("home");
 
     expect(cached.data?.story.name).toBe(BEFORE_PUBLISH);
-    expect(cacheMiss.data?.stories[0]?.name).toBe(BEFORE_PUBLISH);
+    // The edge holds the old `cv` only for URLs it already served, so a cache miss reads the new
+    // snapshot: `flush: 'manual'` keeps cached entries, not one snapshot.
+    expect(cacheMiss.data?.stories[0]?.name).toBe(AFTER_PUBLISH);
     expect(afterFlush.data?.story.name).toBe(AFTER_PUBLISH);
   });
 
@@ -665,6 +679,10 @@ describe("createApiClient cv refresh window", () => {
     const cdn = createCdn();
     const client = createApiClient({ accessToken: "pinned-cv" });
     await client.stories.list();
+    // Another process already read the pinned URL, so the edge holds it.
+    await createApiClient({ accessToken: "pinned-cv" }).stories.get("home", {
+      query: { cv: 1000 },
+    });
 
     cdn.publish();
     elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
@@ -1122,24 +1140,27 @@ describe("createApiClient cv refresh window", () => {
 
   it("should read the relations of a checked story from its snapshot", async () => {
     const cdn = createCdn();
-    const client = createApiClient({
-      accessToken: "check-relations",
-      inlineRelations: true,
-      circularRelations: false,
-      cache: { ttlMs: LONG_TTL_MS },
-    });
+    const createRelationsClient = () =>
+      createApiClient({
+        accessToken: "check-relations",
+        inlineRelations: true,
+        circularRelations: false,
+        cache: { ttlMs: LONG_TTL_MS },
+      });
+    const query = { resolve_relations: "page.author" };
+    const client = createRelationsClient();
     await client.stories.list();
 
     cdn.publish();
     elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
+    // Another process already read the story and its relations, so the edge holds both.
+    await createRelationsClient().stories.get("home", { query });
     // Content is published again between the story and the request for its relations.
     cdn.onStoryServed = () => {
       cdn.onStoryServed = undefined;
       cdn.publish("published again");
     };
-    const story = await client.stories.get("home", {
-      query: { resolve_relations: "page.author" },
-    });
+    const story = await client.stories.get("home", { query });
 
     expect(story.data?.story.name).toBe(AFTER_PUBLISH);
     expect(story.data?.story.content.author).toMatchObject({ name: AFTER_PUBLISH });

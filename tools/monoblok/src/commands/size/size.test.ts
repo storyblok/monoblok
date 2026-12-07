@@ -66,6 +66,10 @@ const withEntry = (size: number) => measured({ entries: { ".": { size, dependenc
 
 const single = (pkg: PackageMeasurement): Measurement => ({ packages: { "@storyblok/pkg": pkg } });
 
+/** A package with two files, to move code between. */
+const files = (index: number, chunk: number): PackageMeasurement =>
+  measured({ files: { "dist/index.mjs": { size: index }, "dist/chunk.mjs": { size: chunk } } });
+
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "monoblok-size-"));
 });
@@ -451,6 +455,37 @@ describe("compare", () => {
     expect(hasFailed(comparison)).toBe(false);
   });
 
+  it("should pass code moved between files when the package's file total stays the same", () => {
+    const comparison = compare(single(files(3000, 1000)), single(files(1000, 3000)));
+
+    expect(comparison.changes.filter((change) => change.kind !== "entry")).toMatchObject([
+      { name: "dist/index.mjs", status: "ok" },
+      { name: "dist/chunk.mjs", status: "ok" },
+      { name: "files total", size: 4000, base: 4000, status: "ok" },
+    ]);
+    expect(hasFailed(comparison)).toBe(false);
+  });
+
+  it("should pass a single file past the threshold when the file total grows within it", () => {
+    const comparison = compare(single(files(2000, 2900)), single(files(1000, 3800)));
+
+    expect(comparison.changes.find((change) => change.kind === "total")).toMatchObject({
+      status: "ok",
+    });
+    expect(hasFailed(comparison)).toBe(false);
+  });
+
+  it("should fail when a package's files grow past the threshold in total", () => {
+    const comparison = compare(single(files(1080, 1080)), single(files(1000, 1000)));
+
+    expect(comparison.changes.find((change) => change.kind === "total")).toMatchObject({
+      size: 2160,
+      base: 2000,
+      status: "over",
+    });
+    expect(hasFailed(comparison)).toBe(true);
+  });
+
   it("should pass growth within 5%", () => {
     const comparison = compare(single(withEntry(1050)), single(withEntry(1000)));
 
@@ -511,15 +546,29 @@ describe("toMarkdown", () => {
     expect(markdown).toContain("No package changed size compared with `main`.");
   });
 
-  it("should report a file past the threshold when no export changed size", () => {
-    const file = (size: number) => measured({ files: { "dist/chunk.mjs": { size } } });
-    const comparison = compare(single(file(2000)), single(file(1000)));
+  it("should report a file total past the threshold, with the files that changed, when no export changed size", () => {
+    const comparison = compare(single(files(1000, 2000)), single(files(1000, 1000)));
     const markdown = toMarkdown(comparison, "main");
 
     expect(hasReport(comparison)).toBe(true);
     expect(markdown).toContain("No export changed size compared with `main`.");
-    expect(markdown).toContain("Files past the threshold:");
+    expect(markdown).toContain(
+      [
+        "| Package | File | main | This branch | Change |",
+        "| --- | --- | ---: | ---: | ---: |",
+        "| `@storyblok/pkg` | `files total` | 1.95 kB | 2.93 kB | +1000 B (+50.0%) ❌ |",
+        "| `@storyblok/pkg` | `dist/chunk.mjs` | 1000 B | 1.95 kB | +1000 B (+100.0%) |",
+      ].join("\n"),
+    );
+    expect(markdown).not.toContain("`dist/index.mjs`");
     expect(markdown).not.toContain("No package changed size");
+  });
+
+  it("should leave out files that moved code without growing their package's total", () => {
+    const comparison = compare(single(files(3000, 1000)), single(files(1000, 3000)));
+
+    expect(hasReport(comparison)).toBe(false);
+    expect(toMarkdown(comparison, "main")).not.toContain("dist/");
   });
 
   it("should report a package this branch could not measure when no export changed size", () => {

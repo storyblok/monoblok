@@ -1,8 +1,9 @@
 name: Bundle size
 
-# Builds the PR and its base branch in parallel, measures both with the PR's
-# `monoblok size`, and fails on more than 5% growth. Nothing is
-# committed as a baseline: the base branch is the baseline.
+# Builds the PR and its base in parallel, measures both with the PR's
+# `monoblok size`, and fails on more than 5% growth. Nothing is committed as a
+# baseline: the base is the first parent of the merge commit the PR is built
+# as, so both sides stay in step however late the run starts.
 on:
   pull_request:
     branches:
@@ -54,10 +55,15 @@ jobs:
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
+      # Not `github.base_ref`: that branch moves on after the merge commit is
+      # made, and stacked PRs report the stack's trunk as their base.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.base_ref }}
+          fetch-depth: 2
           persist-credentials: false
+
+      - name: Check out the base commit
+        run: git checkout --detach HEAD^1
 
       - uses: ./.github/actions/setup-node
 
@@ -85,6 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - uses: ./.github/actions/setup-node
@@ -94,16 +101,14 @@ jobs:
           name: size-head
 
       # Entries are bundled with their dependencies, so the base build needs
-      # the base branch's own `node_modules` next to its `dist`. Only a failed
+      # the base's own `node_modules` next to its `dist`. Only a failed
       # base build skips the comparison: once it succeeded, measuring it must
       # too, so an expired artifact can't turn a re-run green. Re-run all jobs
       # then.
-      - uses: actions/checkout@v4
+      # The same base commit the `base` job built.
+      - name: Check out the base commit
         if: needs.base.result == 'success'
-        with:
-          ref: ${{ github.base_ref }}
-          path: base
-          persist-credentials: false
+        run: git worktree add --detach base HEAD^1
 
       - name: Install base
         if: needs.base.result == 'success'
@@ -134,7 +139,12 @@ jobs:
           if gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -x bundle-size-accepted >/dev/null; then
             accept=(--accept)
           fi
-          pnpm monoblok size compare size-head.json size-base.json --base-label "$BASE_REF" --markdown bundle-size.md "${accept[@]}"
+          # Name the measured commit: for a stacked PR, `base_ref` names the trunk, not the parent branch.
+          base_label="$BASE_REF"
+          if [ -d base ]; then
+            base_label="$(git -C base rev-parse --short HEAD) ($BASE_REF)"
+          fi
+          pnpm monoblok size compare size-head.json size-base.json --base-label "$base_label" --markdown bundle-size.md "${accept[@]}"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

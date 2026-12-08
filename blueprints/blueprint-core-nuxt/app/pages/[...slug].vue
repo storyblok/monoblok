@@ -7,7 +7,6 @@ const { story } = await useAsyncStoryblok(
 		api: {
 			version: 'draft',
 		},
-		bridge: {},
 	},
 );
 
@@ -21,5 +20,5 @@ useHead({ title: () => story.value?.name });
 </script>
 
 <template>
-	<StoryblokComponent v-if="story" :blok="story.content" />
+	<StoryblokBlock v-if="story" :block="story.content" />
 </template>

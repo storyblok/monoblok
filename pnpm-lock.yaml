@@ -1310,8 +1310,8 @@ importers:
   packages/nuxt:
     dependencies:
       '@storyblok/vue':
-        specifier: npm:@storyblok/vue@^11.5.1
-        version: 11.5.2(vue@3.5.47(typescript@6.0.3))
+        specifier: workspace:^
+        version: link:../vue
     devDependencies:
       '@nuxt/kit':
         specifier: ^4.7.1
@@ -8564,9 +8564,6 @@ packages:
     peerDependencies:
       astro: ^5.0.0 || ^6.0.0 || ^7.0.0
 
-  '@storyblok/js@6.6.0':
-    resolution: {integrity: sha512-o5Ge/RG//+2n5d/cC/3lw/B4Z1ulJ1wee6ZA2iXYhEA20a109Hnjx1k0v5dcTIogBuPqwipwe25p7fslEc7dyg==}
-
   '@storyblok/js@file:packages/js':
     resolution: {directory: packages/js, type: directory}
 
@@ -8602,17 +8599,14 @@ packages:
   '@storyblok/region-helper@file:packages/region-helper':
     resolution: {directory: packages/region-helper, type: directory}
 
-  '@storyblok/richtext@5.5.2':
-    resolution: {integrity: sha512-fEcsUW5cyv8O0ZeMe1cDRYNG79qthfwFV53wgYFoBMvAHb1iyDPGe1tg5o4vnIx392ssCbA+1IyaQyoSnBczGg==}
-
   '@storyblok/richtext@file:packages/richtext':
     resolution: {directory: packages/richtext, type: directory}
 
   '@storyblok/schema@file:packages/schema':
     resolution: {directory: packages/schema, type: directory}
 
-  '@storyblok/vue@11.5.2':
-    resolution: {integrity: sha512-cqTrP1KcSVQQnMjXY9JCiTsF2zNAkEQAslwlaWWKQynv6TRILukgLRj4MKOu4H7UMYKqiZK7mEzndegVFqhBIA==}
+  '@storyblok/vue@file:packages/vue':
+    resolution: {directory: packages/vue, type: directory}
     peerDependencies:
       vue: '>=3.4'
 
@@ -16451,9 +16445,6 @@ packages:
   stop-iteration-iterator@1.1.0:
     resolution: {integrity: sha512-eLoXW/DHyl62zxY4SCaIgnRhuMr6ri4juEYARS8E6sCEqzKpOiE521Ucofdx+KnDZl5xmvGYaaKCk5FEOxJCoQ==}
     engines: {node: '>= 0.4'}
-
-  storyblok-js-client@7.9.2:
-    resolution: {integrity: sha512-ZFK5lX4W+sv+9qW/iMNPQb2blYwc1ELjKG1UMRvAejvb12JlSASkPB+UsYzxUJNeWnRhevUrVgQWWu71ZlUc7Q==}
 
   storyblok-js-client@file:packages/js-client:
     resolution: {directory: packages/js-client, type: directory}
@@ -25920,15 +25911,6 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@storyblok/js@6.6.0':
-    dependencies:
-      '@storyblok/preview-bridge': 2.12.0
-      '@storyblok/richtext': 5.5.2
-      storyblok-js-client: 7.9.2
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-
   '@storyblok/js@file:packages/js':
     dependencies:
       '@storyblok/preview-bridge': 2.12.0
@@ -25978,7 +25960,7 @@ snapshots:
 
   '@storyblok/nuxt@file:packages/nuxt(nuxt@4.7.1(75ebdbc06da5258dcd074a385aeb1f83))(vue@3.5.47(typescript@6.0.3))':
     dependencies:
-      '@storyblok/vue': 11.5.2(vue@3.5.47(typescript@6.0.3))
+      '@storyblok/vue': file:packages/vue(vue@3.5.47(typescript@6.0.3))
       nuxt: 4.7.1(75ebdbc06da5258dcd074a385aeb1f83)
     transitivePeerDependencies:
       - bufferutil
@@ -25987,7 +25969,7 @@ snapshots:
 
   '@storyblok/nuxt@file:packages/nuxt(nuxt@4.7.1(d09c4d162f4f352a7c3e9b2fd6f30b21))(vue@3.5.47(typescript@6.0.3))':
     dependencies:
-      '@storyblok/vue': 11.5.2(vue@3.5.47(typescript@6.0.3))
+      '@storyblok/vue': file:packages/vue(vue@3.5.47(typescript@6.0.3))
       nuxt: 4.7.1(d09c4d162f4f352a7c3e9b2fd6f30b21)
     transitivePeerDependencies:
       - bufferutil
@@ -26018,42 +26000,6 @@ snapshots:
       - utf-8-validate
 
   '@storyblok/region-helper@file:packages/region-helper': {}
-
-  '@storyblok/richtext@5.5.2':
-    dependencies:
-      '@floating-ui/dom': 1.8.0
-      '@tiptap/core': 3.32.2(@tiptap/pm@3.32.2)
-      '@tiptap/extension-blockquote': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-bold': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-code': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-code-block': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-document': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-emoji': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)(@tiptap/suggestion@3.32.2(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2))(emojibase@17.0.0)
-      '@tiptap/extension-hard-break': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-heading': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-highlight': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-horizontal-rule': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-image': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-italic': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-link': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-list': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-paragraph': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-strike': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-subscript': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-superscript': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-table': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      '@tiptap/extension-text': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-text-style': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/extension-underline': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))
-      '@tiptap/html': 3.32.2(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)(happy-dom@21.0.4)
-      '@tiptap/pm': 3.32.2
-      '@tiptap/suggestion': 3.32.2(@floating-ui/dom@1.8.0)(@tiptap/core@3.32.2(@tiptap/pm@3.32.2))(@tiptap/pm@3.32.2)
-      emojibase: 17.0.0
-      happy-dom: 21.0.4
-      markdown-it: 14.1.1
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
 
   '@storyblok/richtext@file:packages/richtext':
     dependencies:
@@ -26096,10 +26042,11 @@ snapshots:
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
 
-  '@storyblok/vue@11.5.2(vue@3.5.47(typescript@6.0.3))':
+  '@storyblok/vue@file:packages/vue(vue@3.5.47(typescript@6.0.3))':
     dependencies:
-      '@storyblok/js': 6.6.0
-      '@storyblok/richtext': 5.5.2
+      '@storyblok/api-client': file:packages/capi-client
+      '@storyblok/live-preview': file:packages/live-preview
+      '@storyblok/richtext': file:packages/richtext
       vue: 3.5.47(typescript@6.0.3)
     transitivePeerDependencies:
       - bufferutil
@@ -37143,8 +37090,6 @@ snapshots:
     dependencies:
       es-errors: 1.3.0
       internal-slot: 1.1.0
-
-  storyblok-js-client@7.9.2: {}
 
   storyblok-js-client@file:packages/js-client: {}
 

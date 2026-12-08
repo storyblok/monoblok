@@ -33,9 +33,9 @@
 - Connect frontend components with the Visual Editor via StoryblokBridge
 - Render rich text content with the Storyblok Rich Text Renderer based on `@storyblok/richtext`
 - Nuxt module with automatic setup and configuration
-- Auto-imported composables: `useAsyncStoryblok`, `useStoryblok`, `useStoryblokApi`,
+- Auto-imported composables: `useAsyncStoryblok`, `useStoryblok`, `useStoryblokClient`,
   `useStoryblokBridge`
-- Auto-imported components: `StoryblokComponent`, `StoryblokRichText`
+- Auto-imported components: `StoryblokBlock`, `StoryblokRichText`
 - Auto-imported utilities: `renderRichText`, `useStoryblokRichText`
 - Built-in TypeScript support with auto-generated types
 - SSR/SSG compatibility with proper hydration

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { SbVueRichTextProps } from "../../index.ts";
+import type { StoryblokVueRichTextProps } from "../../index.ts";
 
-const props = defineProps<SbVueRichTextProps["code_block"]>();
+const props = defineProps<StoryblokVueRichTextProps["code_block"]>();
 
 const lang = props?.attrs?.class ?? "";
 </script>

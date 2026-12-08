@@ -1,14 +1,14 @@
 <script setup>
-defineProps({ blok: Object });
+defineProps({ block: Object });
 </script>
 
 <template>
-  <div class="grid" v-editable="blok">
-    <StoryblokComponent
-      v-for="currentBlok in blok.columns"
-      :key="currentBlok._uid"
-      :blok="currentBlok"
-      v-editable="currentBlok"
+  <div class="grid" v-editable="block">
+    <StoryblokBlock
+      v-for="currentBlock in block.columns"
+      :key="currentBlock._uid"
+      :block="currentBlock"
+      v-editable="currentBlock"
     />
   </div>
 </template>

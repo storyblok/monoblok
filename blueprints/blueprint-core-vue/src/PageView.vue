@@ -9,7 +9,7 @@ const slug = useRoute().params.slug
 const story = await useStoryblok(`${slug ? slug.join('/') : 'home'}`, {
   version: 'draft',
 }).catch((error) => {
-  if (error.status !== 404) console.error(error);
+  if (error.response?.status !== 404) console.error(error);
   return ref(null);
 });
 
@@ -19,6 +19,6 @@ watchEffect(() => {
 </script>
 
 <template>
-  <StoryblokComponent v-if="story" :blok="story.content" />
+  <StoryblokBlock v-if="story" :block="story.content" />
   <p v-else>Failed to load story.</p>
 </template>

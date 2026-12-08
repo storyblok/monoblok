@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { SbVueRichTextProps } from "../../index.ts";
+import type { StoryblokVueRichTextProps } from "../../index.ts";
 
-const props = defineProps<SbVueRichTextProps["heading"]>();
+const props = defineProps<StoryblokVueRichTextProps["heading"]>();
 </script>
 
 <template>

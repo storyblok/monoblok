@@ -32,7 +32,7 @@ import {
  * </script>
  *
  * <template>
- *   <component :is="render(blok.articleContent)" />
+ *   <component :is="render(block.articleContent)" />
  * </template>
  * ```
  */

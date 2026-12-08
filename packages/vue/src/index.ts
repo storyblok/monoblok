@@ -1,23 +1,35 @@
-import { defineAsyncComponent, onMounted, ref } from "vue";
-import type { Directive, Plugin, Ref } from "vue";
+import {
+  defineAsyncComponent,
+  hasInjectionContext,
+  inject,
+  onMounted,
+  onUnmounted,
+  shallowRef,
+} from "vue";
+import type { Directive, InjectionKey, Plugin, ShallowRef } from "vue";
 
 import {
+  isBrowser,
+  isInEditor,
+  onStoryblokEditorEvent,
   storyblokEditable,
-  storyblokInit,
-  StoryblokClient,
-  useStoryblokBridge,
-} from "@storyblok/js";
+} from "@storyblok/live-preview";
+import type { LivePreviewOptions, LivePreviewStory, Story } from "@storyblok/live-preview";
 
 import type {
-  ISbStoriesParams,
-  ISbStoryData,
-  SbVueSDKOptions,
-  StoryblokBridgeConfigV2,
+  StoryblokVueOptions,
+  StoryblokRegisteredClient,
+  StoryblokResolveLinks,
+  StoryblokStory,
+  StoryblokStoryQuery,
 } from "./types";
 
+import StoryblokBlock from "./components/StoryblokBlock.vue";
 import StoryblokComponent from "./components/StoryblokComponent.vue";
 import StoryblokRichText from "./components/StoryblokRichText.vue";
 
+export { default as StoryblokBlock } from "./components/StoryblokBlock.vue";
+/** @deprecated Use `StoryblokBlock` instead. */
 export { default as StoryblokComponent } from "./components/StoryblokComponent.vue";
 
 export { default as StoryblokRichText } from "./components/StoryblokRichText.vue";
@@ -29,18 +41,10 @@ export type {
   StoryblokVueRichTextRenderContext,
 } from "./rich-text-renderer";
 
-// ── Deprecated: Sb* aliases — will be removed in the next major version ───────
-export type {
-  SbVueRichTextComponentMap,
-  SbVueRichTextProps,
-  SbVueRichTextRenderContext,
-} from "./rich-text-renderer";
-
 export * from "./types";
 
-export { apiPlugin, useStoryblokBridge } from "@storyblok/js";
-export { editableField } from "@storyblok/js";
-export { StoryblokClient };
+export { editableField, storyblokEditable } from "@storyblok/live-preview";
+export type { LivePreviewStory } from "@storyblok/live-preview";
 
 const vEditableDirective: Directive<HTMLElement> = {
   beforeMount(el, binding) {
@@ -55,50 +59,134 @@ const vEditableDirective: Directive<HTMLElement> = {
   },
 };
 
-const printError = (fnName: string) => {
-  console.error(`You can't use ${fnName} if you're not loading apiPlugin. Please provide it on StoryblokVue initialization.
-    `);
-};
+const CLIENT_KEY: InjectionKey<StoryblokRegisteredClient> = Symbol("storyblok-client");
+let bridgeEnabled = true;
 
-let storyblokApiInstance: StoryblokClient | null = null;
-export const useStoryblokApi = (): StoryblokClient => {
-  if (!storyblokApiInstance) {
-    printError("useStoryblokApi");
+/**
+ * Returns the `@storyblok/api-client` instance passed to the `StoryblokVue`
+ * plugin as `client`. Call it in a component's `setup`.
+ *
+ * @throws When called outside `setup`, or when the plugin has no `client`.
+ */
+export const useStoryblokClient = (): StoryblokRegisteredClient => {
+  if (!hasInjectionContext()) {
+    throw new Error(
+      "useStoryblokClient() can only be called in a component's setup. Elsewhere, import your client directly.",
+    );
   }
-  return storyblokApiInstance as StoryblokClient;
+  const client = inject(CLIENT_KEY, null);
+  if (!client) {
+    throw new Error(
+      "useStoryblokClient() found no client. Pass one to the StoryblokVue plugin: app.use(StoryblokVue, { client: createApiClient({ accessToken }) }).",
+    );
+  }
+  return client;
 };
 
-export const useStoryblok = async (
-  url: string,
-  apiOptions: ISbStoriesParams = {},
-  bridgeOptions: StoryblokBridgeConfigV2 = {},
-): Promise<Ref<ISbStoryData | null>> => {
-  const story: Ref<ISbStoryData | null> = ref(null);
+/**
+ * Calls `callback` with the story the Visual Editor sends while it is being
+ * edited, if the page is the Visual Editor preview of the story with this `id`.
+ * Saving or publishing reloads the page, unless `options.onChange` is set.
+ *
+ * @typeParam TStory - The story type to type the edited story's `content` by,
+ *   such as `StoryblokStory` or a schema's `Story`.
+ * @returns A function that stops listening.
+ */
+export const useStoryblokBridge = <TStory extends Story = Story>(
+  id: number,
+  callback: (story: LivePreviewStory<TStory>) => void,
+  options: LivePreviewOptions = {},
+): (() => void) => {
+  if (!bridgeEnabled || !isBrowser()) {
+    return () => {};
+  }
+  const url = new URL(window.location.href);
+  const editedStoryId = url.searchParams.get("_storyblok");
+  if (!isInEditor(url) || editedStoryId === null || Number(editedStoryId) !== id) {
+    return () => {};
+  }
+  return onStoryblokEditorEvent<TStory>((story) => {
+    // Skip events without content: the Visual Editor sends them while it shows
+    // an older version of the story.
+    if (story.id === id && story.content) {
+      callback(story);
+    }
+  }, options);
+};
 
-  bridgeOptions.resolveRelations = bridgeOptions.resolveRelations ?? apiOptions.resolve_relations;
+const toRelations = (value: string | undefined): string[] | undefined =>
+  value
+    ?.split(",")
+    .map((relation) => relation.trim())
+    .filter(Boolean);
 
-  bridgeOptions.resolveLinks = bridgeOptions.resolveLinks ?? apiOptions.resolve_links;
+/**
+ * Fetches the story at `slug` with the plugin's client, and keeps it up to
+ * date while it is edited in the Visual Editor. Call it in a component's
+ * `setup`, under a `<Suspense>`.
+ *
+ * The story is typed by the client registered in `Register` and by the
+ * `resolve_relations` and `resolve_links` values in `query`, exactly as
+ * `client.stories.get` types it.
+ *
+ * Live updates inline resolved relations and links into the content. Create
+ * the client with `inlineRelations` and `inlineLinks` when you pass
+ * `resolve_relations` or `resolve_links`, so the fetched story has the same
+ * shape as its live updates.
+ *
+ * @throws On an API error, so a `<Suspense>` boundary or error handler sees it.
+ */
+export const useStoryblok = async <
+  const TResolveRelations extends string | undefined = undefined,
+  const TResolveLinks extends StoryblokResolveLinks = undefined,
+>(
+  slug: string,
+  query: Omit<StoryblokStoryQuery, "resolve_relations" | "resolve_links"> & {
+    resolve_relations?: TResolveRelations;
+    resolve_links?: TResolveLinks;
+  } = {},
+  bridgeOptions: LivePreviewOptions = {},
+): Promise<ShallowRef<StoryblokStory<TResolveRelations, TResolveLinks>>> => {
+  // Inject and register the lifecycle hooks before the first `await`, while
+  // the component's setup is still active.
+  const client = useStoryblokClient();
+  let story: ShallowRef<StoryblokStory<TResolveRelations, TResolveLinks>> | undefined;
 
+  const options: LivePreviewOptions = {
+    ...bridgeOptions,
+    resolveRelations: bridgeOptions.resolveRelations ?? toRelations(query.resolve_relations),
+    // The bridge's options don't accept the API's `"link"` value, so that one
+    // falls back to the bridge's default.
+    resolveLinks:
+      bridgeOptions.resolveLinks ??
+      (query.resolve_links === "link" ? undefined : query.resolve_links),
+  };
+
+  let stopBridge: (() => void) | undefined;
   onMounted(() => {
-    if (story.value && story.value.id) {
-      useStoryblokBridge(story.value.id, (evStory) => (story.value = evStory), bridgeOptions);
+    const current = story;
+    if (current) {
+      stopBridge = useStoryblokBridge<StoryblokStory<TResolveRelations, TResolveLinks>>(
+        current.value.id,
+        (edited) => {
+          current.value = { ...current.value, content: edited.content ?? current.value.content };
+        },
+        options,
+      );
     }
   });
+  onUnmounted(() => stopBridge?.());
 
-  if (storyblokApiInstance) {
-    const { data } = await storyblokApiInstance.get(`cdn/stories/${url}`, apiOptions);
-    story.value = data.story;
-  } else {
-    printError("useStoryblok");
-  }
-
+  const { data } = await client.stories.get(slug, { query, throwOnError: true });
+  story = shallowRef(data.story);
   return story;
 };
 
 // Plugin
-export const StoryblokVue: Plugin = {
-  install(app, pluginOptions: SbVueSDKOptions = {}) {
+export const StoryblokVue: Plugin<[StoryblokVueOptions?]> = {
+  install(app, pluginOptions: StoryblokVueOptions = {}) {
     app.directive("editable", vEditableDirective);
+    app.component("StoryblokBlock", StoryblokBlock);
     app.component("StoryblokComponent", StoryblokComponent);
     app.component("StoryblokRichText", StoryblokRichText);
     if (pluginOptions.enableFallbackComponent && !pluginOptions.customFallbackComponent) {
@@ -108,9 +196,14 @@ export const StoryblokVue: Plugin = {
       );
     }
 
-    const { storyblokApi } = storyblokInit(pluginOptions);
+    if (pluginOptions.client) {
+      app.provide(CLIENT_KEY, pluginOptions.client);
+    }
 
-    storyblokApiInstance = storyblokApi || null;
+    // The bridge loads on the first `useStoryblokBridge` call, with that
+    // call's options. Loading it here would construct a second bridge without
+    // them, which drops `resolveRelations` from live updates.
+    bridgeEnabled = pluginOptions.bridge !== false;
 
     app.provide("VueSDKOptions", pluginOptions);
   },
@@ -120,6 +213,7 @@ export const StoryblokVue: Plugin = {
 export { buildStoryblokImage, renderRichText, splitTableRows } from "@storyblok/richtext";
 
 export type {
+  StoryblokRichTextDoc,
   StoryblokRichTextElement,
   StoryblokRichTextImageOptions,
   StoryblokRichTextInput,
@@ -131,17 +225,6 @@ export type {
   StoryblokRichTextRenderContext,
   StoryblokRichTextRenderSpec,
   StoryblokRichTextTextNode,
-} from "@storyblok/richtext";
-
-// ── Deprecated: Sb* aliases — will be removed in the next major version ───────
-export type {
-  RenderSpec,
-  SbRichTextDoc,
-  SbRichTextImageOptions,
-  SbRichTextMark,
-  SbRichTextNode,
-  SbRichTextProps,
-  SbRichTextRenderContext,
 } from "@storyblok/richtext";
 
 // Re-exporting helpers from @storyblok/richtext for custom component implementations.

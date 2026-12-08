@@ -1,7 +1,7 @@
 <script setup>
-defineProps({blok: Object})
+defineProps({block: Object})
 </script>
 
 <template>
-	<StoryblokComponent v-for="currentBlok in blok.body":key="currentBlok._uid" :blok="currentBlok" />
+	<StoryblokBlock v-for="currentBlock in block.body":key="currentBlock._uid" :block="currentBlock" />
 </template>

@@ -1,6 +1,5 @@
 import { createApp } from "vue";
-import { createApiClient } from "@storyblok/api-client";
-import { StoryblokVue } from "@storyblok/vue";
+import { StoryblokVue, createApiClient } from "@storyblok/vue";
 import App from "./App.vue";
 import EmojiRandomizer from "./components/EmojiRandomizer.vue";
 import Feature from "./components/Feature.vue";

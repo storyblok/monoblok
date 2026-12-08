@@ -1,5 +1,4 @@
-import { createApiClient } from "@storyblok/api-client";
-import { StoryblokVue } from "@storyblok/vue";
+import { StoryblokVue, createApiClient } from "@storyblok/vue";
 import { createApp } from "vue";
 import "./style.css";
 import App from "./App.vue";

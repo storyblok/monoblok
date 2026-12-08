@@ -43,6 +43,11 @@ export type {
 
 export * from "./types";
 
+// Re-exported so users can create the client without installing
+// `@storyblok/api-client` themselves.
+export { ClientError, createApiClient } from "@storyblok/api-client";
+export type { ContentApiClient, ContentApiClientConfig } from "@storyblok/api-client";
+
 export { editableField, storyblokEditable } from "@storyblok/live-preview";
 export type { LivePreviewStory } from "@storyblok/live-preview";
 

@@ -49,12 +49,12 @@
     "test:coverage": "vp test run --coverage"
   },
   "dependencies": {
+    "@storyblok/api-client": "workspace:^",
     "@storyblok/live-preview": "workspace:^",
     "@storyblok/richtext": "workspace:^"
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
-    "@storyblok/api-client": "workspace:*",
     "@storyblok/lint-config": "workspace:*",
     "@storyblok/visual-editor-qa": "workspace:*",
     "@types/node": "catalog:",
@@ -72,13 +72,7 @@
     "vue-tsc": "catalog:"
   },
   "peerDependencies": {
-    "@storyblok/api-client": "workspace:^",
     "vue": ">=3.4"
-  },
-  "peerDependenciesMeta": {
-    "@storyblok/api-client": {
-      "optional": true
-    }
   },
   "release": {
     "branches": [

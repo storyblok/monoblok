@@ -12,10 +12,10 @@ content in Vue. It renders each Storyblok block with the globally registered Vue
 same name, and connects pages to the
 [Visual Editor](https://www.storyblok.com/docs/concepts/visual-editor) for live preview.
 
-The app creates its own
+The app creates a
 [@storyblok/api-client](https://www.storyblok.com/docs/libraries/js/content-delivery-api-client)
-instance and passes it to the plugin. `useStoryblok()` fetches a story with that client and keeps it
-up to date in the Visual Editor.
+instance with `createApiClient()`, which `@storyblok/vue` re-exports, and passes it to the plugin.
+`useStoryblok()` fetches a story with that client and keeps it up to date in the Visual Editor.
 
 ## Requirements
 
@@ -26,12 +26,14 @@ The package is ESM-only and doesn’t ship a CommonJS build.
 
 ## Installation
 
-Add the package and a Content Delivery API client to a project by running this command in the
-terminal:
+Add the package to a project by running this command in the terminal:
 
 ```bash
-npm install @storyblok/vue @storyblok/api-client
+npm install @storyblok/vue
 ```
+
+The package includes `@storyblok/api-client` and re-exports `createApiClient()`, `ClientError`, and
+the `ContentApiClient` and `ContentApiClientConfig` types.
 
 ## Usage
 
@@ -39,12 +41,12 @@ Set up the API client and the plugin, create the block components, and render a 
 
 ### Configuration
 
-Create an `@storyblok/api-client` instance with the space’s access token, pass it to the
+Create an API client with `createApiClient()` and the space’s access token, pass it to the
 `StoryblokVue` plugin, and register a Vue component for each Storyblok block:
 
 ```ts
 // src/storyblok.ts
-import { createApiClient } from "@storyblok/api-client";
+import { createApiClient } from "@storyblok/vue";
 
 export const storyblok = createApiClient({
   accessToken: "YOUR_ACCESS_TOKEN",
@@ -173,8 +175,7 @@ app.use(StoryblokVue, options);
 ```
 
 ```ts
-import { createApiClient } from "@storyblok/api-client";
-import { StoryblokVue } from "@storyblok/vue";
+import { StoryblokVue, createApiClient } from "@storyblok/vue";
 import MyFallback from "./components/MyFallback.vue";
 
 app.use(StoryblokVue, {
@@ -579,7 +580,7 @@ creates the client:
 
 ```ts
 // src/storyblok.ts
-import { createApiClient } from "@storyblok/api-client";
+import { createApiClient } from "@storyblok/vue";
 import type { Schema } from "./schema";
 
 export const storyblok = createApiClient({

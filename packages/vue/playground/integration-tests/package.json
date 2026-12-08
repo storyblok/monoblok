@@ -9,6 +9,7 @@
     "build": "vue-tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@storyblok/api-client": "workspace:*",
     "@storyblok/vue": "workspace:*",
     "vue": "catalog:"
   },

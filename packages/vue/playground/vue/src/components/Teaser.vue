@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import type { SbBlokData } from "@storyblok/vue";
+import type { StoryblokBlockData } from "@storyblok/vue";
 
-defineProps<{ blok: SbBlokData & { headline?: string } }>();
+defineProps<{ block: StoryblokBlockData & { headline?: string } }>();
 </script>
 
 <template>
   <div
-    v-editable="blok"
+    v-editable="block"
     :cat="$attrs.cat"
     class="py-8 mb-6 text-5xl font-bold text-center"
     data-test="teaser"
   >
-    {{ blok.headline }}
+    {{ block.headline }}
   </div>
 </template>

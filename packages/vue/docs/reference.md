@@ -547,7 +547,8 @@ publishing the story reloads the page.
   [Preview Bridge](https://www.storyblok.com/docs/libraries/js/preview-bridge) on the first call,
   and only when the Visual Editor edits that story.
 - To refetch data instead of reloading the page, pass an `onChange` function in `bridgeOptions`.
-- To turn off live preview for the whole app, set the plugin’s `bridge` option to `false`.
+- To turn off live preview, set the plugin’s `bridge` option to `false`. The setting applies to
+  every app on the page, and the plugin installed last decides it.
 
 ### Relations and links
 

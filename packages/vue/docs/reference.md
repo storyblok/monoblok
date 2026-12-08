@@ -22,6 +22,8 @@ up to date in the Visual Editor.
 - **Vue** version 3.4 or later
 - **Evergreen web browser** (for example, Chrome, Firefox, Safari, or Edge)
 
+The package is ESM-only and doesn’t ship a CommonJS build.
+
 ## Installation
 
 Add the package and a Content Delivery API client to a project by running this command in the

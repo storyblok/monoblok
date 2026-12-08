@@ -29,27 +29,12 @@ export interface StoryblokVueRichTextRenderContext {
   data?: unknown;
 }
 
-/**
- * @deprecated Use {@link StoryblokVueRichTextRenderContext} instead. Will be removed in the next major version.
- */
-export type SbVueRichTextRenderContext = StoryblokVueRichTextRenderContext;
-
 export type StoryblokVueRichTextProps =
   StoryblokRichTextElementByType<StoryblokVueRichTextRenderContext>;
-
-/**
- * @deprecated Use {@link StoryblokVueRichTextProps} instead. Will be removed in the next major version.
- */
-export type SbVueRichTextProps = StoryblokVueRichTextProps;
 
 export type StoryblokVueRichTextComponentMap = {
   [K in StoryblokRichTextElement]?: Component<StoryblokVueRichTextProps[K]>;
 };
-
-/**
- * @deprecated Use {@link StoryblokVueRichTextComponentMap} instead. Will be removed in the next major version.
- */
-export type SbVueRichTextComponentMap = StoryblokVueRichTextComponentMap;
 
 /** Props for the `<StoryblokRichText>` Vue component. */
 export interface StoryblokVueRichTextComponentProps extends StoryblokVueRichTextRenderContext {

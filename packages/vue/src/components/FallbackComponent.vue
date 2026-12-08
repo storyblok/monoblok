@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import type { SbBlokData } from "../types";
+import type { StoryblokBlockData } from "../types";
 
-export interface SbComponentProps {
-  blok: SbBlokData;
+export interface StoryblokFallbackComponentProps {
+  block?: StoryblokBlockData;
+  /** Set instead of `block` when the deprecated `StoryblokComponent` renders the fallback. */
+  blok?: StoryblokBlockData;
 }
-defineProps<SbComponentProps>();
+defineProps<StoryblokFallbackComponentProps>();
 </script>
 
 <template>
   <div class="fallback-component">
     <p>
-      Component could not be found for blok
-      <span class="component">{{ blok.component }}</span
+      Component could not be found for block
+      <span class="component">{{ (block ?? blok)?.component }}</span
       >! Is it configured correctly?
     </p>
   </div>

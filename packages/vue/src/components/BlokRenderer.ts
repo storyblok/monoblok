@@ -1,8 +1,8 @@
 import { defineComponent, h } from "vue";
 import type { PropType } from "vue";
 
-import StoryblokComponent from "./StoryblokComponent.vue";
-import type { SbBlokData } from "../types.ts";
+import StoryblokBlock from "./StoryblokBlock.vue";
+import type { StoryblokBlockData } from "../types.ts";
 import type { StoryblokRichTextMark, StoryblokRichTextNode } from "@storyblok/richtext";
 import type {
   StoryblokVueRichTextProps,
@@ -41,10 +41,10 @@ const BlokRenderer = defineComponent({
   setup(props) {
     return () =>
       Array.isArray(props.attrs.body)
-        ? props.attrs.body.map((blok, index) =>
-            h(StoryblokComponent, {
-              blok: blok as unknown as SbBlokData,
-              key: (blok as SbBlokData)._uid || index,
+        ? props.attrs.body.map((block, index) =>
+            h(StoryblokBlock, {
+              block: block as unknown as StoryblokBlockData,
+              key: (block as StoryblokBlockData)._uid || index,
             }),
           )
         : null;

@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import type { SbBlokData, StoryblokRichTextInput } from "@storyblok/vue";
+import type { StoryblokBlockData, StoryblokRichTextInput } from "@storyblok/vue";
 
-defineProps<{ blok: SbBlokData & { body?: SbBlokData[]; richText?: StoryblokRichTextInput } }>();
+defineProps<{
+  block: StoryblokBlockData & { body?: StoryblokBlockData[]; richText?: StoryblokRichTextInput };
+}>();
 </script>
 
 <template>
-  <div v-editable="blok" data-test="page">
-    <StoryblokComponent v-for="child in blok.body" :key="child._uid" :blok="child" />
-    <StoryblokRichText v-if="blok.richText" :document="blok.richText" />
+  <div v-editable="block" data-test="page">
+    <StoryblokBlock v-for="child in block.body" :key="child._uid" :block="child" />
+    <StoryblokRichText v-if="block.richText" :document="block.richText" />
   </div>
 </template>

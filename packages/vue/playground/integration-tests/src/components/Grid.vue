@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { SbBlokData } from "@storyblok/vue";
+import type { StoryblokBlockData } from "@storyblok/vue";
 
-defineProps<{ blok: SbBlokData & { columns?: SbBlokData[] } }>();
+defineProps<{ block: StoryblokBlockData & { columns?: StoryblokBlockData[] } }>();
 </script>
 
 <template>
-  <div v-editable="blok" data-test="grid">
-    <StoryblokComponent v-for="column in blok.columns" :key="column._uid" :blok="column" />
+  <div v-editable="block" data-test="grid">
+    <StoryblokBlock v-for="column in block.columns" :key="column._uid" :block="column" />
   </div>
 </template>

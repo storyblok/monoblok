@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@storyblok/api-client": "workspace:*",
     "@storyblok/vue": "workspace:*",
     "vue": "catalog:",
     "vue-router": "^4.5.0"

@@ -25,14 +25,21 @@ describe("serverStoryblokClient", () => {
     expect(() => serverStoryblokClient(createEvent())).toThrow(/access token is not configured/i);
   });
 
-  it("should create and cache a client on event.context across calls", () => {
+  it("should create an @storyblok/api-client instance and cache it on event.context", () => {
     mockConfig.storyblok = { accessToken: "test-token" };
-    mockConfig.public.storyblok = { apiOptions: {} };
+    mockConfig.public.storyblok = { apiOptions: { region: "us" } };
     const event = createEvent();
 
     const first = serverStoryblokClient(event);
     const second = serverStoryblokClient(event);
 
     expect(second).toBe(first);
+    expect(typeof first.stories.get).toBe("function");
+  });
+
+  it("should create a separate client per request", () => {
+    mockConfig.storyblok = { accessToken: "test-token" };
+
+    expect(serverStoryblokClient(createEvent())).not.toBe(serverStoryblokClient(createEvent()));
   });
 });

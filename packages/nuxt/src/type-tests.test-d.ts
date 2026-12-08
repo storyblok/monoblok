@@ -3,39 +3,48 @@
  *
  * These are compile-time only; nothing here is bundled into `dist`.
  */
+import type { StoryblokStory } from "@storyblok/vue";
 import type {
+  useAsyncStoryblok,
   UseAsyncStoryblokOptions,
   UseAsyncStoryblokResult,
 } from "./runtime/composables/useAsyncStoryblok";
 
-/** `bridge` is optional: the composable defaults it to `{}` at runtime. */
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+const assertType = <T extends true>(_value?: T): void => {};
+
+declare const fetchStory: typeof useAsyncStoryblok;
+
+/** `bridge` is optional: live updates stay on by default. */
 export const bridgeIsOptional: UseAsyncStoryblokOptions = {
   api: { version: "draft" },
 };
 
-/** Passing `bridge` explicitly keeps working. */
-export const bridgeIsAccepted: UseAsyncStoryblokOptions = {
+/** Passing `bridge` explicitly keeps working, with `LivePreviewOptions`. */
+export const bridgeIsAccepted: UseAsyncStoryblokOptions<"popular-articles.articles"> = {
   api: { version: "draft", resolve_relations: "popular-articles.articles" },
   bridge: { resolveRelations: ["popular-articles.articles"], resolveLinks: "url" },
+};
+
+/** `bridge: false` turns live updates off. */
+export const bridgeCanBeDisabled: UseAsyncStoryblokOptions = {
+  api: { version: "draft" },
+  bridge: false,
 };
 
 /** `api` stays required. */
 // @ts-expect-error -- `api` is required
 export const apiIsRequired: UseAsyncStoryblokOptions = {};
 
-/** Without a type argument, `story.content` stays `any` (backward compatible). */
-export const untypedStory: UseAsyncStoryblokResult["story"] = null as any;
-export const untypedContentIsAny: string = untypedStory!.value!.content;
-
-interface HomeContent {
-  title: string;
-}
-
-/** Passing a type argument flows through to `story.value.content`. */
-export const typedOptions: UseAsyncStoryblokOptions<HomeContent> = {
-  api: { version: "draft" },
+/** `resolve_relations` and `resolve_links` type the story, as `client.stories.get` does. */
+export const typedByQuery = async (): Promise<void> => {
+  const { story } = await fetchStory("home", {
+    api: { version: "draft", resolve_relations: "article.author", resolve_links: "url" },
+  });
+  assertType<Equal<typeof story.value, StoryblokStory<"article.author", "url"> | undefined>>();
 };
-export const typedStory: UseAsyncStoryblokResult<HomeContent>["story"] = null as any;
-export const typedTitle: string = typedStory!.value!.content.title;
-// @ts-expect-error -- `content` is `HomeContent`, which has no `nonexistent` field
-export const typedTitleWrongField = typedStory!.value!.content.nonexistent;
+
+/** Without `resolve_relations` and `resolve_links`, the story is the plain story type. */
+declare const untypedResult: UseAsyncStoryblokResult;
+export const untypedByDefault: StoryblokStory | undefined = untypedResult.story.value;

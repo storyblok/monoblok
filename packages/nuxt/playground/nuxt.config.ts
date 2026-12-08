@@ -17,7 +17,10 @@ export default defineNuxtConfig({
   storyblok: {
     accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
     apiOptions: {
-      region: "",
+      // The pages resolve `popular-articles.articles`. Live updates inline relations,
+      // so the fetched story inlines them too.
+      inlineRelations: true,
+      circularRelations: false,
     },
     devtools: true,
   },

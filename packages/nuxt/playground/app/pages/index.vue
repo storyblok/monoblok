@@ -5,9 +5,6 @@ const { story, error } = await useAsyncStoryblok("vue", {
     language: "en",
     resolve_relations: "popular-articles.articles",
   },
-  bridge: {
-    resolveRelations: "popular-articles.articles",
-  },
 });
 
 if (error.value) {
@@ -20,7 +17,7 @@ if (error.value) {
 
 <template>
   <div>
-    <StoryblokComponent v-if="story && !error" :blok="story.content" />
+    <StoryblokBlock v-if="story && !error" :block="story.content" />
     <div v-else-if="error">Error: {{ error.message }}</div>
   </div>
 </template>

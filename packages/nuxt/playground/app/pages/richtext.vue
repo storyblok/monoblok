@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NuxtLink } from "#components";
-import type { SbVueRichTextComponentMap } from "#imports";
+import type { StoryblokVueRichTextComponentMap } from "#imports";
 
 const { story } = await useAsyncStoryblok("vue/test-richtext", {
   api: {
@@ -8,7 +8,7 @@ const { story } = await useAsyncStoryblok("vue/test-richtext", {
   },
 });
 
-const components: SbVueRichTextComponentMap = {
+const components: StoryblokVueRichTextComponentMap = {
   link: ({ attrs }, { slots }) => {
     if (attrs?.linktype === "story") {
       return h(
@@ -36,5 +36,5 @@ const components: SbVueRichTextComponentMap = {
 </script>
 
 <template>
-  <StoryblokRichText :document="story.content.richText" :components="components" />
+  <StoryblokRichText v-if="story" :document="story.content.richText" :components="components" />
 </template>

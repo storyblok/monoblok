@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, nextTick, Suspense } from "vue";
+import { createApp, defineComponent, h, nextTick, Suspense } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createApiClient } from "@storyblok/api-client";
 import type { LivePreviewStory } from "@storyblok/live-preview";
 
-import { StoryblokVue, useStoryblok } from "../index";
+import { StoryblokVue, useStoryblok, useStoryblokBridge } from "../index";
+import type { StoryblokVueOptions } from "../types";
 
 const editor = vi.hoisted(() => ({
   callback: undefined as ((story: LivePreviewStory) => void) | undefined,
@@ -36,7 +37,10 @@ describe("useStoryblok", () => {
     window.history.replaceState({}, "", "/");
   });
 
-  const mountStory = async (query: Parameters<typeof useStoryblok>[1] = {}) => {
+  const mountStory = async (
+    query: Parameters<typeof useStoryblok>[1] = {},
+    pluginOptions: Omit<StoryblokVueOptions, "client"> = {},
+  ) => {
     const client = createApiClient({ accessToken: "token" });
     // @ts-expect-error -- useStoryblok only reads `data.story`
     vi.spyOn(client.stories, "get").mockResolvedValue({ data: { story: STORY } });
@@ -49,7 +53,7 @@ describe("useStoryblok", () => {
       };
     });
     const wrapper = mount(() => h(Suspense, null, { default: () => h(Story) }), {
-      global: { plugins: [[StoryblokVue, { client }]] },
+      global: { plugins: [[StoryblokVue, { ...pluginOptions, client }]] },
     });
     await flushPromises();
     return { wrapper, title: () => title };
@@ -80,5 +84,27 @@ describe("useStoryblok", () => {
     wrapper.unmount();
 
     expect(editor.stop).toHaveBeenCalled();
+  });
+
+  it("should fetch the story without listening for Visual Editor changes when bridge is false", async () => {
+    const { title } = await mountStory({}, { bridge: false });
+
+    expect(title()).toBe("Old");
+    expect(editor.callback).toBeUndefined();
+  });
+
+  // The `bridge` setting is shared by every app on the page, and the plugin
+  // installed last decides it. This test documents that behavior.
+  it("should apply the bridge setting of the plugin installed last to every app", async () => {
+    await mountStory();
+    editor.callback = undefined;
+
+    createApp(() => null).use(StoryblokVue, { bridge: false });
+    useStoryblokBridge(STORY.id, () => {});
+    expect(editor.callback).toBeUndefined();
+
+    createApp(() => null).use(StoryblokVue);
+    useStoryblokBridge(STORY.id, () => {});
+    expect(editor.callback).toBeDefined();
   });
 });

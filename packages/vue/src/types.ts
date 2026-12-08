@@ -108,7 +108,13 @@ export interface StoryblokVueOptions {
    */
   client?: StoryblokRegisteredClient;
   /**
-   * Load the Visual Editor bridge when the page is opened in the Visual Editor.
+   * Enables live updates from the Visual Editor in `useStoryblok()` and
+   * `useStoryblokBridge()`. Set to `false` to turn them off. The plugin
+   * doesn't load the bridge itself: it loads on the first
+   * `useStoryblokBridge()` call.
+   *
+   * The setting applies to every app on the page, and the plugin installed
+   * last decides it.
    * @default true
    */
   bridge?: boolean;

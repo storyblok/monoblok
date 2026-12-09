@@ -49,6 +49,9 @@ job skip the `blueprints/*` projects (tag `blueprint`); build one with
   casts. Explicit return types on public APIs.
 - **Imports:** Group as external deps → workspace deps (`@storyblok/...`) → local (relative paths).
   Prefer named imports.
+- **Next major:** Mark code to remove in the next major version with
+  `@todo(next-major): <what to remove>`. Deprecations also get `@deprecated`, which names the
+  replacement and the planned removal.
 
 ## OpenAPI codegen
 

@@ -311,6 +311,20 @@ describe("stories get", () => {
     expect(stdoutText()).toMatchSnapshot();
   });
 
+  it("should leave a folder's content out on a terminal", async () => {
+    preconditions.hasStories({
+      slug: "blog",
+      is_folder: true,
+      content: { body: [], component: "page" },
+    });
+    preconditions.stdoutIsATerminal();
+
+    await run("get", "blog", "--space", SPACE);
+
+    expect(stdoutText()).toContain("folder");
+    expect(stdoutText()).not.toContain("content");
+  });
+
   it("should list get among the stories commands in help", async () => {
     await run("--help").catch(() => {});
 

@@ -18,7 +18,8 @@ of JSON, with its `content`. The line follows the same format as a line of
 [`stories find`](/docs/tooling/cli/stories/find), so scripts and other `stories` commands can read
 it. In a terminal, the command prints a summary of the story instead: its name, full slug, ID, UUID,
 content type, publish status per language, and last update, followed by its `content` as indented
-JSON. The terminal output can change between releases. Scripts should read the JSON.
+JSON. For a folder, the terminal output leaves out `content`. The terminal output can change between
+releases. Scripts should read the JSON.
 
 ## Usage
 

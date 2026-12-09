@@ -684,8 +684,10 @@ export function addCrudVerbs<T extends ResourceRecord>(
             if (getStdoutTarget() === "terminal") {
               const { view } = resource;
               const fields = renderFields(view ? view.fields(record) : record);
-              const body = view?.body && renderBody(view.body, record[view.body]);
-              await page(body ? `${fields}\n\n${body}\n` : `${fields}\n`);
+              const bodies = Object.entries(view?.body?.(record) ?? {})
+                .map(([field, value]) => renderBody(field, value))
+                .filter((body) => body !== undefined);
+              await page(`${[fields, ...bodies].join("\n\n")}\n`);
             } else {
               getUI().writeMachineOutput(JSON.stringify(record));
             }

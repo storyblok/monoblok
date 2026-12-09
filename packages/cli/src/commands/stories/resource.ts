@@ -64,7 +64,11 @@ export const storiesResource: CrudResource<Story> = {
   targetDescription: "ID, uuid, or full slug",
   // No `list`: `find` lists stories (ADR-0040).
   columns: [],
-  view: { fields: storyView, body: "content" },
+  view: {
+    fields: storyView,
+    // A folder's content is a default the API fills in, not something to read.
+    body: (story) => (story.is_folder ? {} : { content: story.content }),
+  },
   help: { docsUrl: STORIES_DOCS_URL, examples: { get: GET_EXAMPLES } },
   connect: ({ spaceId }) => {
     const client = getMapiClient();

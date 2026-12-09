@@ -37,7 +37,12 @@ function publishStatus(published: boolean, unpublishedChanges: boolean | null): 
   return unpublishedChanges ? "published, with unpublished changes" : "published";
 }
 
-/** Fields a person reads first; the piped JSON has the whole story. */
+/**
+ * Fields a person reads first; the piped JSON has the whole story. With
+ * per-language publishing, `translated_stories` holds an entry only for a
+ * published translation: unpublishing one removes its entry, so an unpublished
+ * language gets no status line.
+ */
 function storyView(story: Story): Record<string, unknown> {
   const translations = Object.fromEntries(
     (story.translated_stories ?? []).map((translation) => [

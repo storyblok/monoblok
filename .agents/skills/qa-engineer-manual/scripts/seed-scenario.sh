@@ -227,11 +227,20 @@ verify_seeded() {
 }
 
 # `stories push` exits 0 when single stories fail to save or publish, so with
-# --publish a draft left behind would pass the count check above.
+# --publish a draft left behind would pass the count check above. Only staged
+# stories count: with --no-clean the space can hold drafts from earlier seeds.
 verify_published() {
-  local drafts="" attempt=1
+  local staged_full_slugs drafts="" attempt=1
+  staged_full_slugs=$(node -e '
+    const fs = require("fs");
+    const dir = process.argv[1];
+    for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".json"))) {
+      console.log(JSON.parse(fs.readFileSync(`${dir}/${file}`, "utf8")).full_slug);
+    }
+  ' "${staging_dir}/stories/${FAKE_ID}")
   while [ "${attempt}" -le "${VERIFY_ATTEMPTS}" ]; do
-    drafts=$(bash "${skill_dir}/scripts/list.sh" --resource stories --space "${space_id}" 2>/dev/null | awk -F '\t' '$3 == "draft" { print $2 }') || drafts="?"
+    drafts=$(bash "${skill_dir}/scripts/list.sh" --resource stories --space "${space_id}" 2>/dev/null \
+      | awk -F '\t' 'NR == FNR { staged[$1]; next } $3 == "draft" && ($4 in staged) { print $4 }' <(printf '%s\n' "${staged_full_slugs}") -) || drafts="?"
     if [ -z "${drafts}" ]; then
       return 0
     fi

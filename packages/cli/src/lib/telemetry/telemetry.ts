@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Command } from "commander";
@@ -256,15 +256,20 @@ function writeDebugOutput(path: string, payload: unknown): void {
  * because only synchronous work completes while the process exits.
  */
 function sendDetached(payload: TelemetryPayload): void {
+  const senderFile = fileURLToPath(new URL(SENDER_FILE, import.meta.url));
+  // Missing when the CLI runs from source, as with `pnpm debug`.
+  if (!existsSync(senderFile)) {
+    return;
+  }
   const payloadFile = join(tmpdir(), `${TELEMETRY_PAYLOAD_FILE_PREFIX}${randomUUID()}.json`);
   const removePayloadFile = () => rmSync(payloadFile, { force: true });
   writeFileSync(payloadFile, JSON.stringify(payload), { mode: 0o600, flag: "wx" });
   try {
-    const child = spawn(
-      process.execPath,
-      [fileURLToPath(new URL(SENDER_FILE, import.meta.url)), payloadFile],
-      { detached: true, stdio: "ignore", windowsHide: true },
-    );
+    const child = spawn(process.execPath, [senderFile, payloadFile], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
     child.on("error", removePayloadFile);
     child.unref();
   } catch {

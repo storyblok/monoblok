@@ -48,8 +48,8 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
   /** What `get` shows on a terminal. Defaults to every field. */
   view?: {
     fields: (record: ListedRecord<T>) => Record<string, unknown>;
-    /** Printed below the fields, such as how to get what they leave out. */
-    hint?: string;
+    /** A field too large for the list, shown in full below it as indented JSON. */
+    body?: keyof T & string;
   };
   connect: (scope: CrudScope) => CrudOperations<T>;
   help: CrudHelp;

@@ -286,7 +286,7 @@ describe("stories get", () => {
     expect(stdoutText()).toMatchSnapshot();
   });
 
-  it("should print the story's fields on a terminal", async () => {
+  it("should print the story's fields and its content on a terminal", async () => {
     preconditions.hasStories({
       id: 42,
       name: "Hello",

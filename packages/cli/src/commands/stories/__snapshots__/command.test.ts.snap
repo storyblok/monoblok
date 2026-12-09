@@ -26,7 +26,7 @@ exports[`stories get > should print the story as one JSON object when piped 1`] 
 "
 `;
 
-exports[`stories get > should print the story's fields on a terminal 1`] = `
+exports[`stories get > should print the story's fields and its content on a terminal 1`] = `
 "name          Hello
 full_slug     blog/hello
 id            42
@@ -37,7 +37,12 @@ status (de)   published
 status (fr)   draft
 updated_at    2026-12-01T10:00:00.000Z
 
-Pipe the output for the whole story as JSON, such as \`| jq .content\` for its content.
+content
+{
+  "_uid": "uid-42",
+  "component": "page",
+  "title": "Hello"
+}
 
 "
 `;

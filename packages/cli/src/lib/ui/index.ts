@@ -9,4 +9,4 @@ export { renderRunSummary } from "./stage-summary";
 export type { StageNote, SummaryStage } from "./stage-summary";
 export { renderTable, sanitize } from "./table";
 export type { TableColumn } from "./table";
-export { renderFields } from "./fields-view";
+export { renderBody, renderFields } from "./fields-view";

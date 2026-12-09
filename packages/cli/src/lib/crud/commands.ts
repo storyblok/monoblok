@@ -11,7 +11,15 @@ import { MalformedInputError, readRecords } from "../pipe/input";
 import type { InputRecord } from "../pipe/input";
 import { SECRET_CHANGED } from "../pipe";
 import type { Diff, ResultLine } from "../pipe";
-import { getStderrTarget, getStdoutTarget, getUI, page, renderFields, sanitize } from "../ui";
+import {
+  getStderrTarget,
+  getStdoutTarget,
+  getUI,
+  page,
+  renderBody,
+  renderFields,
+  sanitize,
+} from "../ui";
 import { getStdinTarget } from "../ui/stream-target";
 import { assertCanConfirm, confirmWrite } from "./confirm";
 import { CrudError, reportError, toCrudError, usageError } from "./errors";
@@ -676,7 +684,8 @@ export function addCrudVerbs<T extends ResourceRecord>(
             if (getStdoutTarget() === "terminal") {
               const { view } = resource;
               const fields = renderFields(view ? view.fields(record) : record);
-              await page(view?.hint ? `${fields}\n\n${view.hint}\n` : `${fields}\n`);
+              const body = view?.body && renderBody(view.body, record[view.body]);
+              await page(body ? `${fields}\n\n${body}\n` : `${fields}\n`);
             } else {
               getUI().writeMachineOutput(JSON.stringify(record));
             }

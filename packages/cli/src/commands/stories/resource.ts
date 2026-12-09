@@ -64,10 +64,7 @@ export const storiesResource: CrudResource<Story> = {
   targetDescription: "ID, uuid, or full slug",
   // No `list`: `find` lists stories (ADR-0040).
   columns: [],
-  view: {
-    fields: storyView,
-    hint: "Pipe the output for the whole story as JSON, such as `| jq .content` for its content.",
-  },
+  view: { fields: storyView, body: "content" },
   help: { docsUrl: STORIES_DOCS_URL, examples: { get: GET_EXAMPLES } },
   connect: ({ spaceId }) => {
     const client = getMapiClient();

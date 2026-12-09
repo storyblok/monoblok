@@ -190,6 +190,14 @@ describe("stories get", () => {
     expect(api.requests).toContain(`/v1/spaces/${SPACE}/stories?by_uuids=${story.uuid}`);
   });
 
+  it("should print a story by uuid in uppercase", async () => {
+    const [story] = preconditions.hasStories({});
+
+    await run("get", story.uuid.toUpperCase(), "--space", SPACE);
+
+    expect(stdoutJson().id).toBe(story.id);
+  });
+
   it("should print a story by ID", async () => {
     const [, story] = preconditions.hasStories({}, {});
 
@@ -323,6 +331,19 @@ describe("stories get", () => {
 
     expect(stdoutText()).toContain("folder");
     expect(stdoutText()).not.toContain("content");
+    expect(stdoutText()).not.toContain("status");
+  });
+
+  it("should show control characters in content as a replacement character on a terminal", async () => {
+    preconditions.hasStories({
+      slug: "hello",
+      content: { component: "page", title: "Hello \u202e world \u009b31m" },
+    });
+    preconditions.stdoutIsATerminal();
+
+    await run("get", "hello", "--space", SPACE);
+
+    expect(stdoutText()).toContain('"title": "Hello \uFFFD world \uFFFD31m"');
   });
 
   it("should list get among the stories commands in help", async () => {

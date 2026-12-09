@@ -50,9 +50,14 @@ function storyView(story: Story): Record<string, unknown> {
     full_slug: story.full_slug,
     id: story.id,
     uuid: story.uuid,
-    ...(story.is_folder ? { folder: true } : { content_type: story.content?.component }),
-    status: publishStatus(story.published, story.unpublished_changes),
-    ...translations,
+    // A folder is never published, so a status would only read as unpublished work.
+    ...(story.is_folder
+      ? { folder: true }
+      : {
+          content_type: story.content?.component,
+          status: publishStatus(story.published, story.unpublished_changes),
+          ...translations,
+        }),
     updated_at: story.updated_at,
   };
 }
@@ -122,7 +127,9 @@ export const storiesResource: CrudResource<Story> = {
       },
       find: async (target) => {
         if (UUID.test(target)) {
-          const listed = await findListed({ by_uuids: target }, (story) => story.uuid === target);
+          // The API matches uuids case-sensitively and keeps them in lowercase.
+          const uuid = target.toLowerCase();
+          const listed = await findListed({ by_uuids: uuid }, (story) => story.uuid === uuid);
           return listed && get(listed.id);
         }
         const bySlug = (story: Story) => story.full_slug === target;

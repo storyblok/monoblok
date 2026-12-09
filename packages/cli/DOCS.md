@@ -39,7 +39,8 @@ The command reads the argument as follows:
   story's full slug, the command fails and lists the UUIDs of both stories. Pass the UUID of the
   story you need instead.
 - An argument in UUID format is a story UUID.
-- Any other argument is a full slug, without a leading or trailing slash.
+- Any other argument is a full slug, exactly as the story has it. A folder's start page has a
+  trailing slash, such as `about/`, while the folder itself is `about`.
 
 ## Flags
 

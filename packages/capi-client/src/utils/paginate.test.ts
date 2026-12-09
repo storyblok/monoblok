@@ -302,7 +302,7 @@ describe("stories.iterate()", () => {
       reason: "snapshot-changed",
       page: 2,
       resumePage: 1,
-      cv: undefined,
+      cv: 200,
     });
   });
 
@@ -387,7 +387,7 @@ describe("stories.iterate()", () => {
     ).catch((error: unknown) => error);
 
     expect(error).toBeInstanceOf(PaginationError);
-    expect(error).toMatchObject({ page: 3, resumePage: 1, cv: undefined });
+    expect(error).toMatchObject({ page: 3, resumePage: 1, cv: 200 });
   });
 
   it("should report the caller's cv for resuming when cv handling is manual", async () => {
@@ -1136,6 +1136,39 @@ describe("datasources.iterate()", () => {
     const datasources = await collect(client.datasources.iterate({ query: { per_page: 1 } }));
 
     expect(datasources.map((datasource) => datasource.id)).toEqual([1, 2]);
+  });
+
+  it("should resume a walk whose cached first page is stale after a publish", async () => {
+    // The edge never redirects `/cdn/datasources` to the current `cv`: it keeps serving the bare
+    // first page it cached before the publish and answers any other URL from the origin.
+    const STALE_CV = 95;
+    const CURRENT_CV = 101;
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/datasources", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const page = Number(params.get("page"));
+        const cv = page === 1 && !params.has("cv") ? STALE_CV : CURRENT_CV;
+        return HttpResponse.json(
+          { datasources: [{ id: page, name: `Datasource ${page}@${cv}`, slug: `ds-${page}` }], cv },
+          { headers: { total: "2", "per-page": "1" } },
+        );
+      }),
+    );
+    const query = { per_page: 1 };
+
+    const error = await collect(createClient().datasources.iterate({ query })).catch(
+      (error: unknown) => error,
+    );
+    const { resumePage, cv } = error as PaginationError;
+    const datasources = await collect(
+      createClient().datasources.iterate({ query: { ...query, page: resumePage, cv } }),
+    );
+
+    expect(error).toMatchObject({ reason: "snapshot-changed", resumePage: 1, cv: CURRENT_CV });
+    expect(datasources.map((datasource) => datasource.name)).toEqual([
+      "Datasource 1@101",
+      "Datasource 2@101",
+    ]);
   });
 });
 

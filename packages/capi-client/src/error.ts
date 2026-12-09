@@ -79,7 +79,10 @@ export class PaginationError extends ClientError {
    * that restarts the walk.
    */
   readonly resumePage: number;
-  /** The snapshot a new walk resumes in, if any. Unset after `snapshot-changed`. */
+  /**
+   * The snapshot a new walk resumes in, if any. After `snapshot-changed`, the new snapshot the
+   * failed page came from.
+   */
   readonly cv?: number;
 
   constructor(

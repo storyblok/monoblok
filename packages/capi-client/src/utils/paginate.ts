@@ -245,9 +245,10 @@ async function* walkPages<TData, TItem>(
         failure: fail(
           "snapshot-changed",
           `Page ${page} failed: content changed since cv ${expectedCv} (now cv ${servedCv}). ` +
-            `Restart from page ${resumePage} (with \`cache.flush: 'manual'\`, call ` +
-            `\`flushCache()\` first).`,
-          { page, resumePage, response: responseOf(response) },
+            `Restart from page ${resumePage} with cv ${servedCv}.`,
+          // Pinning the restart to the new `cv` skips a stale page 1 that the edge or the cache
+          // still holds: `/cdn/datasources` is never redirected to the current `cv`.
+          { page, resumePage, cv: servedCv, response: responseOf(response) },
         ),
       };
     }

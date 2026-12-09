@@ -46,8 +46,15 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * uses it as the name field.
    */
   keyField?: keyof T & string;
+  /**
+   * What a target names, for help and the not-found error, such as "ID, uuid,
+   * or full slug". Defaults to the ID, and `nameField` when there is one.
+   */
+  targetDescription?: string;
   /** `list` table columns. Write results get their own fixed columns. */
   columns: TableColumn<ListedRecord<T>>[];
+  /** The fields `get` shows on a terminal. Defaults to every field. */
+  view?: (record: ListedRecord<T>) => Record<string, unknown>;
   connect: (scope: CrudScope) => CrudOperations<T>;
   help: CrudHelp;
 }
@@ -80,6 +87,17 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   /** Writes the changed fields of `record`, the record as this run last read it. */
   update: (record: T, payload: Payload) => Promise<T>;
   delete: (record: T) => Promise<void>;
+  /**
+   * The record a target names, with the resource's own lookup, in place of
+   * `get` by ID and a search through `listAll`. `undefined` when the space has
+   * none. For a resource too large to list.
+   */
+  find?: (target: string) => Promise<T | undefined>;
+  /**
+   * Reads the space before the first lookup, so a missing space or a rejected
+   * token fails as itself, not as a record the space lacks.
+   */
+  checkSpace?: () => Promise<void>;
   /**
    * Values a field accepts, for dry-run validation and for `allowed_values`
    * next to a 422 on that field. Called at most once per run.

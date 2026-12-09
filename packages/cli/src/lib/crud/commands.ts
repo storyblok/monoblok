@@ -28,7 +28,14 @@ import {
 } from "./redact";
 import { announce, createResultWriter, runBatch } from "./run";
 import type { BatchContext, BatchItem } from "./run";
-import { ambiguousName, findByTarget, resolveTarget, targetId, targetNotFound } from "./target";
+import {
+  ambiguousName,
+  describeTarget,
+  findByTarget,
+  resolveTarget,
+  targetId,
+  targetNotFound,
+} from "./target";
 import { addHelpFooter, commandPath, usageHint } from "./help";
 import type { CrudOperations, CrudResource, CrudVerb, HelpExample, ResourceRecord } from "./types";
 
@@ -455,12 +462,37 @@ function removeRecord<T extends ResourceRecord>(records: T[], record: T): void {
   }
 }
 
-/** By ID with one request; by name, or an all-digit name, through the list. */
+/** A 404 from the space itself: the space is missing, or the token can't see it. */
+async function checkSpace(operations: CrudOperations): Promise<void> {
+  try {
+    await operations.checkSpace?.();
+  } catch (maybeError) {
+    if (isGone(maybeError)) {
+      throw new CrudError("No space has this ID, or the access token cannot see it.", {
+        status: 404,
+        cause: maybeError,
+      });
+    }
+    throw maybeError;
+  }
+}
+
+/**
+ * With the resource's own lookup when it has one. Otherwise by ID with one
+ * request, and by name, or an all-digit name, through the list.
+ */
 async function findTarget<T extends ResourceRecord>(
   context: RunContext<T>,
   target: string,
 ): Promise<T> {
   const { resource, operations } = context;
+  if (operations.find) {
+    const record = await operations.find(target);
+    if (!record) {
+      throw targetNotFound(resource);
+    }
+    return record;
+  }
   const { get } = operations;
   const id = targetId(target);
   if (get && id !== undefined) {
@@ -666,11 +698,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
     ...parent.configureHelp(),
     subcommandTerm: (verb) => `${verb.name()} ${verb.usage()}`,
   });
-  const targetHelp = resource.keyField
-    ? `${noun.singular} ${resource.keyField}`
-    : resource.nameField
-      ? `${noun.singular} ID or ${resource.nameField}`
-      : `${noun.singular} ID`;
+  const targetHelp = `${noun.singular} ${describeTarget(resource)}`;
 
   const builders: Record<CrudVerb, () => void> = {
     list: () => {
@@ -709,9 +737,10 @@ export function addCrudVerbs<T extends ResourceRecord>(
           resource,
           async (_scrubber, target: string, _options: CommonOptions, cmd: Command) => {
             const context = connect(resource, optionsOf<CommonOptions>(cmd));
+            await checkSpace(context.operations);
             const record = stripSecrets(await findTarget(context, target), resource.secretFields);
             if (getStdoutTarget() === "terminal") {
-              await page(`${renderFields(record)}\n`);
+              await page(`${renderFields(resource.view?.(record) ?? record)}\n`);
             } else {
               getUI().writeMachineOutput(JSON.stringify(record));
             }

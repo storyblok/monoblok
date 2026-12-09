@@ -88,3 +88,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0045.md`: Entries of an array on a parent, such as a space's languages, are CLI CRUD
   resources identified by a key field. Each write changes one entry and fails when that entry
   changed since the run last read the parent.
+- `adr-0046.md`: Stories CRUD commands extend the CRUD layer through optional hooks: streamed stdin,
+  a per-record fetch before each write, story targets by id, uuid, or full slug, result lines with
+  the story's identifiers, and a check against the space's blocks before a write.

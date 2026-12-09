@@ -1,6 +1,6 @@
 export const TELEMETRY_ENDPOINT = "https://ingress.eu-west-1.aws.dash0.com";
 
-/** Ingest-only, so it is safe to publish (ADR-0041). */
+/** Ingest-only, so it is safe to publish (ADR-0040). */
 export const TELEMETRY_AUTH_TOKEN = "auth_8KsM3eynDxyKYfIjl4z5zeUSKhQOVOJV";
 
 /**

@@ -2467,6 +2467,35 @@ describe("inlineRelations depth", () => {
       }
     });
 
+    it("should inline the second level of relations of a single story", async () => {
+      const [article] = articles;
+      const storyQueries: URLSearchParams[] = [];
+      serveArticles();
+      server.use(
+        http.get("https://api.storyblok.com/v2/cdn/stories/article", ({ request }) => {
+          const params = new URL(request.url).searchParams;
+          storyQueries.push(params);
+          const firstLevel = article?.content.authors as string[];
+          const secondLevel = companies.map(({ uuid }) => uuid);
+          const relUuids =
+            params.get("resolve_level") === "2" ? [...firstLevel, ...secondLevel] : firstLevel;
+          return HttpResponse.json({ story: article, rel_uuids: relUuids, cv: 1 });
+        }),
+      );
+      const client = createApiClient({ accessToken: "test-token", inlineRelations: true });
+
+      const result = await client.stories.get("article", { query: resolveAuthorsQuery });
+
+      expect(storyQueries[0]?.get("resolve_level")).toBe("2");
+      const inlinedAuthors = authorsOf([result.data?.story]);
+      expect(inlinedAuthors).toHaveLength(3);
+      for (const author of inlinedAuthors) {
+        expect(author).toMatchObject({
+          content: { company: { content: { component: "company" } } },
+        });
+      }
+    });
+
     it("should leave resolve_level to the caller without inlineRelations", async () => {
       const listingQueries = serveArticles();
       const client = createApiClient({ accessToken: "test-token" });

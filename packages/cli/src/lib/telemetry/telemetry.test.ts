@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChildProcess, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { Argument, Command, Option } from "commander";
 import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -155,12 +156,18 @@ const preconditions = {
   ingestionFails() {
     server.use(http.post(`${ENDPOINT}/v1/*`, () => HttpResponse.error()));
   },
+  senderIsMissing() {
+    vol.rmSync(SENDER_FILE);
+  },
   senderCannotStart() {
     vi.mocked(spawn).mockImplementation(() => {
       throw new Error("spawn EPERM");
     });
   },
 };
+
+// The build puts the sender next to the CLI's entry; tests run from `src/`, which has none.
+const SENDER_FILE = fileURLToPath(new URL("./telemetry-sender.mjs", import.meta.url));
 
 let sigintListenersBefore: Function[] = [];
 
@@ -220,6 +227,7 @@ describe("telemetry", () => {
     vi.mocked(spawn).mockImplementation(runSenderInProcess);
     resetTelemetryRun();
     vol.mkdirSync(tmpdir(), { recursive: true });
+    vol.fromJSON({ [SENDER_FILE]: "" });
     sigintListenersBefore = process.listeners("SIGINT");
     vi.spyOn(process, "kill").mockImplementation(() => true);
     vi.stubEnv("DO_NOT_TRACK", "");
@@ -822,6 +830,16 @@ describe("telemetry", () => {
 
       await run(["components", "push"]);
 
+      expect(vol.readdirSync(tmpdir())).toEqual([]);
+    });
+
+    it("should send nothing and leave no payload file when the sender is missing", async () => {
+      preconditions.consentGiven();
+      preconditions.senderIsMissing();
+
+      await run(["components", "push"]);
+
+      expect(received).toHaveLength(0);
       expect(vol.readdirSync(tmpdir())).toEqual([]);
     });
 

@@ -674,7 +674,9 @@ export function addCrudVerbs<T extends ResourceRecord>(
             await checkSpace(context.operations);
             const record = stripSecrets(await findTarget(context, target), resource.secretFields);
             if (getStdoutTarget() === "terminal") {
-              await page(`${renderFields(resource.view?.(record) ?? record)}\n`);
+              const { view } = resource;
+              const fields = renderFields(view ? view.fields(record) : record);
+              await page(view?.hint ? `${fields}\n\n${view.hint}\n` : `${fields}\n`);
             } else {
               getUI().writeMachineOutput(JSON.stringify(record));
             }

@@ -17,8 +17,14 @@ When a program reads the output, such as a pipe or a file, the command prints th
 of JSON, with its `content`. The line follows the same format as a line of
 [`stories find`](/docs/tooling/cli/stories/find), so scripts and other `stories` commands can read
 it. In a terminal, the command prints a summary of the story instead: its name, full slug, ID, UUID,
-content type, publish status per language, and last update. The terminal summary can change between
-releases. Scripts should read the JSON.
+content type, publish status per language, and last update, followed by a hint to pipe the output
+for the whole story. The terminal summary can change between releases. Scripts should read the JSON.
+
+To print the story's content in a terminal, pipe the output to `jq`:
+
+```bash
+storyblok stories get blog/hello-world --space 12345 | jq .content
+```
 
 ## Usage
 

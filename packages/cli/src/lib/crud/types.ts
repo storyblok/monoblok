@@ -45,8 +45,12 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
   targetDescription?: string;
   /** `list` table columns. Write results get their own fixed columns. */
   columns: TableColumn<ListedRecord<T>>[];
-  /** The fields `get` shows on a terminal. Defaults to every field. */
-  view?: (record: ListedRecord<T>) => Record<string, unknown>;
+  /** What `get` shows on a terminal. Defaults to every field. */
+  view?: {
+    fields: (record: ListedRecord<T>) => Record<string, unknown>;
+    /** Printed below the fields, such as how to get what they leave out. */
+    hint?: string;
+  };
   connect: (scope: CrudScope) => CrudOperations<T>;
   help: CrudHelp;
 }

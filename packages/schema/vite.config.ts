@@ -1,6 +1,4 @@
 import { defineConfig } from "vite-plus";
-import { cjsDeprecation } from "../../tools/cjs/cjs-deprecation-plugin.ts";
-import { cjsInterop } from "../../tools/cjs/cjs-interop-plugin.ts";
 
 export default defineConfig({
   pack: {
@@ -9,13 +7,12 @@ export default defineConfig({
       "internal/codegen": "./src/codegen/internal.ts",
       "field-plugins/index": "./src/field-plugins/index.ts",
     },
-    format: ["esm", "cjs"],
-    plugins: [cjsInterop(), cjsDeprecation()],
+    format: ["esm"],
     outDir: "./dist",
     sourcemap: true,
     clean: true,
     dts: true,
-    attw: true,
+    attw: { level: "error", profile: "esm-only" },
     exports: true,
     publint: true,
     unbundle: true,

@@ -80,6 +80,15 @@ jobs:
           fi
         shell: bash
 
+      # Bundles each package's storyblok.com/docs page into dist/docs, and fails when the page
+      # documents another major.minor than this release. See tools/docs-fetch.mjs.
+      - name: Bundle docs from the docs platform
+        if: steps.detect-packages.outputs.packages != ''
+        env:
+          PACKAGES: ${{ steps.detect-packages.outputs.packages }}
+        run: node tools/docs-fetch.mjs "$PACKAGES"
+        shell: bash
+
       - name: Publish packages
         env:
           NPM_TAG: ${{ steps.npm-tag.outputs.tag }}

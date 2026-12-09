@@ -1,0 +1,22 @@
+{
+  "id": 200,
+  "name": "related_list",
+  "display_name": "Related list",
+  "component_group_uuid": null,
+  "is_root": true,
+  "is_nestable": false,
+  "schema": {
+    "headline": {
+      "type": "text",
+      "pos": 0
+    },
+    "related": {
+      "type": "options",
+      "pos": 1,
+      "source": "internal_stories",
+      "use_uuid": true
+    }
+  },
+  "created_at": "2024-01-01T00:00:00.000Z",
+  "updated_at": "2024-01-01T00:00:00.000Z"
+}

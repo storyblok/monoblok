@@ -51,7 +51,7 @@ fi
 format_stories='
   const items = data[key] || [];
   items.forEach(s =>
-    process.stdout.write(s.id + "\t" + s.slug + "\t" + (s.published ? "published" : "draft") + "\n")
+    process.stdout.write(s.id + "\t" + s.slug + "\t" + (s.is_folder ? "folder" : s.published ? "published" : "draft") + "\t" + s.full_slug + "\n")
   );
   process.stdout.write("__COUNT__" + items.length + "\n");
 '

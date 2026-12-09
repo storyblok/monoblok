@@ -16,7 +16,10 @@ set -euo pipefail
 # Usage:
 #   bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh --scenario has-stories
 #   bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh --scenario has-rich-content --scenario-dir /path/to/scenarios
-#   bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh --scenario has-rich-content --scenario-dir /path/to/scenarios
+#   bash .agents/skills/qa-engineer-manual/scripts/seed-scenario.sh --scenario has-relations --publish
+#
+# Stories land as drafts unless --publish is given: published reads (the CDN without
+# version=draft) answer 404 for drafts.
 
 # shellcheck source=_common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
@@ -34,6 +37,7 @@ skip_datasources=false
 skip_assets=false
 skip_stories=false
 no_clean=false
+publish=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -69,6 +73,10 @@ while [ "$#" -gt 0 ]; do
       no_clean=true
       shift 1
       ;;
+    --publish)
+      publish=true
+      shift 1
+      ;;
     *)
       printf "warning: unknown argument '%s'\n" "$1" >&2
       shift 1
@@ -78,7 +86,7 @@ done
 
 if [ -z "${scenario}" ]; then
   printf "Missing --scenario <name>.\n" >&2
-  printf "Available: has-stories, has-many-stories, has-many-assets\n" >&2
+  printf "Available: has-stories, has-many-stories, has-many-assets, has-relations\n" >&2
   exit 1
 fi
 
@@ -218,6 +226,31 @@ verify_seeded() {
   exit 1
 }
 
+# `stories push` exits 0 when single stories fail to save or publish, so with
+# --publish a draft left behind would pass the count check above. Only staged
+# stories count: with --no-clean the space can hold drafts from earlier seeds.
+verify_published() {
+  local staged_full_slugs drafts="" attempt=1
+  staged_full_slugs=$(node -e '
+    const fs = require("fs");
+    const dir = process.argv[1];
+    for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".json"))) {
+      console.log(JSON.parse(fs.readFileSync(`${dir}/${file}`, "utf8")).full_slug);
+    }
+  ' "${staging_dir}/stories/${FAKE_ID}")
+  while [ "${attempt}" -le "${VERIFY_ATTEMPTS}" ]; do
+    drafts=$(bash "${skill_dir}/scripts/list.sh" --resource stories --space "${space_id}" 2>/dev/null \
+      | awk -F '\t' 'NR == FNR { staged[$1]; next } $3 == "draft" && ($4 in staged) { print $4 }' <(printf '%s\n' "${staged_full_slugs}") -) || drafts="?"
+    if [ -z "${drafts}" ]; then
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    if [ "${attempt}" -le "${VERIFY_ATTEMPTS}" ]; then sleep 2; fi
+  done
+  printf "Verification FAILED: --publish left these stories unpublished:\n%s\n" "${drafts}" >&2
+  exit 1
+}
+
 # ---------------------------------------------------------------------------
 # Stage scenario data
 # ---------------------------------------------------------------------------
@@ -326,7 +359,9 @@ fi
 
 # 4. Stories (reads asset manifest.jsonl for ID remapping automatically)
 if [ "${skip_stories}" = false ] && [ -d "${staging_dir}/stories/${FAKE_ID}" ]; then
-  run_push "stories" node "${cli_bin}" stories push --from "${FAKE_ID}" --space "${space_id}"
+  stories_push=(node "${cli_bin}" stories push --from "${FAKE_ID}" --space "${space_id}")
+  [ "${publish}" = true ] && stories_push+=(--publish)
+  run_push "stories" "${stories_push[@]}"
 fi
 
 # ---------------------------------------------------------------------------
@@ -342,6 +377,10 @@ for resource in components stories assets datasources; do
     verify_seeded "${resource}" "${expected}"
   fi
 done
+
+if [ "${publish}" = true ] && [ "${skip_stories}" = false ] && [ "$(count_staged stories)" -gt 0 ]; then
+  verify_published
+fi
 
 # ---------------------------------------------------------------------------
 # Summary

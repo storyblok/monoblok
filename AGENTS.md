@@ -70,9 +70,10 @@ working with OpenAPI specs.
 ## Architecture Decision Records
 
 When a significant architectural decision is made, add a concise new ADR as `adr/adr-NNNN.md`,
-numbered after the highest existing ADR, and list it in `adr/INDEX.md`. Cite an ADR to explain why
-something was built a certain way, not as a reference for how it works now; point to the code or
-docs for that.
+numbered after the highest ADR on `main` (in a stack, on the base branch), and list it in
+`adr/INDEX.md`. Numbers in other open PRs don't count: the first to merge keeps it; the others
+renumber on rebase (file, `INDEX.md` row, references). Cite an ADR to explain why something was
+built a certain way, not as a reference for how it works now; point to the code or docs for that.
 
 ## Git
 

@@ -221,6 +221,17 @@ describe("telemetry command", () => {
     expect(process.exitCode ?? 0).toBe(0);
   });
 
+  it("should reject an unknown subcommand instead of showing the status", async () => {
+    preconditions.consentGiven();
+
+    await telemetryCommand.parseAsync(["node", "test", "off"]).catch(() => {});
+
+    expect(process.exitCode).toBe(2);
+    expect(output()).toContain("unknown command 'off'");
+    expect(output()).toContain("disable");
+    expect(output()).not.toContain("Telemetry is enabled.");
+  });
+
   it("should tell a user who declined how to enable telemetry", async () => {
     preconditions.consentDeclined();
 

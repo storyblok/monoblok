@@ -70,6 +70,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0035.md`: CLI CRUD commands share one layer: verbs and targets, strict payload flags,
   buffered stdin, a stale-record check, dry runs that run the CLI's own checks, and JSON errors on a
   non-terminal stderr.
-- `adr-0036.md`: CLI telemetry is opt-in, asked once, and never collects content.
 - `adr-0039.md`: Bundle size fails on a package's file total, not on single files, so moving code
   between files passes.
+- `adr-0041.md`: CLI telemetry is opt-in, asked once, and never collects content.

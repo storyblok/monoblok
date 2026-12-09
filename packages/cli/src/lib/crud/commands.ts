@@ -104,7 +104,10 @@ function connect<T extends ResourceRecord>(
   const { state } = session();
   if (!state.isLoggedIn || !state.password || !state.region) {
     // Exit 2 like a usage error, but the command's help doesn't fix it.
-    throw new CrudError(notLoggedInMessage(), { exitCode: EXIT_CODE_USAGE_ERROR });
+    throw new CrudError(notLoggedInMessage(), {
+      exitCode: EXIT_CODE_USAGE_ERROR,
+      notLoggedIn: true,
+    });
   }
   if (!options.space) {
     throw usageError("Pass the ID of the space with --space <space>.");

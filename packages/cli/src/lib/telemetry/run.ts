@@ -12,6 +12,8 @@ type RunState = {
   error?: unknown;
   canceled?: boolean;
   hasFindings?: boolean;
+  /** Help was printed instead of running the command. */
+  helpDisplayed?: boolean;
   /** The consent the run started with. Sending also requires the consent current at that time. */
   status?: TelemetryStatus;
   spaceId?: string;
@@ -67,19 +69,25 @@ export function recordTelemetryRegion(region: unknown): void {
   run.region = regionCodes.find((code) => code === region);
 }
 
-/** Commander prints help instead of failing when a command group runs without a subcommand. */
-const COMMANDER_IMPLICIT_HELP_CODE = "commander.help";
+const COMMANDER_HELP_CODES = new Set([
+  "commander.helpDisplayed",
+  // Commander prints help instead of failing when a command group runs without a subcommand.
+  "commander.help",
+]);
+const COMMANDER_VERSION_CODE = "commander.version";
 
 /**
- * Runs that only printed help or the version aren't runs of the command, and would inflate its
- * usage, so nothing is sent.
+ * Help runs are sent with their own outcome, so they don't count as runs of the command. Version
+ * runs aren't a run of any command and send nothing.
  */
 export function recordTelemetryCommanderExit(error: unknown): void {
-  if (
-    error instanceof CommanderError &&
-    (error.exitCode === 0 || error.code === COMMANDER_IMPLICIT_HELP_CODE)
-  ) {
+  if (!(error instanceof CommanderError)) {
+    return;
+  }
+  if (error.code === COMMANDER_VERSION_CODE) {
     run.sent = true;
+  } else if (COMMANDER_HELP_CODES.has(error.code)) {
+    run.helpDisplayed = true;
   }
 }
 
@@ -130,6 +138,10 @@ export function trackTelemetryInvocation(program: Command): void {
     }
   };
   program.hook("preSubcommand", onSubcommand);
+  // `storyblok help <command>` prints the command's help without dispatching to it.
+  program.on("beforeAllHelp", ({ command }: { command: Command }) => {
+    run.command = command;
+  });
   program.hook("preAction", (_command, actionCommand) => {
     run.command = actionCommand;
     run.argsProcessed = true;

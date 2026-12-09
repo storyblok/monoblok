@@ -1476,6 +1476,38 @@ describe("webhooks command", () => {
       expect(getErrorType(getRunState().error)).toBe("NOT_FOUND");
     });
 
+    it("should record a missing login for telemetry", async () => {
+      preconditions.loggedOut();
+
+      await run("list", "--space", SPACE);
+
+      expect(getErrorType(getRunState().error)).toBe("NOT_LOGGED_IN");
+    });
+
+    it("should record a usage error for telemetry", async () => {
+      await run("list", "--space", "abc");
+
+      expect(getErrorType(getRunState().error)).toBe("USAGE_ERROR");
+    });
+
+    it("should record a rejected write for telemetry", async () => {
+      preconditions.hasWebhooks({ name: "deploy" });
+
+      await run(
+        "create",
+        "--space",
+        SPACE,
+        "--set",
+        "name=deploy",
+        "--set",
+        "endpoint=https://example.com/x",
+        "--set",
+        "actions=story.published",
+      );
+
+      expect(getErrorType(getRunState().error)).toBe("UNPROCESSABLE_ENTITY");
+    });
+
     it("should report a missing command as JSON when stderr is not a terminal", async () => {
       await run().catch(() => {});
 

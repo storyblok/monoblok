@@ -1,3 +1,4 @@
+import { CrudError } from "../crud/errors";
 import { APIError } from "../../utils/error/api-error";
 import { CommandError, NotLoggedInError } from "../../utils/error/command-error";
 import { FileSystemError } from "../../utils/error/filesystem-error";
@@ -28,6 +29,20 @@ function getErrorClassType({ name }: Error): string | undefined {
   return name.replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/g, "_").toUpperCase();
 }
 
+function getCrudErrorType(error: CrudError): string | undefined {
+  if (error.notLoggedIn) {
+    return "NOT_LOGGED_IN";
+  }
+  if (error.usage) {
+    return "USAGE_ERROR";
+  }
+  if (error.status) {
+    return errorTypeFromStatus(error.status);
+  }
+  // A wrapped failure, such as a failed fetch, says more than the wrapper.
+  return error.cause === undefined ? undefined : getErrorType(error.cause);
+}
+
 /** Never reads the message: it can carry paths, names, and server responses. */
 export function getErrorType(error: unknown): string {
   if (error instanceof NotLoggedInError) {
@@ -35,6 +50,12 @@ export function getErrorType(error: unknown): string {
   }
   if (error instanceof CommandError) {
     return "USAGE_ERROR";
+  }
+  if (error instanceof CrudError) {
+    const crudErrorType = getCrudErrorType(error);
+    if (crudErrorType) {
+      return crudErrorType;
+    }
   }
   if (error instanceof FileSystemError) {
     return `FS_${error.errorId.toUpperCase()}`;

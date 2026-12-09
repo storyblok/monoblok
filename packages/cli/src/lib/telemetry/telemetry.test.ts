@@ -9,6 +9,7 @@ import { confirm } from "@inquirer/prompts";
 import { detectAgent, detectProvider } from "std-env";
 import { APIError } from "../../utils/error/api-error";
 import { NotLoggedInError } from "../../utils/error/command-error";
+import { CrudError } from "../crud/errors";
 import { FetchError } from "../../utils/fetch";
 import { redactClientError } from "../../utils/error/redact";
 import { createMapiClient } from "../../api";
@@ -604,6 +605,12 @@ describe("telemetry", () => {
         new APIError("generic", "pull_stories", networkFetchError()),
       ],
       ["ECONNREFUSED", "a redacted failed fetch", redactClientError(fetchFailed())],
+      [
+        "ECONNREFUSED",
+        "a CRUD error that wraps a failed fetch",
+        new CrudError("Could not reach the Management API.", { cause: fetchFailed() }),
+      ],
+      ["CRUD_ERROR", "a CRUD error about the input", new CrudError('"id" takes a number.')],
       [
         "EAI_AGAIN",
         "a failed DNS lookup",

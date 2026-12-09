@@ -43,6 +43,7 @@ type CrudErrorOptions = {
   unexpected?: boolean;
   /** The command was called wrong, and its help shows how to call it. */
   usage?: boolean;
+  notLoggedIn?: boolean;
 };
 
 export class CrudError extends Error {
@@ -53,6 +54,7 @@ export class CrudError extends Error {
   readonly stopsBatch: boolean;
   readonly unexpected: boolean;
   readonly usage: boolean;
+  readonly notLoggedIn: boolean;
 
   constructor(message: string, options: CrudErrorOptions = {}) {
     super(message, { cause: options.cause });
@@ -64,10 +66,11 @@ export class CrudError extends Error {
     this.stopsBatch = options.stopsBatch ?? false;
     this.unexpected = options.unexpected ?? false;
     this.usage = options.usage ?? false;
+    this.notLoggedIn = options.notLoggedIn ?? false;
   }
 
   withAllowedValues(allowedValues: AllowedValues): CrudError {
-    const { exitCode, status, details, stopsBatch, cause, unexpected, usage } = this;
+    const { exitCode, status, details, stopsBatch, cause, unexpected, usage, notLoggedIn } = this;
     return new CrudError(this.message, {
       exitCode,
       status,
@@ -77,6 +80,7 @@ export class CrudError extends Error {
       cause,
       unexpected,
       usage,
+      notLoggedIn,
     });
   }
 }

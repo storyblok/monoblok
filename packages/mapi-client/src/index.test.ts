@@ -4,6 +4,7 @@ import { setupServer } from "msw/node";
 import { createManagementApiClient } from "./index";
 import type { RateLimitContext, RateLimiter } from "./utils/limiter";
 import { ClientError } from "./error";
+import type { RateLimitConfig } from "./utils/rate-limit";
 
 const server = setupServer();
 
@@ -745,5 +746,72 @@ describe("createManagementApiClient rate limiting", () => {
     // The 429 the retry replaced is the signal a limiter has to act on; only
     // the final 200 would ever reach a caller.
     expect(statuses).toEqual([429, 200]);
+  });
+});
+
+/** A fresh module instance, so the once-per-process warning has not fired yet. */
+const importFreshCreateManagementApiClient = async () => {
+  vi.resetModules();
+  const { createManagementApiClient: freshCreateManagementApiClient } = await import("./index");
+  return freshCreateManagementApiClient;
+};
+
+describe("createManagementApiClient with the removed rateLimit.maxConcurrency option", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("should warn once across clients that the option is ignored", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const freshCreateManagementApiClient = await importFreshCreateManagementApiClient();
+    const firstConfig = {
+      personalAccessToken: "token-1",
+      rateLimit: { maxConcurrency: 5, adaptive: false },
+    };
+    const secondConfig = {
+      personalAccessToken: "token-2",
+      rateLimit: { maxConcurrency: 10, adaptive: false },
+    };
+
+    freshCreateManagementApiClient(firstConfig);
+    freshCreateManagementApiClient(secondConfig);
+
+    expect(warn).toHaveBeenCalledOnce();
+    const message = warn.mock.calls[0]?.[0];
+    expect(message).toMatch(
+      /^\[storyblok\/management-api-client\] The `rateLimit.maxConcurrency` option was removed/,
+    );
+    expect(message).toContain("`rateLimit.requestsPerSecond`");
+  });
+
+  it.each<RateLimitConfig | number | false | undefined>([
+    { requestsPerSecond: 5 },
+    5,
+    false,
+    undefined,
+  ])("should not warn when rateLimit is %j", async (rateLimit) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const freshCreateManagementApiClient = await importFreshCreateManagementApiClient();
+
+    freshCreateManagementApiClient({ personalAccessToken: "token-1", rateLimit });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("should pace requests at the default rate instead of the removed option", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const contexts: RateLimitContext[] = [];
+    const limiter: RateLimiter = {
+      acquire: async (context) => {
+        contexts.push(context);
+      },
+    };
+    server.use(http.get("https://mapi.storyblok.com/v1/spaces", () => HttpResponse.json({})));
+    const config = { personalAccessToken: "token-1", rateLimit: { maxConcurrency: 2, limiter } };
+    const client = createManagementApiClient(config);
+
+    await client.spaces.list();
+
+    expect(contexts[0]?.limit).toBe(6);
   });
 });

@@ -166,12 +166,37 @@ function getAuthorizationHeader(config: ManagementApiClientConfig<boolean>): str
   return undefined;
 }
 
+let hasWarnedAboutMaxConcurrency = false;
+
+/**
+ * TypeScript misses the removed 0.x option in a config built before the call, and JavaScript
+ * always does, so it would otherwise be ignored without a trace. Warns once per process.
+ * @todo(next-major): Remove this warning.
+ */
+const warnIfMaxConcurrencyIsSet = (rateLimit: unknown): void => {
+  if (
+    hasWarnedAboutMaxConcurrency ||
+    typeof rateLimit !== "object" ||
+    rateLimit === null ||
+    !("maxConcurrency" in rateLimit)
+  ) {
+    return;
+  }
+  hasWarnedAboutMaxConcurrency = true;
+  console.warn(
+    "[storyblok/management-api-client] The `rateLimit.maxConcurrency` option was removed in " +
+      "1.0.0 and is ignored. It was a per-second rate, not a cap on requests in flight; set " +
+      "`rateLimit.requestsPerSecond` instead.",
+  );
+};
+
 const createManagementApiClientBase = <DefaultThrowOnError extends boolean = false>(
   config: ManagementApiClientConfig<DefaultThrowOnError>,
 ): {
   deps: MapiResourceDeps<DefaultThrowOnError>;
   resources: Omit<ReturnType<typeof buildResources<DefaultThrowOnError>>, never>;
 } => {
+  warnIfMaxConcurrencyIsSet(config.rateLimit);
   const {
     spaceId,
     region = (spaceId === undefined ? undefined : getRegion(spaceId)) ?? "eu",

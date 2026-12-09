@@ -72,4 +72,4 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   non-terminal stderr.
 - `adr-0039.md`: Bundle size fails on a package's file total, not on single files, so moving code
   between files passes.
-- `adr-0041.md`: CLI telemetry is opt-in, asked once, and never collects content.
+- `adr-0040.md`: CLI telemetry is opt-in, asked once, and never collects content.

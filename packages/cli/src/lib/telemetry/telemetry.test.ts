@@ -323,16 +323,36 @@ describe("telemetry", () => {
   });
 
   it.each([
-    ["storyblok --help", ["--help"]],
-    ["storyblok components push --help", ["components", "push", "--help"]],
-    ["storyblok help components", ["help", "components"]],
-    ["storyblok --version", ["--version"]],
-    ["storyblok", []],
-    ["storyblok components", ["components"]],
-  ])("should send nothing for %s, which isn't a run of the command", async (_name, argv) => {
+    ["storyblok --help", ["--help"], "storyblok", 0],
+    [
+      "storyblok components push --help",
+      ["components", "push", "--help"],
+      "storyblok components push",
+      0,
+    ],
+    ["storyblok help components", ["help", "components"], "storyblok components", 0],
+    ["storyblok", [], "storyblok", 2],
+    ["storyblok components", ["components"], "storyblok components", 2],
+  ])(
+    "should send %s as a help run, not a run of the command",
+    async (_name, argv, command, exitCode) => {
+      preconditions.consentGiven();
+
+      await run(argv, { exitCode });
+
+      expect(spanAttributes()).toMatchObject({
+        "storyblok.cli.command": command,
+        "storyblok.cli.outcome": "help",
+      });
+      expect(spanAttributes()["error.type"]).toBeUndefined();
+      expect(isErrorSpan()).toBe(false);
+    },
+  );
+
+  it("should send nothing for storyblok --version, which isn't a run of any command", async () => {
     preconditions.consentGiven();
 
-    await run(argv);
+    await run(["--version"]);
 
     expect(received).toHaveLength(0);
   });

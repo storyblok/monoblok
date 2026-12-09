@@ -53,8 +53,11 @@ const SENDER_FILE = "telemetry-sender.mjs";
 /** Counts and rates come from the spans in Dash0, so concurrent runs can't collide in a metric series. */
 const SPAN_NAME = "storyblok.cli.command";
 
-/** `findings`: a non-zero exit that reports a result, e.g. `schema diff --exit-code` found differences. */
-type Outcome = "success" | "findings" | "error" | "canceled";
+/**
+ * `findings`: a non-zero exit that reports a result, e.g. `schema diff --exit-code` found differences.
+ * `help`: help was printed instead of running the command.
+ */
+type Outcome = "success" | "findings" | "error" | "canceled" | "help";
 
 const EXIT_CODE_INTERRUPTED = 130;
 
@@ -165,7 +168,10 @@ export function sendTelemetryOnExit(program: Command): void {
 }
 
 function getOutcome(exitCode: number): { outcome: Outcome; errorType?: string } {
-  const { canceled, error, hasFindings } = getRunState();
+  const { canceled, error, hasFindings, helpDisplayed } = getRunState();
+  if (helpDisplayed) {
+    return { outcome: "help" };
+  }
   if (canceled) {
     return { outcome: "canceled" };
   }

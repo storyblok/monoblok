@@ -470,7 +470,7 @@ const warnAboutRemovedOptions = (
     advice:
       "Inlined relations go up to two levels deep and are never circular; relations below " +
       "stay UUID strings. Look them up in the response's `rels`; if a story isn't there, fetch " +
-      "it by UUID.",
+      "it by UUID. Above 50 relations, the response has no `rels`, only `rel_uuids`.",
   });
   warnIfRemovedOptionIsSet(config.rateLimit, {
     key: "maxConcurrency",

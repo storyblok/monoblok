@@ -572,6 +572,7 @@ describe("createApiClient cv refresh window", () => {
     elapse(DEFAULT_CV_CHECK_INTERVAL_MS);
     const cached = await client.stories.get("home");
     const cacheMiss = await client.stories.list();
+    const cachedAfterMiss = await client.stories.get("home");
     expect(cdn.bareRequests - bareRequestsBefore).toBe(0);
     await client.flushCache();
     const afterFlush = await client.stories.get("home");
@@ -580,6 +581,8 @@ describe("createApiClient cv refresh window", () => {
     // The edge holds the old `cv` only for URLs it already served, so a cache miss reads the new
     // snapshot: `flush: 'manual'` keeps cached entries, not one snapshot.
     expect(cacheMiss.data?.stories[0]?.name).toBe(AFTER_PUBLISH);
+    // The cache miss taught the client the new `cv`, but cached entries stay until `flushCache()`.
+    expect(cachedAfterMiss.data?.story.name).toBe(BEFORE_PUBLISH);
     expect(afterFlush.data?.story.name).toBe(AFTER_PUBLISH);
   });
 

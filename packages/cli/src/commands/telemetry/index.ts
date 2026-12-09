@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import type { Command } from "commander";
 import { colorPalette, commands } from "../../constants";
 import { getProgram } from "../../program";
 import { handleError, toError } from "../../utils";
@@ -28,9 +29,45 @@ function getDisabledMessage(status: Extract<TelemetryStatus, { enabled: false }>
   }
 }
 
+function showStatus(): void {
+  const ui = getUI();
+  ui.title(`${commands.TELEMETRY}`, colorPalette.TELEMETRY);
+
+  const status = getTelemetryStatus();
+  if (status.enabled) {
+    ui.ok("Telemetry is enabled.");
+    ui.info(`Install ID: ${status.installId}`);
+  } else {
+    ui.info(getDisabledMessage(status));
+  }
+  if (isTelemetryDebugEnabled()) {
+    ui.info(
+      `${TELEMETRY_ENV.DEBUG} is set: the CLI prints the data to stderr instead of sending it.`,
+    );
+  }
+  ui.info(`What is shared: ${TELEMETRY_DOCS_URL}`);
+  ui.info(`Privacy policy: ${PRIVACY_POLICY_URL}`);
+}
+
+// No getLogger() calls: the `telemetry` commands skip `initializeRun`, so that opting out works
+// without a loadable config, and without it the logger writes nowhere.
 export const telemetryCommand = program
   .command(commands.TELEMETRY)
   .description("Show or change the telemetry setting")
+  .usage("[command]")
+  // Without a subcommand, it shows the status. Not `isDefault` on `status`: that would pass a
+  // mistyped subcommand, such as `off`, to `status` as an argument.
+  .argument("[command]")
+  .action((name: string | undefined, _options: unknown, command: Command) => {
+    if (name !== undefined) {
+      const names = command.commands.map((subcommand) => subcommand.name()).join(", ");
+      command.error(`unknown command '${name}'. Commands: ${names}.`, {
+        code: "commander.unknownCommand",
+        exitCode: 2,
+      });
+    }
+    showStatus();
+  })
   .addHelpText(
     "after",
     [
@@ -42,27 +79,9 @@ export const telemetryCommand = program
   );
 
 telemetryCommand
-  .command("status", { isDefault: true })
+  .command("status")
   .description("Show whether telemetry is enabled")
-  .action(() => {
-    const ui = getUI();
-    ui.title(`${commands.TELEMETRY}`, colorPalette.TELEMETRY);
-
-    const status = getTelemetryStatus();
-    if (status.enabled) {
-      ui.ok("Telemetry is enabled.");
-      ui.info(`Install ID: ${status.installId}`);
-    } else {
-      ui.info(getDisabledMessage(status));
-    }
-    if (isTelemetryDebugEnabled()) {
-      ui.info(
-        `${TELEMETRY_ENV.DEBUG} is set: the CLI prints the data to stderr instead of sending it.`,
-      );
-    }
-    ui.info(`What is shared: ${TELEMETRY_DOCS_URL}`);
-    ui.info(`Privacy policy: ${PRIVACY_POLICY_URL}`);
-  });
+  .action(showStatus);
 
 telemetryCommand
   .command("enable")

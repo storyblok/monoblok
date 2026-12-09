@@ -37,6 +37,8 @@ status (de)   published
 status (fr)   draft
 updated_at    2026-12-01T10:00:00.000Z
 
+Pipe the output for the whole story as JSON, such as \`| jq .content\` for its content.
+
 "
 `;
 

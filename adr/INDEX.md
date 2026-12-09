@@ -72,3 +72,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   non-terminal stderr.
 - `adr-0039.md`: Bundle size fails on a package's file total, not on single files, so moving code
   between files passes.
+- `adr-0040.md`: Stories CRUD commands extend the CRUD layer through optional hooks: streamed stdin,
+  a per-record fetch before each write, story targets by id, uuid, or full slug, result lines with
+  the story's identifiers, and a check against the space's blocks before a write.

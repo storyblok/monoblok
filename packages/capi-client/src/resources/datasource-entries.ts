@@ -9,7 +9,7 @@ import { createPaginationMethods } from "../utils/paginate";
 export function createDatasourceEntriesResource<DefaultThrowOnError extends boolean = false>(
   deps: ResourceDeps<DefaultThrowOnError>,
 ) {
-  const { client, requestWithCache, asApiResponse, throttleManager } = deps;
+  const { client, requestWithCache, asApiResponse } = deps;
 
   const resource = {
     list: async <ThrowOnError extends boolean = DefaultThrowOnError>(
@@ -27,18 +27,16 @@ export function createDatasourceEntriesResource<DefaultThrowOnError extends bool
         requestPath,
         query,
         (requestQuery: Record<string, unknown>) => {
-          return throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse<ListDatasourceEntriesResponses[200], ThrowOnError>(
-              listDatasourceEntries({
-                client,
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          return asApiResponse<ListDatasourceEntriesResponses[200], ThrowOnError>(
+            listDatasourceEntries({
+              client,
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           );
         },
       );

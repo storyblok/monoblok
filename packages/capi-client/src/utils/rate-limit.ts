@@ -107,12 +107,6 @@ export interface RateLimitConfig {
 
 export interface ThrottleManager {
   /**
-   * @deprecated Admission happens in `beforeRequest`, or in `wrapFetch` for a
-   * caller that only wraps `fetch`; this only runs `fn`.
-   * @todo(next-major): Remove this method.
-   */
-  execute: <T>(path: string, query: Record<string, unknown>, fn: () => Promise<T>) => Promise<T>;
-  /**
    * Waits for the limiter to admit one request. Register it as a hook that runs
    * before the HTTP layer starts its timeout, so a queue longer than the
    * timeout delays requests instead of failing them.
@@ -123,11 +117,6 @@ export interface ThrottleManager {
    * retries included — and admits the ones `beforeRequest` did not.
    */
   wrapFetch: (fetchFn: typeof globalThis.fetch) => typeof globalThis.fetch;
-  /**
-   * @deprecated Responses reach the limiter through `wrapFetch`. This is a no-op.
-   * @todo(next-major): Remove this method.
-   */
-  adaptToResponse: (response: Response | undefined) => void;
 }
 
 // Matches /v2/cdn/stories/<identifier> — a single story fetch (including nested slugs).
@@ -385,7 +374,6 @@ function createManager(
   };
 
   return {
-    execute: (_path, _query, fn) => fn(),
     beforeRequest: async (request) => {
       admitted.set(request, await admit(request.url));
     },
@@ -407,7 +395,6 @@ function createManager(
         await report(() => limiter.release?.(context));
       }
     },
-    adaptToResponse: () => {},
   };
 }
 

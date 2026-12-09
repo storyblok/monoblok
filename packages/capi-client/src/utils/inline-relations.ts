@@ -5,7 +5,6 @@ import { fetchStoriesByUuids } from "./fetch-stories-by-uuids";
 import type { StoriesByUuids } from "./fetch-stories-by-uuids";
 import { isStoryLink } from "./inline-links";
 import { isRecord } from "./is-record";
-import type { ThrottleManager } from "./rate-limit";
 
 type RelationPath = `${string}.${string}`;
 
@@ -172,7 +171,6 @@ export const inlineStoriesContent = <TStory extends Story | StoryWithInlinedRela
 
 interface ResolveRelationMapOptions {
   client: Client;
-  throttleManager: ThrottleManager;
   signal?: AbortSignal;
 }
 
@@ -192,7 +190,7 @@ export interface ResolvedRelations {
 export const resolveRelationMap = async (
   responseData: { rels?: Story[]; rel_uuids?: string[] },
   requestQuery: Record<string, unknown>,
-  { client, throttleManager, signal }: ResolveRelationMapOptions,
+  { client, signal }: ResolveRelationMapOptions,
 ): Promise<ResolvedRelations | null> => {
   const relationPaths = parseResolveRelations(requestQuery);
   if (relationPaths.length === 0) {
@@ -209,7 +207,6 @@ export const resolveRelationMap = async (
     client,
     uuids: missingUuids,
     baseQuery: requestQuery,
-    throttleManager,
     signal,
   });
   for (const relationStory of fetched.stories) {

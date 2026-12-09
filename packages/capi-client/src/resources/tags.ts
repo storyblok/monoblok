@@ -5,7 +5,7 @@ import type { ApiResponse, FetchOptions, ResourceDeps } from "../client";
 export function createTagsResource<DefaultThrowOnError extends boolean = false>(
   deps: ResourceDeps<DefaultThrowOnError>,
 ) {
-  const { client, requestWithCache, asApiResponse, throttleManager } = deps;
+  const { client, requestWithCache, asApiResponse } = deps;
 
   return {
     list: async <ThrowOnError extends boolean = DefaultThrowOnError>(
@@ -23,18 +23,16 @@ export function createTagsResource<DefaultThrowOnError extends boolean = false>(
         requestPath,
         query,
         (requestQuery: Record<string, unknown>) => {
-          return throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse<ListTagsResponses[200], ThrowOnError>(
-              listTagsApi({
-                client,
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          return asApiResponse<ListTagsResponses[200], ThrowOnError>(
+            listTagsApi({
+              client,
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           );
         },
       );

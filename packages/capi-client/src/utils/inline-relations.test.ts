@@ -3,7 +3,6 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import type { Story } from "../generated/types/story";
 import { createClient, createConfig } from "../generated/capi/client";
-import { createThrottleManager } from "./rate-limit";
 import {
   buildRelationMap,
   inlineStoriesContent,
@@ -187,7 +186,7 @@ describe("resolveRelationMap", () => {
     const result = await resolveRelationMap(
       { rels, rel_uuids: ["existing-uuid", "missing-uuid"] },
       { resolve_relations: "page.author" },
-      { client: createTestClient(), throttleManager: createThrottleManager(false) },
+      { client: createTestClient() },
     );
 
     expect(result).not.toBeNull();
@@ -215,7 +214,7 @@ describe("resolveRelationMap", () => {
     await resolveRelationMap(
       { rels, rel_uuids: ["uuid-a", "uuid-b"] },
       { resolve_relations: "page.author" },
-      { client: createTestClient(), throttleManager: createThrottleManager(false) },
+      { client: createTestClient() },
     );
 
     expect(fetchSpy).not.toHaveBeenCalled();

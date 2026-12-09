@@ -635,7 +635,6 @@ export function createStoriesResource<
     asApiResponse,
     inlineRelations,
     inlineLinks: shouldInlineLinks = false,
-    throttleManager,
     cvMode = "auto",
   } = deps;
 
@@ -669,12 +668,8 @@ export function createStoriesResource<
     signal: AbortSignal | undefined,
   ): Promise<Story[]> => {
     const [resolvedRelations, resolvedLinks] = await Promise.all([
-      inlineRelations
-        ? resolveRelationMap(data, requestQuery, { client, throttleManager, signal })
-        : null,
-      shouldInlineLinks
-        ? resolveLinkMap(data, requestQuery, { client, throttleManager, signal })
-        : null,
+      inlineRelations ? resolveRelationMap(data, requestQuery, { client, signal }) : null,
+      shouldInlineLinks ? resolveLinkMap(data, requestQuery, { client, signal }) : null,
     ]);
 
     let relationMap = resolvedRelations?.relationMap;
@@ -771,19 +766,17 @@ export function createStoriesResource<
         requestPath,
         resolvedQuery,
         async (requestQuery: Record<string, unknown>) => {
-          const response = (await throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse(
-              getStoryById({
-                client,
-                path: { id: identifier },
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          const response = (await asApiResponse(
+            getStoryById({
+              client,
+              path: { id: identifier },
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           )) satisfies ApiResponse<
             GetResponse<
               TComponents,
@@ -870,18 +863,16 @@ export function createStoriesResource<
         requestPath,
         typedQuery,
         async (requestQuery: Record<string, unknown>) => {
-          const response = (await throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse(
-              listStories({
-                client,
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          const response = (await asApiResponse(
+            listStories({
+              client,
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           )) satisfies ApiResponse<
             ListResponse<
               TComponents,

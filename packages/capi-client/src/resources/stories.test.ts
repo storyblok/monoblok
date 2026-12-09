@@ -607,10 +607,8 @@ describe("inlineRelations", () => {
       }),
     );
 
-    // A fixed rateLimit of 1 means a single shared throttle queue with 1 slot.
-    // stories.get() -> requestWithCache -> throttleManager.execute (takes the slot)
-    //   -> fetchMissingRelations -> throttleManager.execute (waits for a slot that never frees)
-    // This causes a deadlock because the outer slot is held while the inner call waits.
+    // A rate limit of 1 allows one request at a time. Fetching the missing relations must not
+    // wait for a slot that the story request still holds.
     const client = createApiClient({
       accessToken: "test-token",
       inlineRelations: true,

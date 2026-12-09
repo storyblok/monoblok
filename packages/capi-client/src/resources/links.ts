@@ -6,7 +6,7 @@ import { createPaginationMethods } from "../utils/paginate";
 export function createLinksResource<DefaultThrowOnError extends boolean = false>(
   deps: ResourceDeps<DefaultThrowOnError>,
 ) {
-  const { client, requestWithCache, asApiResponse, throttleManager } = deps;
+  const { client, requestWithCache, asApiResponse } = deps;
 
   const resource = {
     list: async <ThrowOnError extends boolean = DefaultThrowOnError>(
@@ -24,18 +24,16 @@ export function createLinksResource<DefaultThrowOnError extends boolean = false>
         requestPath,
         query,
         (requestQuery: Record<string, unknown>) => {
-          return throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse<ListLinksResponses[200], ThrowOnError>(
-              listLinks({
-                client,
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          return asApiResponse<ListLinksResponses[200], ThrowOnError>(
+            listLinks({
+              client,
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           );
         },
       );

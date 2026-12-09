@@ -262,11 +262,6 @@ describe("createThrottleManager(false)", () => {
     expect(starts).toHaveLength(200);
     vi.useRealTimers();
   });
-
-  it("should treat adaptToResponse as a no-op", () => {
-    const manager = createThrottleManager(false);
-    expect(() => manager.adaptToResponse(undefined)).not.toThrow();
-  });
 });
 
 describe("createThrottleManager(number)", () => {
@@ -422,11 +417,6 @@ describe("createThrottleManager({})", () => {
     const send = manager.wrapFetch(() => Promise.reject(new Error("boom")));
 
     await expect(send(urlFor("/v2/cdn/stories"))).rejects.toThrow("boom");
-  });
-
-  it("should treat adaptToResponse as a no-op when response is undefined", () => {
-    const manager = createThrottleManager({});
-    expect(() => manager.adaptToResponse(undefined)).not.toThrow();
   });
 });
 

@@ -38,12 +38,6 @@ export interface RateLimitConfig {
 
 export interface ThrottleManager {
   /**
-   * @deprecated Admission happens in `beforeRequest`, or in `wrapFetch` for a
-   * caller that only wraps `fetch`; this only runs `fn`.
-   * @todo(next-major): Remove this method.
-   */
-  execute: <T>(fn: () => Promise<T>) => Promise<T>;
-  /**
    * Waits for the limiter to admit one request. Register it as a hook that runs
    * before the HTTP layer starts its timeout, so a queue longer than the
    * timeout delays requests instead of failing them.
@@ -135,7 +129,6 @@ function createManager(limiter: RateLimiter, limit: number): ThrottleManager {
   };
 
   return {
-    execute: (fn) => fn(),
     beforeRequest: async (request) => {
       admitted.set(request, await admit(request.url));
     },

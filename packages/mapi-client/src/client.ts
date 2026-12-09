@@ -296,17 +296,15 @@ const createManagementApiClientBase = <DefaultThrowOnError extends boolean = fal
     }
   };
 
-  function wrapRequest<TData, CurrentThrowOnError extends boolean = DefaultThrowOnError>(
+  async function wrapRequest<TData, CurrentThrowOnError extends boolean = DefaultThrowOnError>(
     fn: () => Promise<unknown>,
     _throwOnError?: CurrentThrowOnError,
   ): Promise<ApiResponse<TData, CurrentThrowOnError>> {
-    return throttleManager.execute(async () => {
-      const result = (await fn()) as ApiResponse<TData, CurrentThrowOnError>;
-      const response = result.response ?? Response.error();
-      const request = result.request ?? createFallbackRequest();
+    const result = (await fn()) as ApiResponse<TData, CurrentThrowOnError>;
+    const response = result.response ?? Response.error();
+    const request = result.request ?? createFallbackRequest();
 
-      return { ...result, response, request };
-    });
+    return { ...result, response, request };
   }
 
   const deps: MapiResourceDeps<DefaultThrowOnError> = { client, spaceId, wrapRequest };

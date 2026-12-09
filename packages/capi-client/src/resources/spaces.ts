@@ -6,7 +6,7 @@ import { SPACES_ME_PATH } from "../utils/request";
 export function createSpacesResource<DefaultThrowOnError extends boolean = false>(
   deps: ResourceDeps<DefaultThrowOnError>,
 ) {
-  const { client, requestWithCache, asApiResponse, throttleManager } = deps;
+  const { client, requestWithCache, asApiResponse } = deps;
 
   return {
     get: async <ThrowOnError extends boolean = DefaultThrowOnError>(
@@ -24,18 +24,16 @@ export function createSpacesResource<DefaultThrowOnError extends boolean = false
         requestPath,
         query,
         (requestQuery: Record<string, unknown>) => {
-          return throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse<GetSpaceResponses[200], ThrowOnError>(
-              getSpaceApi({
-                client,
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          return asApiResponse<GetSpaceResponses[200], ThrowOnError>(
+            getSpaceApi({
+              client,
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           );
         },
       );

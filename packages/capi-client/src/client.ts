@@ -12,7 +12,7 @@ import {
   isTransientStatus,
 } from "./utils/cache";
 import { ClientError } from "./error";
-import type { RateLimitConfig, ThrottleManager } from "./utils/rate-limit";
+import type { RateLimitConfig } from "./utils/rate-limit";
 import { createThrottleManager } from "./utils/rate-limit";
 import {
   applyCvToQuery,
@@ -189,7 +189,6 @@ export interface ResourceDeps<DefaultThrowOnError extends boolean = false> {
   asApiResponse: <TData, ThrowOnError extends boolean = DefaultThrowOnError>(
     p: Promise<unknown>,
   ) => Promise<ApiResponse<TData, ThrowOnError>>;
-  throttleManager: ThrottleManager;
   /** `'manual'` keeps follow-up requests free of a `cv` and pagination walks from pinning one. */
   cvMode?: CacheConfig["cv"];
   /**
@@ -1101,9 +1100,7 @@ export const createApiClientBase = <
     const rawQuery = options.query || {};
 
     return requestWithCache(method, path, rawQuery, (query) => {
-      return throttleManager.execute(path, rawQuery, () =>
-        requestNetwork(method, path, query, options),
-      );
+      return requestNetwork(method, path, query, options);
     });
   };
 
@@ -1134,7 +1131,6 @@ export const createApiClientBase = <
     client,
     requestWithCache,
     asApiResponse,
-    throttleManager,
     cvMode,
     readCachedServedCv: (result) => cachedServedCvs.get(result),
   };

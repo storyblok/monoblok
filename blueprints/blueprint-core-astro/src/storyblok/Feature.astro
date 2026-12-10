@@ -1,4 +1,5 @@
 ---
+import { editableField } from '@storyblok/astro';
 import type { StoryblokBlockComponentProps } from '@storyblok/astro';
 
 type Props = StoryblokBlockComponentProps<{ name?: string }>;
@@ -7,5 +8,5 @@ const { block, editable } = Astro.props;
 ---
 
 <section class="feature" {...editable}>
-	<p>{block.name}</p>
+	<p {...editableField('name')}>{block.name}</p>
 </section>

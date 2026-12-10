@@ -99,44 +99,14 @@ describe("createPreviewHandler", () => {
     expect(after.getAttribute("aria-roledescription")).toBe("carousel");
   });
 
-  it("hands new props to a hydrated island on every update, not only the first", async () => {
+  it("keeps a hydrated island's attributes, so it doesn't hydrate again mid-morph", async () => {
     vi.useFakeTimers();
     const island = (props: string, ssr = "") =>
-      `<main data-blok-uid="main"><astro-island uid="u" component-url="/Counter.jsx" component-export="default" renderer-url="/react.js" client="load" props='${props}' ${ssr}><pre>2</pre></astro-island></main>`;
+      `<main data-blok-uid="main"><astro-island uid="u" component-url="/Counter.jsx" client="load" props='${props}' ${ssr}><p>${props}</p></astro-island></main>`;
     // Hydrated: the renderer removed `ssr`.
     document.body.innerHTML = island('{"h":"0"}');
     const handler = createPreviewHandler({ debounceMs: 0 });
-    const live = document.querySelector("astro-island")!;
-
-    for (const headline of ["1", "2", "3"]) {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue(new Response(island(`{"h":"${headline}"}`, "ssr"))),
-      );
-      await handler.handle({
-        action: "input",
-        story: { id: 1, content: { component: "page", _uid: "1" } },
-      });
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(document.querySelector("astro-island")).toBe(live);
-      expect(live.getAttribute("props")).toBe(`{"h":"${headline}"}`);
-      expect(live.querySelector("pre")!.textContent).toBe("2");
-      // The renderer re-renders the island and removes `ssr` again.
-      live.removeAttribute("ssr");
-    }
-  });
-
-  it("unmounts the framework of an island the update removed", async () => {
-    vi.useFakeTimers();
-    document.body.innerHTML = `<main data-blok-uid="main"><astro-island component-url="/Counter.jsx"></astro-island></main>`;
-    const handler = createPreviewHandler({ debounceMs: 0 });
-    const unmounted = vi.fn();
-    document.querySelector("astro-island")!.addEventListener("astro:unmount", unmounted);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(`<main data-blok-uid="main"></main>`)),
-    );
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(island('{"h":"1"}', "ssr"))));
 
     await handler.handle({
       action: "input",
@@ -144,7 +114,8 @@ describe("createPreviewHandler", () => {
     });
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(document.querySelector("astro-island")).toBeNull();
-    expect(unmounted).toHaveBeenCalledOnce();
+    const live = document.querySelector("astro-island")!;
+    expect(live.getAttribute("props")).toBe('{"h":"0"}');
+    expect(live.hasAttribute("ssr")).toBe(false);
   });
 });

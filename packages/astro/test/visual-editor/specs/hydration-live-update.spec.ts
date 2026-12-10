@@ -22,6 +22,32 @@ test.describe("a client directive introduced only by a live-preview DOM morph", 
     await expect(editor.preview.locator('[data-test="load-counter-count"]')).toHaveText("1");
   });
 
+  test("a live edit hands new props to a hydrated island and keeps its state", async ({
+    page,
+    request,
+  }) => {
+    const editor = new StoryblokEditor(page, QA_CONFIG);
+    await editor.openStory(await resolveStoryId(QA_CONFIG, request, "hydration"));
+
+    const loadCounter = editor.preview.locator('[data-test="load-counter"]');
+    await expect(loadCounter).toBeVisible({ timeout: 60_000 });
+    await expect(
+      editor.preview.locator('astro-island[client="load"]', { has: loadCounter }),
+    ).not.toHaveAttribute("ssr", { timeout: 30_000 });
+    const plus = loadCounter.getByRole("button", { name: "+" });
+    await plus.click();
+    await plus.click();
+    const count = editor.preview.locator('[data-test="load-counter-count"]');
+    await expect(count).toHaveText("2");
+
+    await editor.selectBlock("load-counter-hydration-1", "headline");
+    const edited = "QA island headline edited";
+    await editor.textField("headline").fill(edited);
+
+    await expect(loadCounter).toContainText(edited, { timeout: 30_000 });
+    await expect(count).toHaveText("2");
+  });
+
   test("client:visible, added through the editor after the page was already open, hydrates once scrolled into view", async ({
     page,
     request,

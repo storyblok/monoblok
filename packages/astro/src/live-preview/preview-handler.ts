@@ -1,6 +1,7 @@
 import type { LivePreviewHandler, Story } from "@storyblok/live-preview";
 import { createLivePreviewHandler } from "@storyblok/live-preview";
 import { getNewHTMLBody } from "./get-new-html-body";
+import { recordRenderedIslands, unmountDetachedIslands, updateIsland } from "./islands";
 
 const LIVE_PREVIEW_UPDATING_EVENT = "storyblok-live-preview-updating";
 const LIVE_PREVIEW_UPDATED_EVENT = "storyblok-live-preview-updated";
@@ -21,6 +22,7 @@ export const STOP_RECORDING_KEY = "__storyblokStopRecordingServerAttributes";
 export function createPreviewHandler(
   options: { debounceMs?: number } = {},
 ): LivePreviewHandler<Story> {
+  let islands: Element[] = [];
   // Attributes page scripts changed after the inline script recorded them are
   // client state. Without that record, the current DOM is the server render.
   const stopRecording: unknown = Reflect.get(window, STOP_RECORDING_KEY);
@@ -30,15 +32,23 @@ export function createPreviewHandler(
   const snapshot: unknown = Reflect.get(window, SERVER_ATTRIBUTES_KEY);
   return createLivePreviewHandler({
     currentRoot: () => document.body,
-    update: ({ story, signal }) => getNewHTMLBody(story, signal),
+    update: async ({ story, signal }) => {
+      const body = await getNewHTMLBody(story, signal);
+      recordRenderedIslands(body);
+      return body;
+    },
     debounceMs: options.debounceMs,
     // As in v10, an edit keeps client attribute changes (an opened `<details>`)
     // instead of resetting them on every keystroke.
-    morph: { mergeClientAttributes: true, onBeforeElUpdated: keepIslandAttributes },
+    morph: { mergeClientAttributes: true, onBeforeElUpdated: updateIsland },
     serverAttributes: snapshot instanceof WeakMap ? snapshot : undefined,
-    onBeforeUpdate: (story) =>
-      !dispatchStoryblokEvent(LIVE_PREVIEW_UPDATING_EVENT, { story }, true).defaultPrevented,
+    onBeforeUpdate: (story) => {
+      islands = Array.from(document.querySelectorAll("astro-island"));
+      return !dispatchStoryblokEvent(LIVE_PREVIEW_UPDATING_EVENT, { story }, true).defaultPrevented;
+    },
     onUpdated: (story) => {
+      unmountDetachedIslands(islands);
+      islands = [];
       dispatchStoryblokEvent(LIVE_PREVIEW_UPDATED_EVENT, { story });
     },
     onError: (error) => {
@@ -48,27 +58,6 @@ export function createPreviewHandler(
       location.reload();
     },
   });
-}
-
-/**
- * Keeps the attributes of an `<astro-island>` as they are. A new `props`
- * makes the island hydrate again while the morph rewrites its HTML, and a
- * restored `ssr` marks a hydrated island as unhydrated, so an island's
- * attributes don't follow the server render yet.
- */
-function keepIslandAttributes(fromEl: Element, toEl: Element): boolean {
-  if (fromEl.localName !== "astro-island") {
-    return true;
-  }
-  for (const name of toEl.getAttributeNames()) {
-    if (!fromEl.hasAttribute(name)) {
-      toEl.removeAttribute(name);
-    }
-  }
-  for (const { name, value } of Array.from(fromEl.attributes)) {
-    toEl.setAttribute(name, value);
-  }
-  return true;
 }
 
 function dispatchStoryblokEvent<T>(name: string, detail?: T, cancelable = false): CustomEvent<T> {

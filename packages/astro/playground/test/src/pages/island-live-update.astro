@@ -1,0 +1,14 @@
+---
+import Counter from "../blocks/react/Counter.jsx";
+
+// Fixture for e2e/island-live-update.spec.ts.
+export const prerender = false;
+---
+
+<html lang="en">
+  <body>
+    <main data-blok-uid="main">
+      <Counter block={{ headline: "Old headline" }} client:load />
+    </main>
+  </body>
+</html>

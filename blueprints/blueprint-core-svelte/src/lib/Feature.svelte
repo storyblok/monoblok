@@ -1,7 +1,9 @@
 <script>
+	import { editableField } from '@storyblok/svelte';
+
 	let { block, editable } = $props();
 </script>
 
 <div class="feature" {...editable}>
-	<span>{block.name}</span>
+	<span {...editableField('name')}>{block.name}</span>
 </div>

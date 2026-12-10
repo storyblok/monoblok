@@ -566,14 +566,44 @@ request. `storyblokPreviewMiddleware` captures it, and `getPayload()` returns it
   interactive state (`value`, `checked`, and others).
 - Elements with the `data-preserve-state` attribute keep their content across updates, regardless of
   focus.
-- Updates keep attribute changes made in the browser, such as an open `<details>` element.
-- Hydrated islands keep their component state. An update passes new props to the component and
-  leaves the island's DOM to its framework. A changed component or slot content replaces the island,
-  which resets its state.
+- Attributes derived from fields, such as `class`, `src`, or `data-*`, update as the editor types.
+- Updates keep attribute changes made in the browser, such as an open `<details>` element or the
+  classes, inline styles, and ARIA attributes that a carousel, tab, or accordion script sets on
+  load. `class` merges per class name, and `style` per CSS property. When the browser and the server
+  render both change any other attribute, the browser value wins.
 
 ```html
 <div data-preserve-state></div>
 ```
+
+### Scripts that run on load
+
+To tell browser changes from the server render, `StoryblokPreview` renders an inline script that
+records the attributes of every element before the page’s own scripts run. The script runs only in
+the Visual Editor. It records the elements before `StoryblokPreview` when the browser reaches it,
+and the elements after it in an inline module script, which runs before any later module script.
+
+The record misses changes from these scripts, and the first update resets them:
+
+- A classic script before `StoryblokPreview` that changes the DOM as the browser parses it.
+- A module script before `StoryblokPreview` that changes elements after it.
+
+Render `StoryblokPreview` at the end of `<body>` in the layout, so the record includes all elements
+before any page script runs.
+
+### Hydrated islands
+
+An update never rewrites the DOM of a hydrated island (an `<astro-island>` with a `client:*`
+directive), because the island’s framework owns that DOM:
+
+- When only the props change, the island receives the new props and renders again in place, keeping
+  its component state.
+- When the island renders a different component or its slot content changes, the update replaces the
+  island, which hydrates again and resets its state. Editing a block rendered in an island’s slot
+  replaces the whole island.
+- Islands that an update removes receive `astro:unmount`.
+
+A `<script>` in the slot content of a replaced island doesn’t run.
 
 ### Events
 

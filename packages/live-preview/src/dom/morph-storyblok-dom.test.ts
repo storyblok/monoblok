@@ -299,6 +299,29 @@ describe("morphStoryblokDom", () => {
       );
       expect(section().getAttribute("class")).toBe("hero raised");
     });
+
+    it("records the server render of an element the hook skips, so later updates still apply", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" data-props="0">A</section>`;
+      captureServerAttributes(document.body);
+      // Like Astro's island handling: the hook applies one attribute itself and skips the morph.
+      const onBeforeElUpdated = (fromEl: Element, toEl: Element) => {
+        const props = toEl.getAttribute("data-props");
+        if (props === null) {
+          return true;
+        }
+        fromEl.setAttribute("data-props", props);
+        return false;
+      };
+
+      for (const props of ["1", "2", "3"]) {
+        morphStoryblokDom(
+          document.body,
+          renderNext(`<section data-blok-uid="hero" data-props="${props}">A</section>`),
+          { preserveElementAttributes: true, onBeforeElUpdated },
+        );
+        expect(section().getAttribute("data-props")).toBe(props);
+      }
+    });
   });
 
   it("skips elements marked with the preserve-state attribute entirely", () => {

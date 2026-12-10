@@ -20,15 +20,19 @@ const richText = computed(() => {
 });
 
 setTimeout(() => {
-  richText.value?.content.push({
+  // `useStoryblok()` returns a shallow ref, so replace the story to re-render.
+  const doc = richText.value;
+  if (!doc) {
+    return;
+  }
+  const paragraph = {
     type: "paragraph",
-    content: [
-      {
-        type: "text",
-        text: "This is a new paragraph added after 5 seconds.",
-      },
-    ],
-  });
+    content: [{ type: "text", text: "This is a new paragraph added after 5 seconds." }],
+  } as const;
+  story.value = {
+    ...story.value,
+    content: { ...story.value.content, richText: { ...doc, content: [...doc.content, paragraph] } },
+  };
 }, 5000);
 </script>
 

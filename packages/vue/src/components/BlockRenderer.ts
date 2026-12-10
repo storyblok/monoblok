@@ -9,8 +9,8 @@ import type {
   StoryblokVueRichTextRenderContext,
 } from "@/rich-text-renderer.ts";
 
-const BlokRenderer = defineComponent({
-  name: "StoryblokBlokRenderer",
+const BlockRenderer = defineComponent({
+  name: "StoryblokBlockRenderer",
 
   props: {
     type: {
@@ -51,4 +51,4 @@ const BlokRenderer = defineComponent({
   },
 });
 
-export default BlokRenderer;
+export default BlockRenderer;

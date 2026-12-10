@@ -1,7 +1,7 @@
 import type { LivePreviewHandler, Story } from "@storyblok/live-preview";
 import { captureServerAttributes, createLivePreviewHandler } from "@storyblok/live-preview";
 import { getNewHTMLBody } from "./get-new-html-body";
-import { unmountDetachedIslands, updateIsland } from "./islands";
+import { recordRenderedIslands, unmountDetachedIslands, updateIsland } from "./islands";
 
 const LIVE_PREVIEW_UPDATING_EVENT = "storyblok-live-preview-updating";
 const LIVE_PREVIEW_UPDATED_EVENT = "storyblok-live-preview-updated";
@@ -28,7 +28,11 @@ export function createPreviewHandler(
   captureServerAttributes(document.body, snapshot instanceof WeakMap ? snapshot : undefined);
   return createLivePreviewHandler({
     currentRoot: () => document.body,
-    update: ({ story, signal }) => getNewHTMLBody(story, signal),
+    update: async ({ story, signal }) => {
+      const body = await getNewHTMLBody(story, signal);
+      recordRenderedIslands(body);
+      return body;
+    },
     debounceMs: options.debounceMs,
     // As in v10, an edit keeps client attribute changes (an opened `<details>`)
     // instead of resetting them on every keystroke.

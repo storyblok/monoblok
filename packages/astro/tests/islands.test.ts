@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { morphStoryblokDom } from "@storyblok/live-preview";
-import { unmountDetachedIslands, updateIsland } from "../src/live-preview/islands";
+import {
+  recordRenderedIslands,
+  unmountDetachedIslands,
+  updateIsland,
+} from "../src/live-preview/islands";
 
 const island = (props: string, inner: string, extra = "") =>
   `<astro-island uid="u" component-url="/Counter.jsx" component-export="default" renderer-url="/react.js" props='${props}' client="load" ${extra}>${inner}</astro-island>`;
@@ -9,6 +13,7 @@ const island = (props: string, inner: string, extra = "") =>
 const morph = (html: string) => {
   const nextBody = document.implementation.createHTMLDocument().body;
   nextBody.innerHTML = html;
+  recordRenderedIslands(nextBody);
   morphStoryblokDom(document.body, nextBody, {
     preserveElementAttributes: true,
     onBeforeElUpdated: updateIsland,
@@ -100,6 +105,24 @@ describe("updateIsland", () => {
 
     const replaced = document.querySelector("astro-island")!;
     expect(replaced.getAttribute("component-url")).toBe("/Other.jsx");
+    expect(replaced.hasAttribute("ssr")).toBe(true);
+  });
+
+  it("builds a replacement island from the server render, not the merged attributes", () => {
+    document.body.innerHTML = `<main>${island('{"h":"A"}', counter("2", "A"), 'client-render-time="5"')}</main>`;
+    // A props-only update records `uid="u"`; the live island keeps it.
+    morph(`<main>${island('{"h":"B"}', counter("0", "B"), "ssr")}</main>`);
+    document.querySelector("astro-island")!.removeAttribute("ssr");
+
+    morph(
+      `<main>${island('{"h":"B"}', counter("0", "B"), "ssr")
+        .replace('uid="u"', 'uid="u2"')
+        .replace("/Counter.jsx", "/Other.jsx")}</main>`,
+    );
+
+    const replaced = document.querySelector("astro-island")!;
+    expect(replaced.getAttribute("uid")).toBe("u2");
+    expect(replaced.hasAttribute("client-render-time")).toBe(false);
     expect(replaced.hasAttribute("ssr")).toBe(true);
   });
 

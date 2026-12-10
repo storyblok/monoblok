@@ -8,6 +8,22 @@ const HYDRATION_ATTRIBUTES = ["ssr", "client-render-time", "server-render-time"]
 
 /** Slot HTML of each island as the server last rendered it. */
 const serverSlots = new WeakMap<Element, string>();
+/** Attributes of each island in a new render, before the morph merges client attributes into it. */
+const renderedAttributes = new WeakMap<Element, [string, string][]>();
+
+/**
+ * Records the attributes of every island in a new render, so a replacement
+ * island is the server render, not the island merged with client attributes.
+ * Call it before the morph.
+ */
+export function recordRenderedIslands(root: Element): void {
+  for (const island of Array.from(root.querySelectorAll(ISLAND))) {
+    renderedAttributes.set(
+      island,
+      Array.from(island.attributes, (attribute) => [attribute.name, attribute.value]),
+    );
+  }
+}
 
 /**
  * Morph policy for `<astro-island>`. A hydrated island's DOM belongs to its
@@ -33,8 +49,17 @@ export function updateIsland(fromEl: Element, toEl: Element): boolean {
 
   if (!isSameSlots || !isSameComponent) {
     const island = fromEl.ownerDocument.importNode(toEl, true);
-    // The attribute merge drops `ssr`, which hydration removed from the live island,
-    // but the renderer only mounts an island marked `ssr`.
+    const attributes = renderedAttributes.get(toEl);
+    if (attributes) {
+      for (const name of island.getAttributeNames()) {
+        island.removeAttribute(name);
+      }
+      for (const [name, value] of attributes) {
+        island.setAttribute(name, value);
+      }
+    }
+    // The renderer only mounts an island marked `ssr`. Without a record, the
+    // attribute merge dropped it, as hydration removed it from the live island.
     island.setAttribute("ssr", "");
     serverSlots.set(island, nextSlots);
     fromEl.replaceWith(island);

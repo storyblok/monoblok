@@ -275,7 +275,8 @@ client’s exact type.
 ### `useStoryblokBridge()`
 
 Calls `callback` with each update the Visual Editor sends while it edits the story with this `id`.
-Saving or publishing the story reloads the page, unless `options.onChange` is set.
+Saving or publishing the story reloads the page, unless every active subscription on the page sets
+`options.onChange`.
 
 ```ts
 function useStoryblokBridge<TStory extends Story = Story>(
@@ -434,20 +435,21 @@ example, a table component that splits header rows from body rows with `splitTab
 ```vue
 <!-- src/components/CustomTable.vue -->
 <script setup lang="ts">
+import { computed } from "vue";
 import { splitTableRows, StoryblokRichText } from "@storyblok/vue";
 import type { StoryblokVueRichTextProps } from "@storyblok/vue";
 
 const props = defineProps<StoryblokVueRichTextProps["table"]>();
-const { headerRows, bodyRows } = splitTableRows(props.content);
+const rows = computed(() => splitTableRows(props.content));
 </script>
 
 <template>
   <table class="custom-table">
-    <thead v-if="headerRows.length > 0">
-      <StoryblokRichText :document="headerRows" v-bind="props.context" />
+    <thead v-if="rows.headerRows.length > 0">
+      <StoryblokRichText :document="rows.headerRows" v-bind="props.context" />
     </thead>
     <tbody>
-      <StoryblokRichText :document="bodyRows" v-bind="props.context" />
+      <StoryblokRichText :document="rows.bodyRows" v-bind="props.context" />
     </tbody>
   </table>
 </template>
@@ -546,7 +548,8 @@ publishing the story reloads the page.
 - The connection loads the
   [Preview Bridge](https://www.storyblok.com/docs/libraries/js/preview-bridge) on the first call,
   and only when the Visual Editor edits that story.
-- To refetch data instead of reloading the page, pass an `onChange` function in `bridgeOptions`.
+- To refetch data instead of reloading the page, pass an `onChange` function in `bridgeOptions`. The
+  page still reloads if any other active subscription on the page has no `onChange`.
 - To turn off live preview, set the plugin’s `bridge` option to `false`. The setting applies to
   every app on the page, and the plugin installed last decides it.
 

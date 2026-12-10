@@ -27,8 +27,11 @@ describe("module format", () => {
     expect(typeof mod.useStoryblok).toBe("function");
   });
 
-  it("should load with require(esm)", () => {
-    const mod = createRequire(import.meta.url)(esmEntry);
+  it("should resolve the package name with require(esm)", () => {
+    // Resolve from the package root, so Node applies this package's `exports`.
+    const require = createRequire(resolve(pkgRoot, "package.json"));
+    expect(require.resolve("@storyblok/vue")).toBe(esmEntry);
+    const mod = require("@storyblok/vue");
     expect(mod.StoryblokVue).toBeDefined();
   });
 });

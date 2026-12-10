@@ -139,7 +139,7 @@ describe("morphStoryblokDom", () => {
       nextBody.innerHTML = html;
       return nextBody;
     };
-    const section = () => document.querySelector('[data-blok-uid="hero"]')!;
+    const section = () => document.querySelector<HTMLElement>('[data-blok-uid="hero"]')!;
 
     it("applies a server-rendered attribute change the client never touched", () => {
       // `class:list={[blok.elevation === "raised" && "raised"]}`: `base` -> `raised`.
@@ -298,6 +298,103 @@ describe("morphStoryblokDom", () => {
         { preserveElementAttributes: true },
       );
       expect(section().getAttribute("class")).toBe("hero raised");
+    });
+
+    it("drops the class attribute once the merge leaves no class names", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" class="is-hidden">A</section>`;
+      captureServerAttributes(document.body);
+      section().classList.remove("is-hidden");
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="is-hidden">B</section>`),
+        { preserveElementAttributes: true },
+      );
+      expect(section().hasAttribute("class")).toBe(false);
+    });
+
+    it("merges style per declaration, so a client-set property doesn't block a server change", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" style="color: blue">A</section>`;
+      captureServerAttributes(document.body);
+      section().style.setProperty("opacity", "1");
+
+      for (const color of ["green", "red"]) {
+        morphStoryblokDom(
+          document.body,
+          renderNext(`<section data-blok-uid="hero" style="color: ${color}">A</section>`),
+          { preserveElementAttributes: true },
+        );
+        expect(section().style.getPropertyValue("color")).toBe(color);
+        expect(section().style.getPropertyValue("opacity")).toBe("1");
+      }
+    });
+
+    it("keeps a client-changed declaration and one the client removed removed", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" style="color: blue; opacity: 0; margin-top: 0px">A</section>`;
+      captureServerAttributes(document.body);
+      section().style.setProperty("opacity", "1");
+      section().style.removeProperty("margin-top");
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(
+          `<section data-blok-uid="hero" style="color: green; opacity: 0; margin-top: 0px">A</section>`,
+        ),
+        { preserveElementAttributes: true },
+      );
+      expect(section().style.getPropertyValue("color")).toBe("green");
+      expect(section().style.getPropertyValue("opacity")).toBe("1");
+      expect(section().style.getPropertyValue("margin-top")).toBe("");
+    });
+
+    it("applies a server style change when the client never touched style", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" style="color: blue">A</section>`;
+      captureServerAttributes(document.body);
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" style="color: green">A</section>`),
+        { preserveElementAttributes: true },
+      );
+      expect(section().getAttribute("style")).toBe("color: green");
+    });
+
+    it("uses a snapshot taken before client scripts ran as the server render", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" class="swiper" aria-label="Slides">A</section>`;
+      const snapshot = new WeakMap<Element, Map<string, string>>([
+        [
+          section(),
+          new Map([
+            ["data-blok-uid", "hero"],
+            ["class", "swiper"],
+            ["aria-label", "Slides"],
+          ]),
+        ],
+      ]);
+      // A script initializes the widget before the live-preview handler exists.
+      section().classList.add("swiper-initialized");
+      section().setAttribute("aria-roledescription", "carousel");
+      captureServerAttributes(document.body, snapshot);
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="swiper" aria-label="Slides">B</section>`),
+        { preserveElementAttributes: true },
+      );
+      expect(section().getAttribute("class")).toBe("swiper swiper-initialized");
+      expect(section().getAttribute("aria-roledescription")).toBe("carousel");
+    });
+
+    it("keeps an existing record when capturing again", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero">A</section>`;
+      captureServerAttributes(document.body);
+      section().setAttribute("aria-expanded", "true");
+      captureServerAttributes(document.body);
+
+      morphStoryblokDom(document.body, renderNext(`<section data-blok-uid="hero">B</section>`), {
+        preserveElementAttributes: true,
+      });
+      expect(section().getAttribute("aria-expanded")).toBe("true");
     });
 
     it("records an identical render as the server render, so later changes still apply", () => {

@@ -68,26 +68,36 @@ export default defineNuxtModule<AllModuleOptions>({
     nuxt.options.alias["#storyblok/server"] = resolver.resolve("./runtime/server");
 
     // Add auto imports
+    // `useStoryblok` from `@storyblok/vue` is left out on purpose: it fetches
+    // in `setup` without `useAsyncData`, so Nuxt would fetch the story again
+    // while hydrating. `useAsyncStoryblok` is the Nuxt equivalent.
     const names = [
-      "useStoryblok",
-      "useStoryblokApi",
+      "useStoryblokClient",
       "useStoryblokBridge",
       "editableField",
+      "storyblokEditable",
       "renderRichText",
       "StoryblokRichText",
       "useStoryblokRichText",
-      "SbRichTextDoc",
-      "SbRichTextImageOptions",
-      "SbRichTextMark",
-      "SbRichTextNode",
-      "SbRichTextProps",
-      "SbRichTextRenderContext",
-      "SbVueRichTextComponentMap",
-      "SbVueRichTextProps",
-      "SbVueRichTextRenderContext",
     ];
     for (const name of names) {
       addImports({ name, as: name, from: "@storyblok/vue" });
+    }
+    const typeNames = [
+      "StoryblokBlockData",
+      "StoryblokStory",
+      "StoryblokRichTextDoc",
+      "StoryblokRichTextImageOptions",
+      "StoryblokRichTextMark",
+      "StoryblokRichTextNode",
+      "StoryblokRichTextProps",
+      "StoryblokRichTextRenderContext",
+      "StoryblokVueRichTextComponentMap",
+      "StoryblokVueRichTextProps",
+      "StoryblokVueRichTextRenderContext",
+    ];
+    for (const name of typeNames) {
+      addImports({ name, as: name, from: "@storyblok/vue", type: true });
     }
     if (!nuxt.options.imports.scan) {
       addImports({

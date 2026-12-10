@@ -1,15 +1,20 @@
-import { StoryblokClient } from "@storyblok/vue";
+import { createApiClient } from "@storyblok/vue";
+import type { StoryblokApiClient } from "@storyblok/vue";
 import { useRuntimeConfig } from "#imports";
 import type { H3Event } from "h3";
 import type { AllModuleOptions } from "../../types";
 
 declare module "h3" {
   interface H3EventContext {
-    _storyblokClient?: StoryblokClient;
+    _storyblokClient?: StoryblokApiClient;
   }
 }
 
-export const serverStoryblokClient = (event: H3Event): StoryblokClient => {
+/**
+ * Returns an `@storyblok/api-client` instance for this request, created with
+ * the server-only access token. Requires `enableServerClient: true`.
+ */
+export const serverStoryblokClient = (event: H3Event): StoryblokApiClient => {
   const config = useRuntimeConfig();
   const { accessToken } = config.storyblok as AllModuleOptions;
   const { apiOptions = {} } = config.public.storyblok;
@@ -21,10 +26,7 @@ export const serverStoryblokClient = (event: H3Event): StoryblokClient => {
   }
 
   if (!event.context._storyblokClient) {
-    event.context._storyblokClient = new StoryblokClient({
-      accessToken,
-      ...apiOptions,
-    });
+    event.context._storyblokClient = createApiClient({ ...apiOptions, accessToken });
   }
 
   return event.context._storyblokClient;

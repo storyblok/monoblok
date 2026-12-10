@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps({
-  blok: {
+  block: {
     type: Object,
     required: true,
   },
@@ -8,5 +8,5 @@ defineProps({
 </script>
 
 <template>
-  <iframe :src="blok.url.url" class="w-full aspect-video" frameborder="0"></iframe>
+  <iframe :src="block.url.url" class="w-full aspect-video" frameborder="0"></iframe>
 </template>

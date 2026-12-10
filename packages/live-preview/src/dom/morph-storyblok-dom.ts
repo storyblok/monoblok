@@ -129,6 +129,10 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
   // `isEqualNode` instead of a string comparison (not sensitive to attribute
   // order, and avoids building the serialized strings).
   if (currentRoot.isEqualNode(nextRoot)) {
+    if (options.preserveElementAttributes) {
+      // The server now renders what the client shows: that's the new base.
+      captureServerAttributes(currentRoot, true);
+    }
     return;
   }
 
@@ -269,9 +273,9 @@ function readAttributes(element: Element): Map<string, string> {
  * so client changes made before the first update are kept. Call it while the
  * DOM still matches the server render.
  */
-export function captureServerAttributes(root: Element): void {
+export function captureServerAttributes(root: Element, overwrite = false): void {
   for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
-    if (!serverAttributes.has(element)) {
+    if (overwrite || !serverAttributes.has(element)) {
       serverAttributes.set(element, readAttributes(element));
     }
   }

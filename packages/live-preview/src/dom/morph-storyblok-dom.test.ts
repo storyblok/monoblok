@@ -300,6 +300,21 @@ describe("morphStoryblokDom", () => {
       expect(section().getAttribute("class")).toBe("hero raised");
     });
 
+    it("records an identical render as the server render, so later changes still apply", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" data-variant="old">A</section>`;
+      captureServerAttributes(document.body);
+      section().setAttribute("data-variant", "new");
+
+      for (const variant of ["new", "newer"]) {
+        morphStoryblokDom(
+          document.body,
+          renderNext(`<section data-blok-uid="hero" data-variant="${variant}">A</section>`),
+          { preserveElementAttributes: true },
+        );
+        expect(section().getAttribute("data-variant")).toBe(variant);
+      }
+    });
+
     it("records the server render of an element the hook skips, so later updates still apply", () => {
       document.body.innerHTML = `<section data-blok-uid="hero" data-props="0">A</section>`;
       captureServerAttributes(document.body);

@@ -27,18 +27,26 @@ type MockSpaceOptions = {
   cv?: number;
   /** Omits the `Total` header, as some proxies strip it. */
   omitTotal?: boolean;
+  /** Serves at most this many stories per page, whatever `per_page` asks for. */
+  maxPerPage?: number;
   failPage?: { page: number; status: number };
 };
 
 /** Serves `storyCount` stories, paginated like the Content Delivery API. */
-const mockStories = ({ storyCount, cv = 100, omitTotal = false, failPage }: MockSpaceOptions) => {
+const mockStories = ({
+  storyCount,
+  cv = 100,
+  omitTotal = false,
+  maxPerPage = Infinity,
+  failPage,
+}: MockSpaceOptions) => {
   const requests: URLSearchParams[] = [];
   server.use(
     http.get(STORIES_URL, ({ request }) => {
       const params = new URL(request.url).searchParams;
       requests.push(params);
       const page = Number(params.get("page") ?? 1);
-      const perPage = Number(params.get("per_page") ?? 25);
+      const perPage = Math.min(Number(params.get("per_page") ?? 25), maxPerPage);
 
       if (failPage?.page === page) {
         return HttpResponse.json({ error: "Failed" }, { status: failPage.status });
@@ -87,6 +95,17 @@ const collect = async <T>(iterable: AsyncIterable<T>): Promise<T[]> => {
 const createClient = (config: Parameters<typeof createApiClient>[0] = { accessToken: "token" }) =>
   createApiClient({ retry: { limit: 0 }, ...config });
 
+/** A cache provider that stores entries as JSON, as Redis or KV providers do. */
+const createSerializingCacheProvider = (): CacheProvider => {
+  const memory = createMemoryCacheProvider();
+  const roundTrip = <T>(value: T): T => value && JSON.parse(JSON.stringify(value));
+  return {
+    get: async (key) => roundTrip(await memory.get(key)),
+    set: (key, entry) => memory.set(key, roundTrip(entry)),
+    flush: () => memory.flush(),
+  };
+};
+
 /** A cache provider whose reads reject once `failReads` is set. */
 const createFailingCacheProvider = (readError: unknown) => {
   const state = { failReads: false };
@@ -132,6 +151,19 @@ describe("stories.iterate()", () => {
 
     expect(stories).toHaveLength(4);
     expect(requests).toHaveLength(3);
+  });
+
+  it("should read every page when a serializing cache serves pages the API capped below per_page", async () => {
+    mockStories({ storyCount: 450, maxPerPage: 100 });
+    const client = createClient({
+      accessToken: "token",
+      cache: { provider: createSerializingCacheProvider() },
+    });
+    await collect(client.stories.iterate({ query: { per_page: 200 } }));
+
+    const stories = await collect(client.stories.iterate({ query: { per_page: 200 } }));
+
+    expect(stories).toHaveLength(450);
   });
 
   it("should filter every page by the query the walk started with", async () => {
@@ -1063,14 +1095,10 @@ describe("links.iterate()", () => {
         );
       }),
     );
-    const memory = createMemoryCacheProvider();
-    const roundTrip = <T>(value: T): T => value && JSON.parse(JSON.stringify(value));
-    const serializingProvider: CacheProvider = {
-      get: async (key) => roundTrip(await memory.get(key)),
-      set: (key, entry) => memory.set(key, roundTrip(entry)),
-      flush: () => memory.flush(),
-    };
-    const client = createClient({ accessToken: "token", cache: { provider: serializingProvider } });
+    const client = createClient({
+      accessToken: "token",
+      cache: { provider: createSerializingCacheProvider() },
+    });
     for await (const _page of client.links.pages({ query: { per_page: 1 } })) {
       break;
     }

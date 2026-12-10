@@ -55,6 +55,39 @@ const readPositiveInteger = (value: unknown): number | undefined => {
   return Number.isInteger(number) && number > 0 ? number : undefined;
 };
 
+type PageCounts = {
+  itemCount: number;
+  itemsThroughPage: number;
+  total: number | undefined;
+  reportedPerPage: number | undefined;
+  previousPageLength: number | undefined;
+};
+
+/**
+ * The API caps `per_page`, so a page shorter than the requested `per_page` isn't
+ * necessarily the last. Counting received items rather than `page * perPage` keeps such a
+ * page from ending the walk early. Without `Total` and `Per-Page`, as when a proxy strips
+ * them, only a page shorter than the one before it is the last.
+ */
+const isFinalPage = ({
+  itemCount,
+  itemsThroughPage,
+  total,
+  reportedPerPage,
+  previousPageLength,
+}: PageCounts): boolean => {
+  if (itemCount === 0) {
+    return true;
+  }
+  if (total !== undefined) {
+    return itemsThroughPage >= total;
+  }
+  if (reportedPerPage !== undefined) {
+    return itemCount < reportedPerPage;
+  }
+  return previousPageLength !== undefined && itemCount < previousPageLength;
+};
+
 const readCountHeader = (response: Response, name: string): number | undefined => {
   const value = response.headers.get(name);
   if (value === null || value === "") {
@@ -121,6 +154,7 @@ async function* walkPages<TData, TItem>(
   const requestedPerPage = readPositiveInteger(query.per_page) ?? DEFAULT_PER_PAGE;
   const firstPage = readPositiveInteger(query.page) ?? 1;
   let itemsThroughPage = 0;
+  let previousPageLength: number | undefined;
   let previousFingerprint: string | undefined;
 
   const fail = (
@@ -217,8 +251,8 @@ async function* walkPages<TData, TItem>(
     } catch (error) {
       current = toFailedResponse(error);
     }
-    const perPage =
-      readPositiveInteger(current.response.headers.get("per-page")) ?? requestedPerPage;
+    const reportedPerPage = readPositiveInteger(current.response.headers.get("per-page"));
+    const perPage = reportedPerPage ?? requestedPerPage;
     const total = readCountHeader(current.response, "total");
     const meta = { page, perPage, total };
 
@@ -243,11 +277,14 @@ async function* walkPages<TData, TItem>(
     itemsThroughPage += items.length;
 
     // Decided before yielding: the caller may mutate the page's items.
-    // Counting received items rather than `page * perPage` keeps a page the API capped
-    // below the requested `per_page` from ending the walk early.
-    const isLastPage =
-      items.length === 0 ||
-      (total === undefined ? items.length < perPage : itemsThroughPage >= total);
+    const isLastPage = isFinalPage({
+      itemCount: items.length,
+      itemsThroughPage,
+      total,
+      reportedPerPage,
+      previousPageLength,
+    });
+    previousPageLength = items.length;
 
     yield { result: { ...current, ...meta, data, error: undefined }, items };
 

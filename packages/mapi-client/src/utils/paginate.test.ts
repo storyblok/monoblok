@@ -17,18 +17,30 @@ type MockListOptions = {
   itemCount: number;
   /** Omits the `Total` header, as some proxies strip it. */
   omitTotal?: boolean;
+  /** Omits the `Per-Page` header. */
+  omitPerPage?: boolean;
+  /** Serves at most this many items per page, whatever `per_page` asks for. */
+  maxPerPage?: number;
   failPage?: { page: number; status: number };
 };
 
 /** Serves `itemCount` items, paginated like the Management API. */
-const mockList = ({ path, key, itemCount, omitTotal = false, failPage }: MockListOptions) => {
+const mockList = ({
+  path,
+  key,
+  itemCount,
+  omitTotal = false,
+  omitPerPage = false,
+  maxPerPage = Infinity,
+  failPage,
+}: MockListOptions) => {
   const requests: { spaceId: string; params: URLSearchParams }[] = [];
   server.use(
     http.get(`${SPACE_URL}/${path}`, ({ request, params: pathParams }) => {
       const params = new URL(request.url).searchParams;
       requests.push({ spaceId: String(pathParams.space_id), params });
       const page = Number(params.get("page") ?? 1);
-      const perPage = Number(params.get("per_page") ?? 25);
+      const perPage = Math.min(Number(params.get("per_page") ?? 25), maxPerPage);
 
       if (failPage?.page === page) {
         return HttpResponse.json({ error: "Failed" }, { status: failPage.status });
@@ -38,7 +50,10 @@ const mockList = ({ path, key, itemCount, omitTotal = false, failPage }: MockLis
         id: index + 1,
         name: `Item ${index + 1}`,
       })).slice((page - 1) * perPage, page * perPage);
-      const headers: Record<string, string> = { "per-page": String(perPage) };
+      const headers: Record<string, string> = {};
+      if (!omitPerPage) {
+        headers["per-page"] = String(perPage);
+      }
       if (!omitTotal) {
         headers.total = String(itemCount);
       }
@@ -275,6 +290,23 @@ describe("stories.iterate()", () => {
     const stories = await collect(client.stories.iterate({ query: { per_page: 2 } }));
 
     expect(stories).toHaveLength(4);
+    expect(requests).toHaveLength(3);
+  });
+
+  it("should read every page the API capped below per_page when it reports neither total nor per-page", async () => {
+    const requests = mockList({
+      path: "stories",
+      key: "stories",
+      itemCount: 250,
+      omitTotal: true,
+      omitPerPage: true,
+      maxPerPage: 100,
+    });
+    const client = createClient();
+
+    const stories = await collect(client.stories.iterate({ query: { per_page: 200 } }));
+
+    expect(stories).toHaveLength(250);
     expect(requests).toHaveLength(3);
   });
 

@@ -88,21 +88,62 @@ describe("updateIsland", () => {
     );
   });
 
+  it("marks a replacement island ssr, so its renderer mounts it", () => {
+    document.body.innerHTML = `<main>${island('{"h":"A"}', counter("2", "A"))}</main>`;
+    // The first update records the server render, `ssr` included; hydration then removes it.
+    morph(`<main>${island('{"h":"B"}', counter("0", "B"), "ssr")}</main>`);
+    document.querySelector("astro-island")!.removeAttribute("ssr");
+
+    morph(
+      `<main>${island('{"h":"B"}', counter("0", "B"), "ssr").replace("/Counter.jsx", "/Other.jsx")}</main>`,
+    );
+
+    const replaced = document.querySelector("astro-island")!;
+    expect(replaced.getAttribute("component-url")).toBe("/Other.jsx");
+    expect(replaced.hasAttribute("ssr")).toBe(true);
+  });
+
+  it("hands unrendered slots back to the island before new props", () => {
+    // Hydration removed the template of the slot the component didn't render.
+    document.body.innerHTML = `<main>${island('{"h":"A"}', counter("2", "A"))}</main>`;
+    const live = document.querySelector("astro-island")!;
+    const template = `<template data-astro-template="">Hidden</template>`;
+
+    morph(`<main>${island('{"h":"B"}', counter("0", "B") + template, "ssr")}</main>`);
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.getAttribute("props")).toBe('{"h":"B"}');
+    expect(live.querySelector("template[data-astro-template]")!.innerHTML).toBe("Hidden");
+  });
+
+  it("renders again when an unrendered slot can't be compared yet", () => {
+    document.body.innerHTML = `<main>${island('{"h":"A"}', counter("2", "A"))}</main>`;
+    const live = document.querySelector("astro-island")!;
+    const template = `<template data-astro-template="">Changed</template>`;
+
+    morph(`<main>${island('{"h":"A"}', counter("0", "A") + template, "ssr")}</main>`);
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.hasAttribute("ssr")).toBe(true);
+    expect(live.querySelector("template[data-astro-template]")!.innerHTML).toBe("Changed");
+    expect(live.querySelector("pre")!.textContent).toBe("2");
+  });
+
   it("compares slots against the last server render, not the hydrated DOM", () => {
     const nested = (extra: string, count: string) =>
       `<astro-island component-url="/Nested.jsx" props="{}" ${extra}><b>${count}</b></astro-island>`;
     const outer = (props: string, extra: string, count: string) =>
       island(props, `<div><astro-slot>${nested(extra, count)}</astro-slot></div>`, extra);
-    document.body.innerHTML = `<main>${outer('{"h":"A"}', "", "0")}</main>`;
-
-    // First update: no server record yet, and the nested island's DOM is the
-    // server's, so the outer island is kept.
-    morph(`<main>${outer('{"h":"B"}', "ssr", "0")}</main>`);
+    // Both islands hydrated, and the nested one changed its own DOM.
+    document.body.innerHTML = `<main>${outer('{"h":"A"}', "", "5")}</main>`;
     const live = document.querySelector("astro-island")!;
+
+    // First update: no server record yet, so the live slots are compared,
+    // without the nested island's hydration changes.
+    morph(`<main>${outer('{"h":"B"}', "ssr", "0")}</main>`);
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.querySelector("b")!.textContent).toBe("5");
     live.removeAttribute("ssr");
-    // The nested island hydrates and changes its own DOM.
-    live.querySelector("astro-island")!.removeAttribute("ssr");
-    live.querySelector("b")!.textContent = "5";
 
     morph(`<main>${outer('{"h":"C"}', "ssr", "0")}</main>`);
 

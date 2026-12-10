@@ -91,7 +91,8 @@ export const useStoryblokClient = (): StoryblokRegisteredClient => {
 /**
  * Calls `callback` with the story the Visual Editor sends while it is being
  * edited, if the page is the Visual Editor preview of the story with this `id`.
- * Saving or publishing reloads the page, unless `options.onChange` is set.
+ * Saving or publishing reloads the page, unless every active subscription on
+ * the page sets `options.onChange`.
  *
  * @typeParam TStory - The story type to type the edited story's `content` by,
  *   such as `StoryblokStory` or a schema's `Story`.

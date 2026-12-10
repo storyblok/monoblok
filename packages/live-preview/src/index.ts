@@ -9,8 +9,12 @@ export type {
   LivePreviewHandlerOptions,
   LivePreviewUpdateContext,
 } from "./create-live-preview-handler";
-export { morphStoryblokDom } from "./dom/morph-storyblok-dom";
-export type { DomMorphOptions, DomMorphResult } from "./dom/morph-storyblok-dom";
+export { captureServerAttributes, morphStoryblokDom } from "./dom/morph-storyblok-dom";
+export type {
+  DomMorphOptions,
+  DomMorphResult,
+  ServerAttributeSnapshot,
+} from "./dom/morph-storyblok-dom";
 export { loadStoryblokBridge } from "./load-storyblok-bridge";
 export { onStoryblokEditorEvent } from "./on-storyblok-editor-event";
 export type {

@@ -59,6 +59,7 @@ bridge doesn’t cover.
 | [`onStoryblokEditorEvent`](#onstoryblokeditorevent)     | Subscribes to story updates. For reactive frameworks.                     |
 | [`createLivePreviewHandler`](#createlivepreviewhandler) | Morphs server-rendered updates into the page. For server-rendered apps.   |
 | [`morphStoryblokDom`](#morphstoryblokdom)               | Morphs a new server-rendered DOM tree into the current one.               |
+| [`captureServerAttributes`](#captureserverattributes)   | Records the attributes of the server render for `morphStoryblokDom`.      |
 | [`loadStoryblokBridge`](#loadstoryblokbridge)           | Loads the Preview Bridge and constructs a new, unshared instance.         |
 | [`storyblokEditable`](#storyblokeditable)               | Returns the attributes that make a block selectable in the Visual Editor. |
 | [`editableField`](#editablefield)                       | Returns the attribute that makes a field selectable in the Visual Editor. |
@@ -372,13 +373,58 @@ caching it.
 | `keyAttribute`              | Attribute that matches the same block across both trees. Defaults to `"data-blok-uid"`.                              | `string`                                              |
 | `focusedAttribute`          | Attribute that marks the focused block. Defaults to `"data-blok-focused"`.                                           | `string`                                              |
 | `preserveStateAttribute`    | Attribute that marks a subtree to skip entirely, for example a hydrated island. Defaults to `"data-preserve-state"`. | `string`                                              |
-| `preserveElementAttributes` | Keeps the current attributes of every matched element instead of applying new ones. Defaults to `false`.             | `boolean`                                             |
+| `preserveElementAttributes` | Keeps attribute changes made in the browser since the last server render. Defaults to `false`.                       | `boolean`                                             |
 | `onBeforeElUpdated`         | Extra update policy, applied after the default one. Return `false` to skip an element.                               | `(fromEl: Element, toEl: Element) => boolean \| void` |
+
+#### Attribute changes
+
+With `preserveElementAttributes`, the function compares each element with its last server render:
+
+- Attributes that a script or user changed, added, or removed in the browser keep their browser
+  value, for example an open `<details>` element or a class that a carousel adds.
+- Attributes that changed only in the server render take the new value, so attributes derived from
+  fields, such as `class`, `src`, or `data-*`, update as the editor types.
+- `class` merges per class name, and `style` merges per CSS property.
+- When both the browser and the server render changed any other attribute, the browser value wins.
+- An attribute removed in the browser stays removed, unless the server render changed it too.
+
+After each update, the function records the new render as the server render. Before the first
+update, it uses the attributes that `captureServerAttributes()` recorded. For an element without a
+record, it assumes the element matches the server render, so the first update keeps none of its
+browser changes. `createLivePreviewHandler()` records the page when you create it with
+`morph.preserveElementAttributes`. When you call `morphStoryblokDom()` directly, call
+`captureServerAttributes()` first.
+
+To keep a whole element and its children unchanged, use `preserveStateAttribute` instead.
 
 #### Return value
 
 `morphStoryblokDom()` returns a `DomMorphResult` with one field, `scope`: `"focused"` when the
 function morphed only the focused block, or `"root"` when it morphed the full root.
+
+### `captureServerAttributes()`
+
+Records the attributes of `root` and its descendants as the server render. `morphStoryblokDom()`
+compares against this record with `preserveElementAttributes`.
+
+```ts
+function captureServerAttributes(root: Element, snapshot?: ServerAttributeSnapshot): void;
+```
+
+```ts
+import { captureServerAttributes } from "@storyblok/live-preview";
+
+captureServerAttributes(document.body);
+```
+
+Call `captureServerAttributes()` while the page still matches the server render, before client
+scripts change it. The function treats attributes that scripts set before the call as part of the
+server render, and the first update resets them.
+
+To use attributes recorded earlier, for example by an inline script that runs before the page’s
+scripts, pass a `snapshot`. A `WeakMap<Element, Map<string, string>>` works as a snapshot. The
+function records elements that are missing from `snapshot` as they are now. Elements that already
+have a record keep it.
 
 ### `loadStoryblokBridge()`
 
@@ -475,6 +521,7 @@ function isBrowser(): boolean;
 | `LivePreviewUpdateContext`       | Argument of the `update` option: `{ story, signal }`.                                          |
 | `DomMorphOptions`                | Options for `morphStoryblokDom()`.                                                             |
 | `DomMorphResult`                 | Return value of `morphStoryblokDom()`.                                                         |
+| `ServerAttributeSnapshot`        | Attributes recorded per element for `captureServerAttributes()`: `{ get(element) }`.           |
 | `BridgeParams`                   | Preview Bridge options, re-exported from `@storyblok/preview-bridge`.                          |
 | `Story`, `Block`, `BlockContent` | Content Delivery API story and block types.                                                    |
 

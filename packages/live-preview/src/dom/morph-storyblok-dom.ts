@@ -29,8 +29,14 @@ export type DomMorphOptions = {
   /**
    * Keep attributes the client changed since the last server render (an
    * opened `<details>`, a class added by a script). Attributes it didn't
-   * touch still follow the next render. `class` is merged per class name;
-   * for any other attribute both sides changed, the client wins.
+   * touch still follow the next render. `class` is merged per class name and
+   * `style` per declaration; for any other attribute both sides changed, the
+   * client wins.
+   *
+   * The first update compares against the attributes recorded by
+   * `captureServerAttributes`. An element without a record is assumed to
+   * match the server render, so client changes made before the first update
+   * are only kept if they were recorded first.
    *
    * Off by default. To freeze a whole subtree (e.g. a framework island), use
    * `preserveStateAttribute` instead.
@@ -131,7 +137,7 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
   if (currentRoot.isEqualNode(nextRoot)) {
     if (options.preserveElementAttributes) {
       // The server now renders what the client shows: that's the new base.
-      captureServerAttributes(currentRoot, true);
+      recordServerAttributes(currentRoot, (element) => readAttributes(element), true);
     }
     return;
   }
@@ -262,21 +268,42 @@ function preserveInteractiveState(fromEl: Element, toEl: Element): void {
 const INTERACTIVE_STATE_ATTRIBUTES = new Set(["value", "checked", "selected"]);
 
 /** Each live element's attributes as the server last rendered them: the base of the merge in `preserveClientAttributes`. */
-const serverAttributes = new WeakMap<Element, Map<string, string>>();
+const serverAttributes = new WeakMap<Element, ReadonlyMap<string, string>>();
 
 function readAttributes(element: Element): Map<string, string> {
   return new Map(Array.from(element.attributes, (attribute) => [attribute.name, attribute.value]));
 }
 
 /**
- * Records the attributes of `root` and its descendants as the server render,
- * so client changes made before the first update are kept. Call it while the
- * DOM still matches the server render.
+ * Attributes of each element as the server rendered it, keyed by attribute
+ * name. A `WeakMap<Element, Map<string, string>>` fits.
  */
-export function captureServerAttributes(root: Element, overwrite = false): void {
+export type ServerAttributeSnapshot = {
+  get: (element: Element) => ReadonlyMap<string, string> | undefined;
+};
+
+/**
+ * Records the attributes of `root` and its descendants as the server render,
+ * the base `preserveElementAttributes` compares the client against. Call it
+ * before client scripts change the DOM: attributes they set before the call
+ * count as server-rendered and are reset by the first update.
+ *
+ * `snapshot` supplies attributes recorded earlier, for example by an inline
+ * script that runs before the page's scripts. Elements missing from it are
+ * recorded as they are now. Elements that already have a record keep it.
+ */
+export function captureServerAttributes(root: Element, snapshot?: ServerAttributeSnapshot): void {
+  recordServerAttributes(root, (element) => snapshot?.get(element) ?? readAttributes(element));
+}
+
+function recordServerAttributes(
+  root: Element,
+  read: (element: Element) => ReadonlyMap<string, string>,
+  overwrite = false,
+): void {
   for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
     if (overwrite || !serverAttributes.has(element)) {
-      serverAttributes.set(element, readAttributes(element));
+      serverAttributes.set(element, read(element));
     }
   }
 }
@@ -287,8 +314,12 @@ function preserveClientAttributes(fromEl: Element, toEl: Element, keyAttribute: 
   if (fromEl.getAttribute(keyAttribute) !== toEl.getAttribute(keyAttribute)) {
     return;
   }
+  const isStyleMerged = hasStyle(fromEl) && hasStyle(toEl);
   const isMergeable = (name: string) =>
-    name !== keyAttribute && name !== "class" && !INTERACTIVE_STATE_ATTRIBUTES.has(name);
+    name !== keyAttribute &&
+    name !== "class" &&
+    !(name === "style" && isStyleMerged) &&
+    !INTERACTIVE_STATE_ATTRIBUTES.has(name);
   // No stored render: assume no client changes, so the next render applies as is.
   const base = serverAttributes.get(fromEl) ?? readAttributes(fromEl);
 
@@ -317,6 +348,73 @@ function preserveClientAttributes(fromEl: Element, toEl: Element, keyAttribute: 
       toEl.classList.remove(className);
     }
   });
+  removeIfEmpty(toEl, "class");
+
+  if (isStyleMerged) {
+    preserveClientStyle(fromEl, toEl, base.get("style"));
+  }
+}
+
+type StyledElement = Element & ElementCSSInlineStyle;
+
+function hasStyle(element: Element): element is StyledElement {
+  return "style" in element;
+}
+
+/**
+ * Merged per declaration, like `class`: a property a script animates (`opacity`,
+ * `transform`) doesn't block a field-derived one (`background-color`).
+ */
+function preserveClientStyle(
+  fromEl: StyledElement,
+  toEl: StyledElement,
+  baseStyle: string | undefined,
+): void {
+  if ((fromEl.getAttribute("style") ?? undefined) === baseStyle) {
+    return;
+  }
+  const base = readStyle(fromEl.ownerDocument, baseStyle);
+  const client = readStyle(fromEl.ownerDocument, fromEl.getAttribute("style") ?? undefined);
+
+  client.forEach((declaration, property) => {
+    if (base.get(property) !== declaration) {
+      const [value, priority] = declaration.split(PRIORITY_SEPARATOR);
+      toEl.style.setProperty(property, value, priority);
+    }
+  });
+  base.forEach((declaration, property) => {
+    if (!client.has(property) && readDeclaration(toEl.style, property) === declaration) {
+      toEl.style.removeProperty(property);
+    }
+  });
+  removeIfEmpty(toEl, "style");
+}
+
+/** Separates a declaration's value from its priority (`important`); can't occur in either. */
+const PRIORITY_SEPARATOR = "\u0000";
+
+function readDeclaration(style: CSSStyleDeclaration, property: string): string {
+  return `${style.getPropertyValue(property)}${PRIORITY_SEPARATOR}${style.getPropertyPriority(property)}`;
+}
+
+/** Each longhand property of a `style` attribute, mapped to its value and priority. */
+function readStyle(document: Document, style: string | undefined): Map<string, string> {
+  const declarations = new Map<string, string>();
+  if (!style) {
+    return declarations;
+  }
+  const element = document.createElement("div");
+  element.setAttribute("style", style);
+  for (const property of Array.from(element.style)) {
+    declarations.set(property, readDeclaration(element.style, property));
+  }
+  return declarations;
+}
+
+function removeIfEmpty(element: Element, name: string): void {
+  if (element.getAttribute(name)?.trim() === "") {
+    element.removeAttribute(name);
+  }
 }
 
 /** Escapes a value for interpolation into an attribute-value CSS selector. */

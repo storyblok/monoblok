@@ -61,6 +61,34 @@ describe("createPreviewHandler", () => {
     expect(after.querySelector("p")?.textContent).toBe("Updated content");
   });
 
+  it("hands new props to a hydrated island on every update, not only the first", async () => {
+    vi.useFakeTimers();
+    const island = (props: string, ssr = "") =>
+      `<main data-blok-uid="main"><astro-island uid="u" component-url="/Counter.jsx" component-export="default" renderer-url="/react.js" client="load" props='${props}' ${ssr}><pre>2</pre></astro-island></main>`;
+    // Hydrated: the renderer removed `ssr`.
+    document.body.innerHTML = island('{"h":"0"}');
+    const handler = createPreviewHandler({ debounceMs: 0 });
+    const live = document.querySelector("astro-island")!;
+
+    for (const headline of ["1", "2", "3"]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(new Response(island(`{"h":"${headline}"}`, "ssr"))),
+      );
+      await handler.handle({
+        action: "input",
+        story: { id: 1, content: { component: "page", _uid: "1" } },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(document.querySelector("astro-island")).toBe(live);
+      expect(live.getAttribute("props")).toBe(`{"h":"${headline}"}`);
+      expect(live.querySelector("pre")!.textContent).toBe("2");
+      // The renderer re-renders the island and removes `ssr` again.
+      live.removeAttribute("ssr");
+    }
+  });
+
   it("unmounts the framework of an island the update removed", async () => {
     vi.useFakeTimers();
     document.body.innerHTML = `<main data-blok-uid="main"><astro-island component-url="/Counter.jsx"></astro-island></main>`;

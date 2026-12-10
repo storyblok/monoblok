@@ -153,11 +153,10 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
       // Read before `preserveClientAttributes` writes client state onto `toEl`.
       const nextServerAttributes = readAttributes(toEl);
       preserveClientAttributes(fromEl, toEl, options.keyAttribute);
-      const shouldUpdate = options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
-      if (shouldUpdate !== false) {
-        serverAttributes.set(fromEl, nextServerAttributes);
-      }
-      return shouldUpdate;
+      // Recorded even when the hook skips the element: a hook that applies the
+      // render itself (e.g. new island props) must not look like client state.
+      serverAttributes.set(fromEl, nextServerAttributes);
+      return options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
     },
     onNodeAdded: (node) => {
       if (options.preserveElementAttributes && node.nodeType === ELEMENT_NODE) {

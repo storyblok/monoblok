@@ -572,9 +572,13 @@ Without them, the first render receives UUIDs, while live updates receive storie
 ### Typed updates
 
 `useStoryblok()` types live updates the same way as the fetched story. The Visual Editor doesn’t
-guarantee that its updates match the Content Delivery API’s shape. For example, a block the editor
-just added can miss fields that the published content has. Handle missing fields in block
-components, even when the types mark them as present.
+guarantee that its updates match the Content Delivery API’s shape:
+
+- Without `inlineRelations` or `inlineLinks`, the types describe relations as UUIDs and links
+  without their story, but live updates contain story objects. Create the client with both options
+  when a page resolves relations or links, as [Relations and links](#relations-and-links) shows.
+- A block the editor just added can miss fields that the published content has. Handle missing
+  fields in block components, even when the types mark them as present.
 
 ## TypeScript
 

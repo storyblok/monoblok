@@ -1,10 +1,16 @@
 import type { LivePreviewHandler, Story } from "@storyblok/live-preview";
-import { createLivePreviewHandler } from "@storyblok/live-preview";
+import { captureServerAttributes, createLivePreviewHandler } from "@storyblok/live-preview";
 import { getNewHTMLBody } from "./get-new-html-body";
 import { unmountDetachedIslands, updateIsland } from "./islands";
 
 const LIVE_PREVIEW_UPDATING_EVENT = "storyblok-live-preview-updating";
 const LIVE_PREVIEW_UPDATED_EVENT = "storyblok-live-preview-updated";
+/**
+ * Window property holding the attributes `<StoryblokPreview liveUpdate />`
+ * recorded with an inline script, before the page's scripts ran. Keep it in
+ * sync with `StoryblokPreview.astro`.
+ */
+export const SERVER_ATTRIBUTES_KEY = "__storyblokServerAttributes";
 
 /**
  * Creates Storyblok's live-preview handler for Astro's server-rendered pages.
@@ -16,6 +22,10 @@ export function createPreviewHandler(
   options: { debounceMs?: number } = {},
 ): LivePreviewHandler<Story> {
   let islands: Element[] = [];
+  // Scripts that ran since the page loaded (a carousel's setup) changed the
+  // DOM: their attributes are client state, not part of the server render.
+  const snapshot: unknown = Reflect.get(window, SERVER_ATTRIBUTES_KEY);
+  captureServerAttributes(document.body, snapshot instanceof WeakMap ? snapshot : undefined);
   return createLivePreviewHandler({
     currentRoot: () => document.body,
     update: ({ story, signal }) => getNewHTMLBody(story, signal),

@@ -1,0 +1,27 @@
+---
+import { StoryblokPreview } from "@storyblok/astro";
+
+// Fixture for e2e/script-widget-live-update.spec.ts: widgets that a page script
+// sets up on load, one before and one after `<StoryblokPreview>`.
+export const prerender = false;
+---
+
+<html lang="en">
+  <body>
+    <main data-blok-uid="main">
+      <section id="before" class="carousel"><h2>Old headline</h2></section>
+      <script>
+        const before = document.querySelector("#before")!;
+        before.classList.add("is-initialized");
+        before.setAttribute("aria-roledescription", "carousel");
+      </script>
+      <StoryblokPreview liveUpdate />
+      <section id="after" class="carousel"><h2>Old headline</h2></section>
+      <script>
+        const after = document.querySelector("#after")!;
+        after.classList.add("is-initialized");
+        after.setAttribute("aria-roledescription", "carousel");
+      </script>
+    </main>
+  </body>
+</html>

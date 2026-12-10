@@ -20,6 +20,48 @@ if (import.meta.env.DEV && liveUpdate && Astro.isPrerendered) {
   data-debounce-ms={debounceMs}
   data-live-update={liveUpdate ? "" : undefined}></storyblok-preview>
 
+{
+  /*
+   * Records each element's attributes before the page's scripts change them
+   * (a carousel adding classes and ARIA), so live updates keep those changes as
+   * client state. The classic script records what's parsed so far; module
+   * scripts run in document order after parsing, so the module one records the
+   * rest before any later module script runs. Read by `preview-handler.ts`
+   * (`SERVER_ATTRIBUTES_KEY`); only active inside the Visual Editor.
+   */
+  liveUpdate && (
+    <>
+      <script is:inline>
+        (() => {
+          const params = new URLSearchParams(location.search);
+          const isInEditor = ["_storyblok", "_storyblok_c", "_storyblok_tk[space_id]"].every(
+            (param) => params.has(param),
+          );
+          if (!isInEditor) {
+            return;
+          }
+          // Kept across `<ClientRouter />` navigations, which run this script again.
+          const snapshot = (window.__storyblokServerAttributes ??= new WeakMap());
+          window.__storyblokCaptureServerAttributes = () => {
+            for (const element of document.querySelectorAll("*")) {
+              if (!snapshot.has(element)) {
+                snapshot.set(
+                  element,
+                  new Map(Array.from(element.attributes, (attribute) => [attribute.name, attribute.value])),
+                );
+              }
+            }
+          };
+          window.__storyblokCaptureServerAttributes();
+        })();
+      </script>
+      <script is:inline type="module">
+        window.__storyblokCaptureServerAttributes?.();
+      </script>
+    </>
+  )
+}
+
 <script>
   import { isInEditor, onStoryblokEditorEvent } from '@storyblok/live-preview';
   import type { LivePreviewHandler, Story } from '@storyblok/live-preview';

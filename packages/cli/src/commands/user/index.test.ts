@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { userCommand } from "./";
 import { getUser } from "./actions";
 import { session } from "../../session";
-import { OAuthLoginEndedError } from "../../lib/oauth/token-provider";
 import { loggedOutSessionState } from "../../../test/setup";
 import type { User } from "../../types";
 
@@ -90,18 +89,6 @@ describe("userCommand", () => {
 
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("You are currently not logged in"),
-    );
-  });
-
-  it("should tell an OAuth user the login has ended instead of a generic error", async () => {
-    vi.mocked(getUser).mockRejectedValue(
-      new OAuthLoginEndedError("Your OAuth login was revoked or is no longer valid."),
-    );
-
-    await userCommand.parseAsync(["node", "test"]);
-
-    expect(console.error).toHaveBeenCalledWith(
-      expect.stringContaining("Your OAuth login was revoked or is no longer valid."),
     );
   });
 

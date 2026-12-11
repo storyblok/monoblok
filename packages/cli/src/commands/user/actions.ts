@@ -2,7 +2,6 @@ import chalk from "chalk";
 import type { ApiCredential } from "../../utils";
 import { getResponseStatus, handleAPIError, maskToken, toError } from "../../utils";
 import { createMapiClient } from "../../api";
-import { OAuthLoginEndedError } from "../../lib/oauth/token-provider";
 import type { RegionCode } from "../../constants";
 
 export type { User } from "../../types";
@@ -24,9 +23,6 @@ export const getUser = async (credential: string | ApiCredential, region: Region
 
     return data?.user;
   } catch (maybeError) {
-    if (maybeError instanceof OAuthLoginEndedError) {
-      throw maybeError;
-    }
     const error = toError(maybeError);
     const status = getResponseStatus(maybeError);
     const customMessage =

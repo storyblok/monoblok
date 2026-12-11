@@ -1,4 +1,4 @@
-import type { DomMorphOptions } from "./dom/morph-storyblok-dom";
+import type { DomMorphOptions, ServerAttributeSnapshot } from "./dom/morph-storyblok-dom";
 import type { LivePreviewStory } from "./on-storyblok-editor-event";
 import type { Story } from "./generated/types/story";
 
@@ -23,6 +23,12 @@ export type LivePreviewHandlerOptions<TStory extends Story> = {
   debounceMs?: number;
   /** DOM morphing behavior. */
   morph?: Omit<DomMorphOptions, "focusedElement">;
+  /**
+   * With `morph.mergeClientAttributes`, attributes recorded before the page's
+   * scripts changed them (see `captureServerAttributes`). Elements it doesn't
+   * cover are recorded as they are when the handler is created.
+   */
+  serverAttributes?: ServerAttributeSnapshot;
   /** Return false to cancel an update before calling `update`. */
   onBeforeUpdate?: (story: LivePreviewStory<TStory>) => boolean | void;
   /** Called after the next DOM tree has been applied. */
@@ -79,9 +85,15 @@ export function createLivePreviewHandler<TStory extends Story = Story>(
   let abortController: AbortController | null = null;
   let active = true;
 
-  if (options.morph?.preserveElementAttributes) {
-    // The page still matches the server render here.
-    captureServerAttributes(options.currentRoot());
+  if (options.morph?.mergeClientAttributes) {
+    // Not mounted yet in a JavaScript caller: without a record, the first
+    // update applies the server render as is.
+    const root: Element | null = options.currentRoot();
+    if (root) {
+      // Elements that already have a record (e.g. from a snapshot taken before
+      // page scripts ran) keep it.
+      captureServerAttributes(root, options.serverAttributes);
+    }
   }
 
   const cancelPendingUpdate = (): void => {

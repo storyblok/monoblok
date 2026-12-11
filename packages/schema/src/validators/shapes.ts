@@ -100,6 +100,8 @@ export interface SchemaBlockLike {
   tags?: readonly string[];
   /** Raw tag ids, the space-local escape hatch `tags` replaces. */
   internal_tag_ids?: readonly string[];
+  /** Raw component group uuid, the space-local escape hatch `folder` replaces. */
+  component_group_uuid?: string | null;
 }
 
 /** A datasource definition (`defineDatasource` result). */

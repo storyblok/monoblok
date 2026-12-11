@@ -1,14 +1,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { defineComponent, h, Suspense, withDirectives, resolveDirective } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 
-import { apiPlugin, StoryblokVue, useStoryblok, useStoryblokApi } from "../index";
-import type { SbVueSDKOptions } from "../types";
+import { createApiClient } from "@storyblok/api-client";
+
+import { StoryblokVue, useStoryblok, useStoryblokClient } from "../index";
+import type { StoryblokVueOptions } from "../types";
 
 const ACCESS_TOKEN = "OurklwV5XsDJTIE1NJaD2wtt";
 
-const install = (options: SbVueSDKOptions) =>
-  mount(() => h("div"), { global: { plugins: [[StoryblokVue, options]] } });
+/** Mounts a component that calls `useStoryblokClient()` in its setup. */
+const useClientIn = (options: StoryblokVueOptions) => {
+  let result: { client?: unknown; error?: unknown } = {};
+  const Probe = defineComponent(() => {
+    try {
+      result = { client: useStoryblokClient() };
+    } catch (error) {
+      result = { error };
+    }
+    return () => h("div");
+  });
+  mount(Probe, { global: { plugins: [[StoryblokVue, options]] } });
+  return result;
+};
 
 describe("StoryblokVue", () => {
   afterEach(() => {
@@ -16,10 +31,10 @@ describe("StoryblokVue", () => {
   });
 
   describe("v-editable", () => {
-    const renderEditable = (blok: Record<string, unknown>) => {
+    const renderEditable = (block: Record<string, unknown>) => {
       const Editable = defineComponent(() => {
         const editable = resolveDirective("editable")!;
-        return () => withDirectives(h("div", { "data-test": "editable" }), [[editable, blok]]);
+        return () => withDirectives(h("div", { "data-test": "editable" }), [[editable, block]]);
       });
       return mount(Editable, { global: { plugins: [StoryblokVue] } }).find("[data-test=editable]");
     };
@@ -34,7 +49,7 @@ describe("StoryblokVue", () => {
       expect(el.classes()).toContain("storyblok__outline");
     });
 
-    it("should add nothing to a blok without _editable data", () => {
+    it("should add nothing to a block without _editable data", () => {
       const el = renderEditable({});
 
       expect(el.attributes("data-blok-c")).toBeUndefined();
@@ -43,53 +58,73 @@ describe("StoryblokVue", () => {
     });
   });
 
-  describe("useStoryblokApi", () => {
-    it("should return a client when apiPlugin is used", () => {
-      install({ accessToken: ACCESS_TOKEN, use: [apiPlugin] });
+  describe("useStoryblokClient", () => {
+    it("should return the client passed to the plugin", () => {
+      const client = createApiClient({ accessToken: ACCESS_TOKEN });
 
-      expect(typeof useStoryblokApi().get).toBe("function");
+      expect(useClientIn({ client }).client).toBe(client);
     });
 
-    it("should log an error when no access token is provided", () => {
-      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should return the same client after `.withTypes()`", () => {
+      const client = createApiClient({ accessToken: ACCESS_TOKEN }).withTypes<{ blocks: never }>();
 
-      install({ use: [apiPlugin] });
-
-      expect(error).toHaveBeenCalledWith(
-        expect.stringContaining("You need to provide an access token"),
-      );
+      expect(useClientIn({ client }).client).toBe(client);
     });
 
-    it("should log an error when apiPlugin is not used", () => {
-      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should throw when the plugin has no client", () => {
+      expect(useClientIn({}).error).toMatchObject({
+        message: expect.stringContaining("useStoryblokClient() found no client"),
+      });
+    });
 
-      install({ accessToken: ACCESS_TOKEN });
-
-      expect(useStoryblokApi()).toBeNull();
-      expect(error).toHaveBeenCalledWith(
-        expect.stringContaining("You can't use useStoryblokApi if you're not loading apiPlugin"),
+    it("should throw when called outside a component's setup", () => {
+      expect(() => useStoryblokClient()).toThrow(
+        "useStoryblokClient() can only be called in a component's setup",
       );
     });
   });
 
   describe("useStoryblok", () => {
-    it("should log an error and return no story when apiPlugin is not used", async () => {
-      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const loadStory = async (options: StoryblokVueOptions, { slug = "home" } = {}) => {
       let story: Awaited<ReturnType<typeof useStoryblok>> | undefined;
+      let error: unknown;
       const Story = defineComponent(async () => {
-        story = await useStoryblok("home");
+        try {
+          story = await useStoryblok(slug, { version: "draft" });
+        } catch (caught) {
+          error = caught;
+        }
         return () => h("div");
       });
 
       mount(() => h(Suspense, null, { default: () => h(Story) }), {
-        global: { plugins: [[StoryblokVue, { accessToken: ACCESS_TOKEN }]] },
+        global: { plugins: [[StoryblokVue, options]] },
       });
       await flushPromises();
+      return { story, error };
+    };
 
-      expect(story?.value).toBeNull();
-      expect(error).toHaveBeenCalledWith(
-        expect.stringContaining("You can't use useStoryblok if you're not loading apiPlugin"),
-      );
+    it("should fetch the story with the plugin's client", async () => {
+      const client = createApiClient({ accessToken: ACCESS_TOKEN });
+      const get: MockInstance = vi
+        .spyOn(client.stories, "get")
+        // @ts-expect-error -- useStoryblok only reads `data.story`
+        .mockResolvedValue({ data: { story: { id: 1, slug: "home", content: {} } } });
+
+      const { story } = await loadStory({ client });
+
+      expect(get).toHaveBeenCalledWith("home", {
+        query: { version: "draft" },
+        throwOnError: true,
+      });
+      expect(story?.value).toMatchObject({ id: 1, slug: "home" });
+    });
+
+    it("should throw when the plugin has no client", async () => {
+      const { story, error } = await loadStory({});
+
+      expect(story).toBeUndefined();
+      expect(error).toMatchObject({ message: expect.stringContaining("found no client") });
     });
   });
 });

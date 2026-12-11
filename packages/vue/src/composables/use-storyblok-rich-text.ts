@@ -1,4 +1,4 @@
-import BlokRenderer from "../components/BlokRenderer";
+import BlockRenderer from "../components/BlockRenderer";
 import {
   createRichTextRenderer,
   type StoryblokVueRichTextRenderContext,
@@ -32,7 +32,7 @@ import {
  * </script>
  *
  * <template>
- *   <component :is="render(blok.articleContent)" />
+ *   <component :is="render(block.articleContent)" />
  * </template>
  * ```
  */
@@ -40,7 +40,7 @@ export function useStoryblokRichText(props: StoryblokVueRichTextRenderContext) {
   return createRichTextRenderer({
     optimizeImage: props.optimizeImage,
     components: {
-      blok: BlokRenderer,
+      blok: BlockRenderer,
       ...props.components,
     },
   });

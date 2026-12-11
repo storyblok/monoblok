@@ -1,160 +1,118 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
-import { defineComponent, h, nextTick, ref } from "vue";
+import { defineComponent, h, ref, resolveComponent } from "vue";
 import type { Component } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 
-import { StoryblokComponent, StoryblokVue } from "../index";
-import type { SbBlokData, SbVueSDKOptions } from "../types";
-import CustomFallback from "./components/CustomFallback.vue";
-import FeaturedPosts from "./components/FeaturedPosts.vue";
-import Teaser from "./components/Teaser.vue";
+import type { StoryblokBlockData, StoryblokVueOptions } from "../types";
 
-const renderBlok = async (
-  blok: SbBlokData,
-  {
-    components = {},
-    options = {},
-  }: { components?: Record<string, Component>; options?: SbVueSDKOptions } = {},
-) => {
-  const wrapper = mount(() => h(StoryblokComponent, { blok }), {
-    global: { plugins: [[StoryblokVue, options]], components },
-  });
-  await flushPromises();
-  return wrapper;
-};
+const blok: StoryblokBlockData = { _uid: "1", component: "teaser" };
 
-const blok = (component: string): SbBlokData => ({ _uid: "1", component });
+const LegacyTeaser = defineComponent({
+  props: { blok: { type: Object, required: true } },
+  setup: (props) => () =>
+    h("article", { "data-test": "legacy-teaser" }, String(props.blok.component)),
+});
 
-describe("StoryblokComponent", () => {
-  let error: MockInstance<typeof console.error>;
+describe("StoryblokComponent (deprecated)", () => {
+  // The deprecation warning is logged once per module, so each test loads a
+  // fresh copy of the SDK.
+  let sdk: typeof import("../index");
+  let warn: MockInstance<typeof console.warn>;
 
-  beforeEach(() => {
-    error = vi.spyOn(console, "error").mockImplementation(() => {});
+  beforeEach(async () => {
+    vi.resetModules();
+    sdk = await import("../index");
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  describe("when the component is not registered", () => {
-    it("should render nothing and suggest the PascalCase name", async () => {
-      const wrapper = await renderBlok(blok("featured_posts"));
+  const render = async (
+    renderFn: () => ReturnType<typeof h>,
+    {
+      components = {},
+      options = {},
+    }: { components?: Record<string, Component>; options?: StoryblokVueOptions } = {},
+  ) => {
+    const wrapper = mount(renderFn, {
+      global: { plugins: [[sdk.StoryblokVue, options]], components },
+    });
+    await flushPromises();
+    return wrapper;
+  };
 
-      expect(wrapper.find("[data-test=featured-posts]").exists()).toBe(false);
-      expect(error).toHaveBeenCalledWith(
-        'Component could not be found for blok "featured_posts"! Register it as "FeaturedPosts": app.component("FeaturedPosts", FeaturedPosts) in Vue, or a storyblok/FeaturedPosts.vue file in Nuxt.',
-      );
+  it("should pass the block to the registered component as `blok`", async () => {
+    const wrapper = await render(() => h(sdk.StoryblokComponent, { blok }), {
+      components: { Teaser: LegacyTeaser },
     });
 
-    it("should suggest the raw name when the PascalCase name is not a valid identifier", async () => {
-      await renderBlok(blok("teaser_"));
-
-      expect(error).toHaveBeenCalledWith(
-        'Component could not be found for blok "teaser_"! Register it as "teaser_": app.component("teaser_", YourComponent) in Vue.',
-      );
-    });
-
-    it("should report a blok named like StoryblokComponent as missing instead of rendering itself", async () => {
-      await renderBlok(blok("storyblok_component"));
-
-      expect(error).toHaveBeenCalledWith(
-        expect.stringContaining('Component could not be found for blok "storyblok_component"!'),
-      );
-    });
-
-    it("should render the fallback for a blok named like StoryblokComponent", async () => {
-      const wrapper = await renderBlok(blok("storyblok_component"), {
-        options: { enableFallbackComponent: true },
-      });
-
-      await vi.waitFor(() => expect(wrapper.find(".fallback-component").exists()).toBe(true));
-    });
+    expect(wrapper.find("[data-test=legacy-teaser]").text()).toBe("teaser");
   });
 
-  describe("name resolution", () => {
-    it.each([
-      ["PascalCase", "FeaturedPosts"],
-      ["kebab-case", "featured-posts"],
-      ["raw underscored", "featured_posts"],
-    ])("should render a component registered under the %s name", async (_, name) => {
-      const wrapper = await renderBlok(blok("featured_posts"), {
-        components: { [name]: FeaturedPosts },
-      });
-
-      expect(wrapper.find("[data-test=featured-posts]").text()).toBe("FeaturedPosts works");
-      expect(error).not.toHaveBeenCalled();
+  it("should pass the block as `block` to a component that declares `block`", async () => {
+    const Renamed = defineComponent({
+      props: { block: { type: Object, required: true } },
+      setup: (props) => () =>
+        h("article", { "data-test": "renamed-teaser" }, String(props.block.component)),
     });
+    const wrapper = await render(() => h(sdk.StoryblokComponent, { blok }), {
+      components: { Teaser: Renamed },
+    });
+
+    const article = wrapper.find("[data-test=renamed-teaser]");
+    expect(article.text()).toBe("teaser");
+    expect(article.attributes()).not.toHaveProperty("blok");
   });
 
-  describe("fallback component", () => {
-    it("should render the default fallback when enableFallbackComponent is true", async () => {
-      const wrapper = await renderBlok(blok("featured_posts"), {
-        options: { enableFallbackComponent: true },
-      });
-
-      // The default fallback is an async component, so it renders after a few ticks.
-      await vi.waitFor(() =>
-        expect(wrapper.find(".fallback-component").text()).toContain(
-          "Component could not be found for blok featured_posts! Is it configured correctly?",
-        ),
-      );
+  it("should be registered globally by the plugin", async () => {
+    const wrapper = await render(() => h(resolveComponent("StoryblokComponent"), { blok }), {
+      components: { Teaser: LegacyTeaser },
     });
 
-    it("should prefer the registered component over the fallback", async () => {
-      const wrapper = await renderBlok(blok("featured_posts"), {
-        components: { FeaturedPosts },
-        options: { enableFallbackComponent: true },
-      });
-
-      expect(wrapper.find("[data-test=featured-posts]").exists()).toBe(true);
-      expect(wrapper.find(".fallback-component").exists()).toBe(false);
-    });
-
-    it("should render the custom fallback component", async () => {
-      const wrapper = await renderBlok(blok("teaser"), {
-        components: { CustomFallback },
-        options: { enableFallbackComponent: true, customFallbackComponent: "CustomFallback" },
-      });
-
-      expect(wrapper.find("[data-test=custom-fallback]").text()).toBe("Custom fallback for teaser");
-    });
-
-    it("should not render the custom fallback when enableFallbackComponent is false", async () => {
-      const wrapper = await renderBlok(blok("teaser"), {
-        components: { CustomFallback },
-        options: { enableFallbackComponent: false, customFallbackComponent: "CustomFallback" },
-      });
-
-      expect(wrapper.find("[data-test=custom-fallback]").exists()).toBe(false);
-      expect(error).toHaveBeenCalledWith(
-        expect.stringContaining('Component could not be found for blok "teaser"!'),
-      );
-    });
-
-    it("should log an error when the custom fallback is not registered", async () => {
-      await renderBlok(blok("teaser"), {
-        options: { enableFallbackComponent: true, customFallbackComponent: "CustomFallback" },
-      });
-
-      expect(error).toHaveBeenCalledWith(
-        'Is the Fallback component "CustomFallback" registered properly?',
-      );
-    });
+    expect(wrapper.find("[data-test=legacy-teaser]").exists()).toBe(true);
   });
 
-  it("should render the new component when the blok's component changes", async () => {
-    const current = ref(blok("featured_posts"));
-    const Switching = defineComponent(() => () => h(StoryblokComponent, { blok: current.value }));
-    const wrapper = mount(Switching, {
-      global: { plugins: [StoryblokVue], components: { FeaturedPosts, Teaser } },
+  it("should log a deprecation warning once", async () => {
+    await render(() => [h(sdk.StoryblokComponent, { blok }), h(sdk.StoryblokComponent, { blok })], {
+      components: { Teaser: LegacyTeaser },
     });
-    expect(wrapper.find("[data-test=featured-posts]").exists()).toBe(true);
 
-    current.value = { _uid: "2", component: "teaser" };
-    await nextTick();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("`StoryblokComponent` is deprecated"),
+    );
+  });
 
-    expect(wrapper.find("[data-test=teaser]").exists()).toBe(true);
-    expect(wrapper.find("[data-test=featured-posts]").exists()).toBe(false);
+  it("should expose the rendered component's ref", async () => {
+    const componentRef = ref<{ value?: unknown }>();
+    await render(() => h(sdk.StoryblokComponent, { blok, ref: componentRef }), {
+      components: { Teaser: LegacyTeaser },
+    });
+
+    expect(componentRef.value?.value).toBeTruthy();
+  });
+
+  it("should render the default fallback for an unregistered block", async () => {
+    const wrapper = await render(() => h(sdk.StoryblokComponent, { blok }), {
+      options: { enableFallbackComponent: true },
+    });
+
+    await vi.waitFor(() =>
+      expect(wrapper.find(".fallback-component").text()).toContain(
+        "Component could not be found for block teaser!",
+      ),
+    );
+  });
+
+  it("should not render `StoryblokBlock` for a block named `storyblok_block`", async () => {
+    const wrapper = await render(() =>
+      h(sdk.StoryblokComponent, { blok: { component: "storyblok_block" } }),
+    );
+
+    expect(wrapper.html()).toBe("<!--v-if-->");
   });
 });

@@ -1,4 +1,4 @@
-import { apiPlugin, StoryblokVue } from "@storyblok/vue";
+import { StoryblokVue, createApiClient } from "@storyblok/vue";
 import { createApp } from "vue";
 import "./style.css";
 import App from "./App.vue";
@@ -12,8 +12,11 @@ import Teaser from "./components/Teaser.vue";
 const app = createApp(App);
 
 app.use(StoryblokVue, {
-  accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-  use: [apiPlugin],
+  client: createApiClient({
+    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
+    inlineRelations: true,
+    inlineLinks: true,
+  }),
   bridge: true,
 });
 

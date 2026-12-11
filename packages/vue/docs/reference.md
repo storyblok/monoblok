@@ -608,6 +608,7 @@ import type { Schema } from "./schema";
 export const storyblok = createApiClient({
   accessToken: "YOUR_ACCESS_TOKEN",
   inlineRelations: true,
+  inlineLinks: true,
 }).withTypes<Schema>();
 
 declare module "@storyblok/vue" {
@@ -625,7 +626,9 @@ The registered client type changes the following types:
   including its `resolve_relations` and `resolve_links` values.
 - The plugin’s `client` option accepts only a client of the registered type.
 
-Without a registered type, both functions use a client with untyped content.
+Without a registered type, both functions use a client without a schema. Each content field is then
+typed as a union of every field type, not as `any`, so code such as `story.content.body.map()` needs
+a schema or a type check first.
 
 Generate the `Schema` type and the types for block components with the
 [Storyblok CLI](https://www.storyblok.com/docs/tooling/cli/types/generate#types-for-the-new-sdk-architecture),

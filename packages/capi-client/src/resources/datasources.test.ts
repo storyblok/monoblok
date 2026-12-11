@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
 import { createApiClient } from "../index";
+import { redirectToCurrentCv } from "../../test/origin";
 
 const server = setupServer();
 
@@ -88,9 +89,11 @@ describe("datasources.get()", () => {
 
   it("should forward tracked cv to datasource requests", async () => {
     server.use(
-      http.get("https://api.storyblok.com/v2/cdn/links", () => {
-        return HttpResponse.json({ links: {}, cv: 42 });
-      }),
+      http.get(
+        "https://api.storyblok.com/v2/cdn/stories",
+        ({ request }) =>
+          redirectToCurrentCv(request, 42) ?? HttpResponse.json({ stories: [], cv: 42 }),
+      ),
       http.get(
         "https://api.storyblok.com/v2/cdn/datasources/*",
         ({ request }: { request: Request }) => {
@@ -106,10 +109,105 @@ describe("datasources.get()", () => {
       accessToken: "test-token",
     });
 
-    await client.links.list({ query: { version: "published" } });
+    await client.stories.list();
     const result = await client.datasources.get("123");
 
     expect(result.error).toBeUndefined();
     expect(result.data?.cv).toBe(42);
+  });
+});
+
+describe("datasources.list() and the content version", () => {
+  /**
+   * Redirects a story request to the current `cv` unless it carries it. Datasources are never
+   * redirected, so a request without a `cv` gets whatever was current when the edge first
+   * cached it.
+   */
+  const createCdn = () => {
+    const cdn = { cv: 2000, storyRequests: [] as URL[], datasourceRequests: 0 };
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories/:slug", ({ request }) => {
+        const url = new URL(request.url);
+        cdn.storyRequests.push(new URL(request.url));
+        if (url.searchParams.get("cv") !== String(cdn.cv)) {
+          url.searchParams.set("cv", String(cdn.cv));
+          return HttpResponse.redirect(url.toString(), 301);
+        }
+        return HttpResponse.json({
+          story: { id: 1, name: `story at ${cdn.cv}`, content: {} },
+          cv: cdn.cv,
+        });
+      }),
+      http.get("https://api.storyblok.com/v2/cdn/datasources", ({ request }) => {
+        cdn.datasourceRequests++;
+        // Without a cv, the copy the edge cached a week ago, before content was published. A
+        // URL with a cv was first cached once that cv existed.
+        const cv = Number(new URL(request.url).searchParams.get("cv")) || 1000;
+        return HttpResponse.json({ datasources: [], cv });
+      }),
+    );
+    return cdn;
+  };
+
+  it("should not learn the cv of a datasources response the edge cached long ago", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({ accessToken: "datasources-first" });
+
+    await client.datasources.list();
+    const story = await client.stories.get("home");
+
+    expect(story.data?.story.name).toBe("story at 2000");
+    expect(cdn.storyRequests[0]?.searchParams.has("cv")).toBe(false);
+  });
+
+  it("should not learn a datasources body cv when a custom fetch drops the response URL", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({
+      accessToken: "datasources-rebuilt",
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        return new Response(response.body, response);
+      },
+    });
+
+    await client.datasources.list();
+    await client.stories.get("home");
+
+    expect(cdn.storyRequests[0]?.searchParams.has("cv")).toBe(false);
+  });
+
+  it("should invalidate cached datasources when a publish is noticed", async () => {
+    const cdn = createCdn();
+    let spaceVersion = 2000;
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/spaces/me", () =>
+        HttpResponse.json({ space: { id: 1, name: "Space", version: spaceVersion } }),
+      ),
+    );
+    const client = createApiClient({ accessToken: "datasources-invalidation" });
+    await client.stories.get("home");
+    await client.spaces.get();
+    await client.datasources.list();
+    await client.datasources.list();
+    expect(cdn.datasourceRequests).toBe(1);
+
+    spaceVersion = 3000;
+    cdn.cv = 3000;
+    await client.spaces.get();
+    await client.datasources.list();
+
+    expect(cdn.datasourceRequests).toBe(2);
+  });
+
+  it("should cache datasources in an app that reads nothing else", async () => {
+    const cdn = createCdn();
+    const client = createApiClient({ accessToken: "datasources-only" });
+
+    await client.datasources.list();
+    await client.datasources.list();
+    await client.datasources.list({ query: { per_page: 10 } });
+    await client.datasources.list({ query: { per_page: 10 } });
+
+    expect(cdn.datasourceRequests).toBe(2);
   });
 });

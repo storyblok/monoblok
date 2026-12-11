@@ -5,6 +5,7 @@ import { createApiClient } from "../index";
 import type { CacheEntry, CacheProvider, ContentApiClient } from "../index";
 import { ClientError } from "../error";
 import { createMemoryCacheProvider } from "../utils/cache";
+import { redirectToCurrentCv } from "../../test/origin";
 
 const server = setupServer();
 
@@ -1022,37 +1023,30 @@ describe("cache and cv", () => {
     expect(requestCount).toBe(2);
   });
 
-  it("should flush cache when cv changes", async () => {
+  it("should refetch cached entries once a redirect reveals a newer cv", async () => {
+    let currentCv = 1;
     let requestCount = 0;
     server.use(
-      http.get("https://api.storyblok.com/v2/cdn/links", ({ request }: { request: Request }) => {
-        requestCount++;
+      http.get("https://api.storyblok.com/v2/cdn/stories", ({ request }) => {
+        // The edge holds only the current cv and redirects any other.
         const url = new URL(request.url);
-        const page = url.searchParams.get("page");
-
-        if (page === "2") {
-          return HttpResponse.json({ links: {}, cv: 2 });
+        if (url.searchParams.get("cv") !== String(currentCv)) {
+          url.searchParams.set("cv", String(currentCv));
+          return HttpResponse.redirect(url.toString(), 301);
         }
-
-        return HttpResponse.json({ links: {}, cv: 1 });
+        requestCount++;
+        return HttpResponse.json({ stories: [], cv: currentCv });
       }),
     );
     const client = createApiClient({
       accessToken: "test-token",
     });
 
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 1 },
-    });
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 1 },
-    });
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 2 },
-    });
-    await client.get("v2/cdn/links", {
-      query: { version: "published", page: 1 },
-    });
+    await client.stories.list({ query: { page: 1 } });
+    await client.stories.list({ query: { page: 1 } });
+    currentCv = 2; // content was published
+    await client.stories.list({ query: { page: 2 } });
+    await client.stories.list({ query: { page: 1 } });
 
     expect(requestCount).toBe(3);
   });
@@ -1477,7 +1471,11 @@ describe("cache provider compatibility", () => {
       http.get("https://api.storyblok.com/v2/cdn/spaces/me", () =>
         HttpResponse.json({ space: { id: 1, name: "Test", version: cv } }),
       ),
-      http.get("https://api.storyblok.com/v2/cdn/stories", () => {
+      http.get("https://api.storyblok.com/v2/cdn/stories", ({ request }) => {
+        const redirect = redirectToCurrentCv(request, cv);
+        if (redirect) {
+          return redirect;
+        }
         storyRequests++;
         return HttpResponse.json({ stories: [], cv });
       }),
@@ -1525,11 +1523,117 @@ describe("cache.cv: manual", () => {
 });
 
 describe("cv pinning while the cv is unknown", () => {
+  it("should learn the cv a story reports when a custom fetch drops the response URL", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", ({ request }) => {
+        cvs.push(new URL(request.url).searchParams.get("cv"));
+        return (
+          redirectToCurrentCv(request, 42) ??
+          HttpResponse.json({ story: makeStory("s1", { component: "page", _uid: "u1" }), cv: 42 })
+        );
+      }),
+    );
+    const client = createApiClient({
+      accessToken: "rebuilt-response-token",
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        return new Response(response.body, response);
+      },
+    });
+
+    await client.stories.get("a");
+    await client.stories.get("b");
+
+    expect(cvs).toEqual([null, "42", "42"]);
+  });
+
+  it("should learn the cv a story reports behind a proxy that follows the redirect", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://proxy.example.com/v2/cdn/stories/*", ({ request }) => {
+        cvs.push(new URL(request.url).searchParams.get("cv"));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({
+      accessToken: "proxy-token",
+      baseUrl: "https://proxy.example.com",
+    });
+
+    await client.stories.get("a");
+    await client.stories.get("b");
+
+    expect(cvs).toEqual([null, "42"]);
+  });
+
+  it("should learn a publish behind a proxy that follows the redirect of a known cv", async () => {
+    let currentCv = 42;
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://proxy.example.com/v2/cdn/stories/*", ({ request }) => {
+        cvs.push(new URL(request.url).searchParams.get("cv"));
+        // The proxy follows the origin's redirect of an old `cv` and keeps its own URL.
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: currentCv,
+        });
+      }),
+    );
+    const client = createApiClient({
+      accessToken: "proxy-publish-token",
+      baseUrl: "https://proxy.example.com",
+    });
+
+    await client.stories.get("a");
+    currentCv = 50;
+    await client.stories.get("b");
+    await client.stories.get("c");
+
+    expect(cvs).toEqual([null, "42", "50"]);
+  });
+
+  it("should not learn a cv carried in the path of a rejected request", async () => {
+    const listCvs: (string | null)[] = [];
+    const origin = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (!url.searchParams.has("token")) {
+        return HttpResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      if (url.pathname === "/v2/cdn/stories") {
+        listCvs.push(url.searchParams.get("cv"));
+      }
+      return (
+        redirectToCurrentCv(request, 2000) ??
+        HttpResponse.json({ stories: [], cv: Number(url.searchParams.get("cv")) })
+      );
+    };
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories", origin),
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", origin),
+    );
+    const client = createApiClient({ accessToken: "path-cv-token" });
+
+    const rejected = await client.get("/v2/cdn/stories/x?cv=1000&");
+    await client.stories.list();
+    await client.stories.list({ query: { page: 2 } });
+
+    expect(rejected.response.status).toBe(401);
+    expect(listCvs).toEqual([null, "2000", "2000"]);
+  });
+
   it("should send only one unpinned request while the cv is unknown", async () => {
     const cvs: (string | null)[] = [];
     server.use(
       http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
         cvs.push(new URL(request.url).searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, 42);
+        if (redirect) {
+          return redirect;
+        }
         await new Promise((resolve) => setTimeout(resolve, 10));
         return HttpResponse.json({
           story: makeStory("s1", { component: "page", _uid: "u1" }),
@@ -1541,7 +1645,7 @@ describe("cv pinning while the cv is unknown", () => {
 
     await Promise.all(["a", "b", "c", "d"].map((slug) => client.stories.get(slug)));
 
-    expect(cvs).toEqual([null, "42", "42", "42"]);
+    expect(cvs).toEqual([null, "42", "42", "42", "42"]);
   });
 
   it("should release waiting requests when the first response carries no cv", async () => {
@@ -1559,6 +1663,114 @@ describe("cv pinning while the cv is unknown", () => {
 
     expect(results.map((result) => result.response?.status)).toEqual([404, 404, 404]);
     expect(cvs).toEqual([null, null, null]);
+  });
+
+  it("should stop holding back requests once a discovery taught no cv", async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/datasources", async () => {
+        inFlight++;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight--;
+        return HttpResponse.json({ datasources: [], cv: 42 });
+      }),
+    );
+    const client = createApiClient({ accessToken: "datasources-only-token" });
+    const burst = (page: number) =>
+      Promise.all(
+        ["a", "b", "c"].map((search) => client.datasources.list({ query: { page, search } })),
+      );
+
+    await burst(1);
+    peakInFlight = 0;
+    await burst(2);
+
+    expect(peakInFlight).toBe(3);
+  });
+
+  it("should keep holding back story requests after a datasources read taught no cv", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/datasources", () =>
+        HttpResponse.json({ datasources: [], cv: 42 }),
+      ),
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
+        cvs.push(new URL(request.url).searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, 42);
+        if (redirect) {
+          return redirect;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({ accessToken: "datasources-then-stories-token" });
+
+    await client.datasources.list();
+    await Promise.all(["a", "b", "c"].map((slug) => client.stories.get(slug)));
+
+    expect(cvs).toEqual([null, "42", "42", "42"]);
+  });
+
+  it("should keep holding back story requests after a get() path that carried a cv", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/x")) {
+          return HttpResponse.json({ story: makeStory("s1", { component: "page", _uid: "u1" }) });
+        }
+        cvs.push(url.searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, 42);
+        if (redirect) {
+          return redirect;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({ accessToken: "path-cv-discovery-token" });
+
+    await client.get("/v2/cdn/stories/x?cv=1000&", { query: { language: "de" } });
+    await Promise.all(["a", "b", "c"].map((slug) => client.stories.get(slug)));
+
+    expect(cvs).toEqual([null, "42", "42", "42"]);
+  });
+
+  it("should keep holding back requests after a discovery that failed", async () => {
+    const cvs: (string | null)[] = [];
+    server.use(
+      http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/missing")) {
+          return HttpResponse.json({ error: "Not Found" }, { status: 404 });
+        }
+        cvs.push(url.searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, 42);
+        if (redirect) {
+          return redirect;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return HttpResponse.json({
+          story: makeStory("s1", { component: "page", _uid: "u1" }),
+          cv: 42,
+        });
+      }),
+    );
+    const client = createApiClient({ accessToken: "failed-discovery-token" });
+
+    await client.stories.get("missing");
+    await Promise.all(["a", "b", "c"].map((slug) => client.stories.get(slug)));
+
+    expect(cvs).toEqual([null, "42", "42", "42"]);
   });
 
   it("should not hold back draft requests", async () => {
@@ -1619,6 +1831,10 @@ describe("cv pinning while the cv is unknown", () => {
       ),
       http.get("https://api.storyblok.com/v2/cdn/stories/*", async ({ request }) => {
         cvs.push(new URL(request.url).searchParams.get("cv"));
+        const redirect = redirectToCurrentCv(request, cv);
+        if (redirect) {
+          return redirect;
+        }
         await new Promise((resolve) => setTimeout(resolve, 10));
         return HttpResponse.json({
           story: makeStory("s1", { component: "page", _uid: "u1" }),
@@ -1633,7 +1849,7 @@ describe("cv pinning while the cv is unknown", () => {
     await client.spaces.get();
     await Promise.all(["a", "b", "c", "d"].map((slug) => client.stories.get(slug)));
 
-    expect(cvs).toEqual([null, null, "2000", "2000", "2000"]);
+    expect(cvs).toEqual([null, "1000", null, "2000", "2000", "2000", "2000"]);
   });
 
   it("should stop waiting for a discovering request that is slow to respond", async () => {

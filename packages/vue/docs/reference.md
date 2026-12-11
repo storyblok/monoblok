@@ -51,8 +51,14 @@ import { createApiClient } from "@storyblok/vue";
 export const storyblok = createApiClient({
   accessToken: "YOUR_ACCESS_TOKEN",
   region: "eu",
+  inlineRelations: true,
+  inlineLinks: true,
 });
 ```
+
+`inlineRelations` and `inlineLinks` replace the UUIDs of resolved relations and links in the content
+with the stories, as live updates do. Both options default to `false`. Learn more in
+[Relations and links](#relations-and-links).
 
 ```ts
 // src/main.ts
@@ -179,7 +185,11 @@ import { StoryblokVue, createApiClient } from "@storyblok/vue";
 import MyFallback from "./components/MyFallback.vue";
 
 app.use(StoryblokVue, {
-  client: createApiClient({ accessToken: "YOUR_ACCESS_TOKEN" }),
+  client: createApiClient({
+    accessToken: "YOUR_ACCESS_TOKEN",
+    inlineRelations: true,
+    inlineLinks: true,
+  }),
   enableFallbackComponent: true,
   customFallbackComponent: "MyFallback",
 });

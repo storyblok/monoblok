@@ -12,9 +12,10 @@ createApp(App)
   .use(StoryblokVue, {
     client: createApiClient({
       accessToken: import.meta.env.VITE_STORYBLOK_ACCESS_TOKEN,
-      // `FeaturedArticles` reads `posts` as story objects, so the client must
-      // inline the relations `resolve_relations` returns.
+      // Live updates inline resolved relations and links, and `FeaturedArticles`
+      // reads `posts` as story objects, so the client inlines them too.
       inlineRelations: true,
+      inlineLinks: true,
     }),
   })
   .component("EmojiRandomizer", EmojiRandomizer)

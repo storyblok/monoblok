@@ -41,3 +41,155 @@ export const webhookFields = {
     "updated_at"
   ]
 } as const;
+
+export const storyFields = {
+  "writable": {
+    "name": {
+      "type": "string",
+      "required": false,
+      "nullable": false
+    },
+    "disble_fe_editor": {
+      "type": "boolean",
+      "required": false,
+      "nullable": false
+    },
+    "disable_fe_editor": {
+      "type": "boolean",
+      "required": false,
+      "nullable": false
+    },
+    "default_root": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    },
+    "is_folder": {
+      "type": "boolean",
+      "required": false,
+      "nullable": false
+    },
+    "group_id": {
+      "type": "string",
+      "required": false,
+      "nullable": false
+    },
+    "path": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    },
+    "slug": {
+      "type": "string",
+      "required": false,
+      "nullable": false
+    },
+    "is_startpage": {
+      "type": "boolean",
+      "required": false,
+      "nullable": false
+    },
+    "parent_id": {
+      "type": "number",
+      "required": false,
+      "nullable": true
+    },
+    "sort_by_date": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    },
+    "meta_data": {
+      "type": "json",
+      "required": false,
+      "nullable": true
+    },
+    "publish_at": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    },
+    "expire_at": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    },
+    "first_published_at": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    },
+    "pinned": {
+      "type": "boolean",
+      "required": false,
+      "nullable": false
+    },
+    "position": {
+      "type": "number",
+      "required": false,
+      "nullable": false
+    },
+    "tag_list": {
+      "type": "string[]",
+      "required": false,
+      "nullable": false
+    },
+    "taxonomy_term_ids": {
+      "type": "string[]",
+      "required": false,
+      "nullable": false
+    },
+    "base_version_id": {
+      "type": "number",
+      "required": false,
+      "nullable": true
+    },
+    "translated_slugs_attributes": {
+      "type": "json",
+      "required": false,
+      "nullable": true
+    },
+    "content": {
+      "type": "json",
+      "required": false,
+      "nullable": false
+    }
+  },
+  "readOnly": [
+    "alternates",
+    "assigned_users_per_language",
+    "breadcrumbs",
+    "can_not_view",
+    "created_at",
+    "current_version_id",
+    "deleted_at",
+    "experiment_ids",
+    "favourite_for_user_ids",
+    "full_slug",
+    "id",
+    "ideas",
+    "imported_at",
+    "is_scheduled",
+    "last_author",
+    "last_author_id",
+    "localized_paths",
+    "main_version_id",
+    "parent",
+    "preview_token",
+    "published",
+    "published_at",
+    "release_ids",
+    "scheduled_dates",
+    "space_role_ids",
+    "stage",
+    "stages",
+    "taxonomy_terms",
+    "translated_slugs",
+    "translated_stories",
+    "unpublished_changes",
+    "updated_at",
+    "user_ids",
+    "uuid",
+    "variant_type"
+  ]
+} as const;

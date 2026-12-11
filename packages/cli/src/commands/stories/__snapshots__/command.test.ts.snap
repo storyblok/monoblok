@@ -1,0 +1,71 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`stories get > should list get among the stories commands in help 1`] = `
+"Usage: storyblok stories [options] [command]
+
+Manage your space's stories
+
+Options:
+  -h, --help             Display help for command
+
+Commands:
+  get [options] <story>  Print one story
+  find [options] [text]  Find stories matching filters and print them to stdout
+                         as JSONL, one story per line, or as a table in a
+                         terminal. Filters combine with AND.
+  pull [options]         Download your space's stories as separate json files.
+  push [options]         Push local stories to a Storyblok space.
+  validate [options]     Validate every story's draft content in a space against
+                         a local code-defined schema.
+  help [command]         display help for command
+"
+`;
+
+exports[`stories get > should print the story as one JSON object when piped 1`] = `
+"{"id":42,"uuid":"00000000-0000-4000-8000-000000000042","name":"Story 42","slug":"hello","full_slug":"blog/hello","is_folder":false,"parent_id":0,"content":{"_uid":"uid-42","component":"page","title":"Hello"},"published":false,"unpublished_changes":false,"translated_stories":[],"updated_at":"2026-12-01T10:00:00.000Z"}
+"
+`;
+
+exports[`stories get > should print the story's fields and its content on a terminal 1`] = `
+"name          Hello
+full_slug     blog/hello
+id            42
+uuid          00000000-0000-4000-8000-000000000042
+content_type  page
+status        published, with unpublished changes
+status (de)   published
+status (fr)   draft
+updated_at    2026-12-01T10:00:00.000Z
+
+content
+{
+  "_uid": "uid-42",
+  "component": "page",
+  "title": "Hello"
+}
+
+"
+`;
+
+exports[`stories get > should show examples and the docs page in the help of get 1`] = `
+"Usage: storyblok stories get [options] <story>
+
+Print one story
+
+Arguments:
+  story                story ID, uuid, or full slug
+
+Options:
+  -s, --space <space>  space ID
+  -h, --help           Display help for command
+
+Examples:
+  # Print a story
+  storyblok stories get blog/hello-world --space 12345
+
+  # Print a few fields of a story
+  storyblok stories get 456 --space 12345 | jq '{id, full_slug, published_at}'
+
+Docs: https://www.storyblok.com/docs/tooling/cli/stories/get
+"
+`;

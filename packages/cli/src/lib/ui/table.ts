@@ -80,6 +80,9 @@ function truncate(text: string, width: number): string {
   return `${kept}${ELLIPSIS}`;
 }
 
+// oxlint-disable-next-line no-control-regex -- matching control characters is the point.
+const UNSAFE_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
 /**
  * Makes a cell safe to print. Cells come from story data: a newline or tab
  * would break the layout, and a control character would reach the terminal as
@@ -88,10 +91,14 @@ function truncate(text: string, width: number): string {
  * control, which would reverse the rest of its row, slug and id included.
  */
 export const sanitize = (cell: string): string =>
-  cell
-    .replace(/\s+/g, " ")
-    // oxlint-disable-next-line no-control-regex -- matching control characters is the point.
-    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\uFFFD");
+  cell.replace(/\s+/g, " ").replace(UNSAFE_CHARACTERS, "\uFFFD");
+
+/** Like {@link sanitize}, for text whose line breaks and indentation are its layout. */
+export const sanitizeLines = (text: string): string =>
+  text
+    .split("\n")
+    .map((line) => line.replace(UNSAFE_CHARACTERS, "\uFFFD"))
+    .join("\n");
 
 /**
  * Lays rows out as aligned columns, `gh issue list` style: an upper-case bold

@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import { sanitize } from "./table";
+import { sanitize, sanitizeLines } from "./table";
 
 const GAP = "  ";
 
@@ -26,4 +26,12 @@ export function renderFields(record: Record<string, unknown>): string {
         `${chalk.bold(sanitize(field).padEnd(width))}${GAP}${sanitize(formatValue(value))}`,
     )
     .join("\n");
+}
+
+/** A field too large for {@link renderFields}, under its name as indented JSON. */
+export function renderBody(field: string, value: unknown): string | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return `${chalk.bold(sanitize(field))}\n${sanitizeLines(JSON.stringify(value, null, 2))}`;
 }

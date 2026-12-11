@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
-import { defineComponent, h, nextTick, ref } from "vue";
+import { defineAsyncComponent, defineComponent, h, nextTick, ref } from "vue";
 import type { Component } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 
-import { StoryblokBlock, StoryblokVue } from "../index";
+import { StoryblokBlock, StoryblokRichText, StoryblokVue } from "../index";
 import type { StoryblokBlockData, StoryblokVueOptions } from "../types";
 import CustomFallback from "./components/CustomFallback.vue";
 import FeaturedPosts from "./components/FeaturedPosts.vue";
@@ -156,5 +156,61 @@ describe("StoryblokBlock", () => {
 
     expect(wrapper.find("[data-test=teaser]").exists()).toBe(true);
     expect(wrapper.find("[data-test=featured-posts]").exists()).toBe(false);
+  });
+
+  describe("block prop", () => {
+    // Renders the props it receives, so a test can check which one was set.
+    const propsProbe = (props: string[] | Record<string, unknown>) =>
+      defineComponent({
+        props,
+        setup: (received) => () => h("article", { "data-test": "probe" }, JSON.stringify(received)),
+      });
+    const LegacyTeaser = propsProbe({ blok: { type: Object, required: true } });
+
+    const receivedProps = (wrapper: ReturnType<typeof mount>) =>
+      JSON.parse(wrapper.find("[data-test=probe]").text());
+
+    it.each([
+      ["object", LegacyTeaser],
+      ["array", propsProbe(["blok"])],
+    ])(
+      "should pass `blok` to a component that declares only `blok` (%s form)",
+      async (_, Teaser) => {
+        const wrapper = await renderBlock(block("teaser"), { components: { Teaser } });
+
+        expect(receivedProps(wrapper)).toEqual({ blok: block("teaser") });
+        expect(wrapper.find("[data-test=probe]").attributes()).not.toHaveProperty("block");
+      },
+    );
+
+    it("should pass `block` to a component that declares both `block` and `blok`", async () => {
+      const wrapper = await renderBlock(block("teaser"), {
+        components: { Teaser: propsProbe(["block", "blok"]) },
+      });
+
+      expect(receivedProps(wrapper)).toEqual({ block: block("teaser") });
+    });
+
+    it("should pass `blok` to an async component, like a Nuxt global component, that declares only `blok`", async () => {
+      const wrapper = await renderBlock(block("teaser"), {
+        components: { Teaser: defineAsyncComponent(async () => LegacyTeaser) },
+      });
+
+      await vi.waitFor(() => expect(receivedProps(wrapper)).toEqual({ blok: block("teaser") }));
+      expect(wrapper.find("[data-test=probe]").attributes()).not.toHaveProperty("block");
+    });
+
+    it("should pass `blok` to a component that declares only `blok` inside rich text", async () => {
+      const document = {
+        type: "doc",
+        content: [{ type: "blok", attrs: { id: "1", body: [block("teaser")] } }],
+      };
+      const wrapper = mount(() => h(StoryblokRichText, { document }), {
+        global: { plugins: [StoryblokVue], components: { Teaser: LegacyTeaser } },
+      });
+      await flushPromises();
+
+      expect(receivedProps(wrapper)).toEqual({ blok: block("teaser") });
+    });
   });
 });

@@ -257,7 +257,7 @@ export function createPreviewHandler() {
       return new DOMParser().parseFromString(await response.text(), "text/html").body;
     },
     // keep attributes changed in the browser, such as an open <details>
-    morph: { preserveElementAttributes: true },
+    morph: { mergeClientAttributes: true },
   });
 }
 ```
@@ -312,16 +312,17 @@ The server-side rules for the preview route:
 
 `createLivePreviewHandler()` accepts the following options:
 
-| Key              | Description                                                                                  | Type                                               |
-| ---------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `currentRoot`    | Returns the element to update. Required.                                                     | `() => Element`                                    |
-| `update`         | Renders the story and returns the new root. Abort on `signal`. Required.                     | `(context: { story, signal }) => Promise<Element>` |
-| `debounceMs`     | Delay before an `input` event triggers `update`. Defaults to `500`.                          | `number`                                           |
-| `morph`          | Options passed to `morphStoryblokDom()`.                                                     | `Omit<DomMorphOptions, "focusedElement">`          |
-| `onBeforeUpdate` | Called before an update. Return `false` to skip it.                                          | `(story) => boolean \| void`                       |
-| `onUpdated`      | Called after the morph.                                                                      | `(story) => void`                                  |
-| `onError`        | Called when `update` or the morph fails. Defaults to `console.error`. Not called for aborts. | `(error: unknown, story) => void`                  |
-| `onReload`       | Called on `change` and `published`. Defaults to `window.location.reload()`.                  | `(action: "change" \| "published") => void`        |
+| Key                | Description                                                                                  | Type                                               |
+| ------------------ | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `currentRoot`      | Returns the element to update. Required.                                                     | `() => Element`                                    |
+| `update`           | Renders the story and returns the new root. Abort on `signal`. Required.                     | `(context: { story, signal }) => Promise<Element>` |
+| `debounceMs`       | Delay before an `input` event triggers `update`. Defaults to `500`.                          | `number`                                           |
+| `morph`            | Options passed to `morphStoryblokDom()`.                                                     | `Omit<DomMorphOptions, "focusedElement">`          |
+| `serverAttributes` | With `morph.mergeClientAttributes`, attributes recorded before page scripts ran.             | `ServerAttributeSnapshot`                          |
+| `onBeforeUpdate`   | Called before an update. Return `false` to skip it.                                          | `(story) => boolean \| void`                       |
+| `onUpdated`        | Called after the morph.                                                                      | `(story) => void`                                  |
+| `onError`          | Called when `update` or the morph fails. Defaults to `console.error`. Not called for aborts. | `(error: unknown, story) => void`                  |
+| `onReload`         | Called on `change` and `published`. Defaults to `window.location.reload()`.                  | `(action: "change" \| "published") => void`        |
 
 On `change` or `published`, the handler cancels a pending `input` update before `onReload` runs, so
 stale content can’t overwrite the reload.
@@ -367,18 +368,19 @@ caching it.
 
 `morphStoryblokDom()` accepts the following options:
 
-| Key                         | Description                                                                                                          | Type                                                  |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `focusedElement`            | The focused block. Pass `null` to morph the full root. Detected automatically when omitted.                          | `Element \| null`                                     |
-| `keyAttribute`              | Attribute that matches the same block across both trees. Defaults to `"data-blok-uid"`.                              | `string`                                              |
-| `focusedAttribute`          | Attribute that marks the focused block. Defaults to `"data-blok-focused"`.                                           | `string`                                              |
-| `preserveStateAttribute`    | Attribute that marks a subtree to skip entirely, for example a hydrated island. Defaults to `"data-preserve-state"`. | `string`                                              |
-| `preserveElementAttributes` | Keeps attribute changes made in the browser since the last server render. Defaults to `false`.                       | `boolean`                                             |
-| `onBeforeElUpdated`         | Extra update policy, applied after the default one. Return `false` to skip an element.                               | `(fromEl: Element, toEl: Element) => boolean \| void` |
+| Key                         | Description                                                                                                                                       | Type                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `focusedElement`            | The focused block. Pass `null` to morph the full root. Detected automatically when omitted.                                                       | `Element \| null`                                     |
+| `keyAttribute`              | Attribute that matches the same block across both trees. Defaults to `"data-blok-uid"`.                                                           | `string`                                              |
+| `focusedAttribute`          | Attribute that marks the focused block. Defaults to `"data-blok-focused"`.                                                                        | `string`                                              |
+| `preserveStateAttribute`    | Attribute that marks a subtree to skip entirely, for example a hydrated island. Defaults to `"data-preserve-state"`.                              | `string`                                              |
+| `preserveElementAttributes` | Keeps the current attributes of every matched element instead of applying new ones. Defaults to `false`.                                          | `boolean`                                             |
+| `mergeClientAttributes`     | Keeps attribute changes made in the browser since the last server render. Defaults to `false`. Takes precedence over `preserveElementAttributes`. | `boolean`                                             |
+| `onBeforeElUpdated`         | Extra update policy, applied after the default one. Return `false` to skip an element.                                                            | `(fromEl: Element, toEl: Element) => boolean \| void` |
 
 #### Attribute changes
 
-With `preserveElementAttributes`, the function compares each element with its last server render:
+With `mergeClientAttributes`, the function compares each element with its last server render:
 
 - Attributes that a script or user changed, added, or removed in the browser keep their browser
   value, for example an open `<details>` element or a class that a carousel adds.
@@ -392,7 +394,7 @@ After each update, the function records the new render as the server render. Bef
 update, it uses the attributes that `captureServerAttributes()` recorded. For an element without a
 record, it assumes the element matches the server render, so the first update keeps none of its
 browser changes. `createLivePreviewHandler()` records the page when you create it with
-`morph.preserveElementAttributes`. When you call `morphStoryblokDom()` directly, call
+`morph.mergeClientAttributes`. When you call `morphStoryblokDom()` directly, call
 `captureServerAttributes()` first.
 
 To keep a whole element and its children unchanged, use `preserveStateAttribute` instead.
@@ -405,7 +407,7 @@ function morphed only the focused block, or `"root"` when it morphed the full ro
 ### `captureServerAttributes()`
 
 Records the attributes of `root` and its descendants as the server render. `morphStoryblokDom()`
-compares against this record with `preserveElementAttributes`.
+compares against this record with `mergeClientAttributes`.
 
 ```ts
 function captureServerAttributes(root: Element, snapshot?: ServerAttributeSnapshot): void;

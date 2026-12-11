@@ -35,7 +35,7 @@ import { Badge, LinkCard } from "@astrojs/starlight/components";
 
 #### Attribute changes
 
-_Updated in_ <Badge text="0.13.0" variant="note" />
+_Updated in_ <Badge text="1.0.1" variant="note" />
 
 With `mergeClientAttributes`, the function compares each element with its last server render:
 
@@ -60,7 +60,7 @@ To keep a whole element and its children unchanged, use `preserveStateAttribute`
 
 ### `captureServerAttributes()`
 
-_Introduced in_ <Badge text="0.13.0" variant="success" />
+_Introduced in_ <Badge text="1.0.1" variant="success" />
 
 Records the attributes of `root` and its descendants as the server render. `morphStoryblokDom()`
 compares against this record with `mergeClientAttributes`.

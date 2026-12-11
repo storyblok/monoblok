@@ -12,7 +12,11 @@ import Teaser from "./components/Teaser.vue";
 const app = createApp(App);
 
 app.use(StoryblokVue, {
-  client: createApiClient({ accessToken: "OurklwV5XsDJTIE1NJaD2wtt" }),
+  client: createApiClient({
+    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
+    inlineRelations: true,
+    inlineLinks: true,
+  }),
   bridge: true,
 });
 

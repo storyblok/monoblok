@@ -36,7 +36,11 @@ export type StoryblokApiClient = ContentApiClient<
  *
  * @example
  * ```ts
- * const storyblok = createApiClient({ accessToken, inlineLinks: true }).withTypes<Schema>();
+ * const storyblok = createApiClient({
+ *   accessToken,
+ *   inlineRelations: true,
+ *   inlineLinks: true,
+ * }).withTypes<Schema>();
  *
  * declare module "@storyblok/vue" {
  *   interface Register {
@@ -103,7 +107,9 @@ export interface StoryblokVueOptions {
    *
    * @example
    * ```ts
-   * app.use(StoryblokVue, { client: createApiClient({ accessToken }) });
+   * app.use(StoryblokVue, {
+   *   client: createApiClient({ accessToken, inlineRelations: true, inlineLinks: true }),
+   * });
    * ```
    */
   client?: StoryblokRegisteredClient;

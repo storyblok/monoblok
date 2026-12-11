@@ -12,7 +12,7 @@ const EDITOR_QUERY = "?_storyblok=1&_storyblok_c=1&_storyblok_tk%5Bspace_id%5D=1
 test("live updates keep attributes that page scripts set on load", async ({ page }) => {
   await page.goto(`/script-widget-live-update${EDITOR_QUERY}`);
   const widgets = page.locator("section.carousel");
-  await expect(widgets).toHaveCount(2);
+  await expect(widgets).toHaveCount(3);
   for (const widget of await widgets.all()) {
     await expect(widget).toHaveClass("carousel is-initialized");
   }

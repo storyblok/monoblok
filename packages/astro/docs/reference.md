@@ -579,17 +579,18 @@ request. `storyblokPreviewMiddleware` captures it, and `getPayload()` returns it
 ### Scripts that run on load
 
 To tell browser changes from the server render, `StoryblokPreview` renders an inline script that
-records the attributes of every element before the page’s own scripts run. The script runs only in
-the Visual Editor. It records the elements before `StoryblokPreview` when the browser reaches it,
-and the elements after it in an inline module script, which runs before any later module script.
+records the attributes of every element before the page’s own scripts change them. The script runs
+only in the Visual Editor. It records the elements before `StoryblokPreview` as they are when the
+browser reaches it. For the elements after it, it records the value each attribute had before its
+first change, whichever script makes the change, until live preview starts.
 
-The record misses changes from these scripts, and the first update resets them:
+A classic script before `StoryblokPreview` that changes the DOM as the browser parses it changes
+elements the record already includes, and the first update resets those changes. Render
+`StoryblokPreview` at the start of `<body>` in the layout, so the record covers the whole page.
 
-- A classic script before `StoryblokPreview` that changes the DOM as the browser parses it.
-- A module script before `StoryblokPreview` that changes elements after it.
-
-Render `StoryblokPreview` at the end of `<body>` in the layout, so the record includes all elements
-before any page script runs.
+A Content Security Policy (CSP) without `'unsafe-inline'` in `script-src` blocks the inline script,
+and Astro’s `security.csp` doesn’t add a hash for it. Live preview then records the page when it
+starts, and the first update resets the attributes that scripts set on load.
 
 ### Hydrated islands
 

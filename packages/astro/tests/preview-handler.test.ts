@@ -99,6 +99,48 @@ describe("createPreviewHandler", () => {
     expect(after.getAttribute("aria-roledescription")).toBe("carousel");
   });
 
+  it("stops the inline script's recording before reading its snapshot", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<main data-blok-uid="main"><section data-blok-uid="carousel" class="swiper"><h2>Old</h2></section></main>`;
+    const section = document.querySelector("section")!;
+    const snapshot = new WeakMap<Element, Map<string, string>>();
+    vi.stubGlobal("__storyblokServerAttributes", snapshot);
+    // The observer's pending records land in the snapshot when it stops.
+    const stopRecording = vi.fn(() => {
+      snapshot.set(
+        section,
+        new Map([
+          ["data-blok-uid", "carousel"],
+          ["class", "swiper"],
+        ]),
+      );
+    });
+    vi.stubGlobal("__storyblokStopRecordingServerAttributes", stopRecording);
+    section.classList.add("swiper-initialized");
+    const handler = createPreviewHandler({ debounceMs: 0 });
+    expect(stopRecording).toHaveBeenCalledOnce();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            `<main data-blok-uid="main"><section data-blok-uid="carousel" class="swiper"><h2>New</h2></section></main>`,
+          ),
+        ),
+    );
+
+    await handler.handle({
+      action: "input",
+      story: { id: 1, content: { component: "page", _uid: "1" } },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelector("section")!.getAttribute("class")).toBe(
+      "swiper swiper-initialized",
+    );
+  });
+
   it("keeps a hydrated island's attributes, so it doesn't hydrate again mid-morph", async () => {
     vi.useFakeTimers();
     const island = (props: string, ssr = "") =>

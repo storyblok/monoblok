@@ -2598,7 +2598,7 @@ describe("assets push command", () => {
     it.each([
       [
         "This endpoint does not support this token type",
-        "This command is not available with a personal access token",
+        "This command is not available with a scoped personal access token",
       ],
       [
         "Insufficient scope: asset_folders:read is required",

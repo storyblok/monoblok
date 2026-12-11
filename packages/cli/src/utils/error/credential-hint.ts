@@ -75,7 +75,7 @@ export function matchCredentialError(
       : `. ${relogin(tokenLogin)} to use it.`;
 
   // Only this body rejects the credential itself; any other 401 names a cause a new login
-  // doesn't fix, such as a space that requires 2FA (ADR-0038).
+  // doesn't fix, such as a space that requires 2FA (ADR-0042).
   if (status === 401 && serverError === "Unauthorized") {
     if (isOAuth) {
       return `Your OAuth login is no longer valid. It may have expired or been revoked. ${relogin(oauthLogin)} to log in again.`;
@@ -105,7 +105,7 @@ export function matchCredentialError(
     if (isOAuth) {
       return `This command is not available with an OAuth login. ${relogin(tokenLogin)} with a personal access token that has user permissions.`;
     }
-    return `This command is not available with a personal access token. ${
+    return `This command is not available with a scoped personal access token. ${
       kind === "env_pat"
         ? "Replace the token in `STORYBLOK_TOKEN` with a personal access token that has user permissions."
         : `${relogin(tokenLogin)} with a personal access token that has user permissions.`

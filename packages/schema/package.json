@@ -17,32 +17,11 @@
   ],
   "type": "module",
   "sideEffects": false,
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.mjs",
-  "types": "./dist/index.d.cts",
-  "typesVersions": {
-    "*": {
-      "field-plugins": [
-        "./dist/field-plugins/index.d.cts"
-      ],
-      "internal/codegen": [
-        "./dist/internal/codegen.d.cts"
-      ]
-    }
-  },
+  "types": "./dist/index.d.mts",
   "exports": {
-    ".": {
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.cjs"
-    },
-    "./field-plugins": {
-      "import": "./dist/field-plugins/index.mjs",
-      "require": "./dist/field-plugins/index.cjs"
-    },
-    "./internal/codegen": {
-      "import": "./dist/internal/codegen.mjs",
-      "require": "./dist/internal/codegen.cjs"
-    },
+    ".": "./dist/index.mjs",
+    "./field-plugins": "./dist/field-plugins/index.mjs",
+    "./internal/codegen": "./dist/internal/codegen.mjs",
     "./package.json": "./package.json"
   },
   "publishConfig": {

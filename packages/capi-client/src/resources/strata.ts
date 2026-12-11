@@ -16,7 +16,7 @@ export type StrataSearchQuery = NonNullable<SearchCdnV2StrataIndexData["query"]>
 export function createStrataResource<DefaultThrowOnError extends boolean = false>(
   deps: ResourceDeps<DefaultThrowOnError>,
 ) {
-  const { client, requestWithCache, asApiResponse, throttleManager } = deps;
+  const { client, requestWithCache, asApiResponse } = deps;
 
   return {
     /**
@@ -44,18 +44,16 @@ export function createStrataResource<DefaultThrowOnError extends boolean = false
         STRATA_SEARCH_PATH,
         query,
         (requestQuery: Record<string, unknown>) => {
-          return throttleManager.execute(STRATA_SEARCH_PATH, requestQuery, () =>
-            asApiResponse<SearchCdnV2StrataIndexResponses[200], ThrowOnError>(
-              searchCdnV2StrataIndex({
-                client,
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          return asApiResponse<SearchCdnV2StrataIndexResponses[200], ThrowOnError>(
+            searchCdnV2StrataIndex({
+              client,
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           );
         },
       );

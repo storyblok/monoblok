@@ -13,11 +13,6 @@ export interface RateLimitConfig {
    */
   requestsPerSecond?: number;
   /**
-   * @deprecated Use `requestsPerSecond` instead.
-   * @todo(next-major): Remove this field.
-   */
-  maxConcurrency?: number;
-  /**
    * Adapt the rate to what the API actually sustains: back off multiplicatively
    * whenever a request is throttled, recover additively while none is.
    *
@@ -42,12 +37,6 @@ export interface RateLimitConfig {
 }
 
 export interface ThrottleManager {
-  /**
-   * @deprecated Admission happens in `beforeRequest`, or in `wrapFetch` for a
-   * caller that only wraps `fetch`; this only runs `fn`.
-   * @todo(next-major): Remove this method.
-   */
-  execute: <T>(fn: () => Promise<T>) => Promise<T>;
   /**
    * Waits for the limiter to admit one request. Register it as a hook that runs
    * before the HTTP layer starts its timeout, so a queue longer than the
@@ -116,8 +105,8 @@ export function createThrottleManager(config: RateLimitConfig | number | false):
 
   const resolvedConfig: RateLimitConfig =
     typeof config === "number" ? { requestsPerSecond: config } : config;
-  const { requestsPerSecond, maxConcurrency, adaptive = true, limiter } = resolvedConfig;
-  const rps = requestsPerSecond ?? maxConcurrency ?? DEFAULT_REQUESTS_PER_SECOND;
+  const { requestsPerSecond, adaptive = true, limiter } = resolvedConfig;
+  const rps = requestsPerSecond ?? DEFAULT_REQUESTS_PER_SECOND;
 
   return createManager(
     limiter ?? createDefaultRateLimiter({ adaptive }),
@@ -140,7 +129,6 @@ function createManager(limiter: RateLimiter, limit: number): ThrottleManager {
   };
 
   return {
-    execute: (fn) => fn(),
     beforeRequest: async (request) => {
       admitted.set(request, await admit(request.url));
     },

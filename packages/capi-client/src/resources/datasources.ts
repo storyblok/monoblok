@@ -11,7 +11,7 @@ import { createPaginationMethods } from "../utils/paginate";
 export function createDatasourcesResource<DefaultThrowOnError extends boolean = false>(
   deps: ResourceDeps<DefaultThrowOnError>,
 ) {
-  const { client, requestWithCache, asApiResponse, throttleManager } = deps;
+  const { client, requestWithCache, asApiResponse } = deps;
 
   const resource = {
     get: async <ThrowOnError extends boolean = DefaultThrowOnError>(
@@ -30,19 +30,17 @@ export function createDatasourcesResource<DefaultThrowOnError extends boolean = 
         requestPath,
         query ?? {},
         (requestQuery: Record<string, unknown>) => {
-          return throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse<GetDatasourceByIdResponses[200], ThrowOnError>(
-              getDatasourceById({
-                client,
-                path: { id },
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          return asApiResponse<GetDatasourceByIdResponses[200], ThrowOnError>(
+            getDatasourceById({
+              client,
+              path: { id },
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           );
         },
       );
@@ -63,18 +61,16 @@ export function createDatasourcesResource<DefaultThrowOnError extends boolean = 
         requestPath,
         query,
         (requestQuery: Record<string, unknown>) => {
-          return throttleManager.execute(requestPath, requestQuery, () =>
-            asApiResponse<ListDatasourcesResponses[200], ThrowOnError>(
-              listDatasources({
-                client,
-                query: requestQuery,
-                signal,
-                ...(throwOnError === undefined ? {} : { throwOnError }),
-                ...(fetchOptions
-                  ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
-                  : {}),
-              }),
-            ),
+          return asApiResponse<ListDatasourcesResponses[200], ThrowOnError>(
+            listDatasources({
+              client,
+              query: requestQuery,
+              signal,
+              ...(throwOnError === undefined ? {} : { throwOnError }),
+              ...(fetchOptions
+                ? { kyOptions: { ...client.getConfig().kyOptions, ...fetchOptions } }
+                : {}),
+            }),
           );
         },
       );

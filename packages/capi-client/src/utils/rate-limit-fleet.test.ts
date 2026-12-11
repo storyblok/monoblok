@@ -80,19 +80,17 @@ async function runFleet({
     let remaining = REQUESTS_PER_INSTANCE;
     const worker = async () => {
       while (remaining-- > 0) {
-        await manager.execute(PATH, {}, async () => {
-          for (let attempt = 0; ; attempt++) {
-            const response = await send(URL);
-            if (response.status !== 429) {
-              return;
-            }
-            if (attempt >= MAX_RETRIES) {
-              dropped++;
-              return;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** attempt));
+        for (let attempt = 0; ; attempt++) {
+          const response = await send(URL);
+          if (response.status !== 429) {
+            break;
           }
-        });
+          if (attempt >= MAX_RETRIES) {
+            dropped++;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 300 * 2 ** attempt));
+        }
       }
     };
 

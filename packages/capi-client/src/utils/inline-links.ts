@@ -10,7 +10,6 @@ import type { Prettify } from "../generated/types/_utils";
 import type { Story } from "../generated/types/story";
 import { fetchStoriesByUuids } from "./fetch-stories-by-uuids";
 import { isRecord } from "./is-record";
-import type { ThrottleManager } from "./rate-limit";
 
 export type ResolveLinks = NonNullable<NonNullable<ListStoriesData["query"]>["resolve_links"]>;
 
@@ -190,7 +189,6 @@ const toResolvedLinkUrl = (story: Story): ResolvedLinkUrl => ({
 
 interface ResolveLinkMapOptions {
   client: Client;
-  throttleManager: ThrottleManager;
   signal?: AbortSignal;
 }
 
@@ -218,7 +216,7 @@ export const addLinks = (linkMap: Map<string, ResponseLink>, links: readonly Res
 export const resolveLinkMap = async (
   responseData: StoryLinkData,
   requestQuery: Record<string, unknown>,
-  { client, throttleManager, signal }: ResolveLinkMapOptions,
+  { client, signal }: ResolveLinkMapOptions,
 ): Promise<ResolvedLinks | null> => {
   if (typeof requestQuery.resolve_links !== "string") {
     return null;
@@ -233,7 +231,6 @@ export const resolveLinkMap = async (
       client,
       uuids: missingUuids,
       baseQuery: requestQuery,
-      throttleManager,
       signal,
     });
     addLinks(

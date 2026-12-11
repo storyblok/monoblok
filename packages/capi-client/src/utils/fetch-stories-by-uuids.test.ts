@@ -60,7 +60,6 @@ describe("fetchStoriesByUuids", () => {
         version: "draft",
       },
       client: createTestClient(),
-      throttleManager: passthroughThrottleManager,
       uuids: ["a", "b", "a"],
     });
 
@@ -100,7 +99,6 @@ describe("fetchStoriesByUuids", () => {
     const promise = fetchStoriesByUuids({
       baseQuery: {},
       client: createTestClient(limitedThrottleManager),
-      throttleManager: limitedThrottleManager,
       uuids,
     });
 
@@ -129,7 +127,6 @@ describe("fetchStoriesByUuids", () => {
     await fetchStoriesByUuids({
       baseQuery: {},
       client: createTestClient(),
-      throttleManager: passthroughThrottleManager,
       uuids: ["a", "b"],
     });
 
@@ -154,7 +151,6 @@ describe("fetchStoriesByUuids", () => {
       fetchStoriesByUuids({
         baseQuery: {},
         client: createTestClient(),
-        throttleManager: passthroughThrottleManager,
         uuids: ["bad"],
       }),
     ).rejects.toBeDefined();
@@ -180,7 +176,6 @@ describe("fetchStoriesByUuids", () => {
         excluding_story_fields: "translated_slugs,alternates",
       },
       client: createTestClient(),
-      throttleManager: passthroughThrottleManager,
       uuids: ["rel-uuid-1"],
     });
 

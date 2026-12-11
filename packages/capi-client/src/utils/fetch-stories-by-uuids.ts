@@ -2,7 +2,6 @@ import type { Client } from "../generated/capi/client";
 import { listStories } from "../generated/capi/sdk.gen";
 import type { ListStoriesResponses } from "../generated/capi/types.gen";
 import type { Story } from "../generated/types/story";
-import type { ThrottleManager } from "./rate-limit";
 import { chunkArray } from "./array";
 
 const UUID_CHUNK_SIZE = 50;
@@ -35,7 +34,6 @@ interface FetchStoriesByUuidsOptions {
   client: Client;
   uuids: string[];
   baseQuery: Record<string, unknown>;
-  throttleManager: ThrottleManager;
   signal?: AbortSignal;
 }
 
@@ -54,44 +52,41 @@ export const fetchStoriesByUuids = async ({
   client,
   uuids,
   baseQuery,
-  throttleManager,
   signal,
 }: FetchStoriesByUuidsOptions): Promise<StoriesByUuids> => {
   const queryContext = { ...pickQueryContext(baseQuery), per_page: UUID_CHUNK_SIZE };
   const chunks = chunkArray(uuids, UUID_CHUNK_SIZE);
 
   const results = await Promise.all(
-    chunks.map((chunk) =>
-      throttleManager.execute("/v2/cdn/stories", queryContext, async () => {
-        const response = await listStories({
-          client,
-          query: {
-            ...queryContext,
-            by_uuids: chunk.join(","),
-            per_page: UUID_CHUNK_SIZE,
-          },
-          signal,
-          throwOnError: false,
-        });
+    chunks.map(async (chunk) => {
+      const response = await listStories({
+        client,
+        query: {
+          ...queryContext,
+          by_uuids: chunk.join(","),
+          per_page: UUID_CHUNK_SIZE,
+        },
+        signal,
+        throwOnError: false,
+      });
 
-        if (response.error !== undefined) {
-          throw response.error;
-        }
+      if (response.error !== undefined) {
+        throw response.error;
+      }
 
-        if (response.data === undefined) {
-          throw new Error("Failed to fetch stories by UUID.");
-        }
+      if (response.data === undefined) {
+        throw new Error("Failed to fetch stories by UUID.");
+      }
 
-        return {
-          // SDK return shape is the raw `DraftStory | PublishedStory` union; cast
-          // to the wrapper `Story` (public type) so callers don't have to know
-          // about the spec-level discriminated form and get the benefits of the
-          // generic `Story` with schema support.
-          stories: response.data.stories as unknown as Story[],
-          links: response.data.links ?? [],
-        };
-      }),
-    ),
+      return {
+        // SDK return shape is the raw `DraftStory | PublishedStory` union; cast
+        // to the wrapper `Story` (public type) so callers don't have to know
+        // about the spec-level discriminated form and get the benefits of the
+        // generic `Story` with schema support.
+        stories: response.data.stories as unknown as Story[],
+        links: response.data.links ?? [],
+      };
+    }),
   );
 
   return {

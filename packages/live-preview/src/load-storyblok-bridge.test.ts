@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeParams } from "@storyblok/preview-bridge";
 
 // ---- mocks ----
@@ -18,15 +18,9 @@ vi.mock("@storyblok/preview-bridge", () => {
 });
 
 describe("loadStoryblokBridge", () => {
-  let warnSpy: ReturnType<typeof vi.spyOn>;
-
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
-
-    // Suppress (and capture) console.warn globally — individual tests assert
-    // specific messages where needed.
-    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     Object.defineProperty(window, "location", {
       value: {
@@ -35,12 +29,6 @@ describe("loadStoryblokBridge", () => {
       },
       writable: true,
     });
-  });
-
-  afterEach(() => {
-    warnSpy.mockRestore();
-    delete (window as any).StoryblokBridge;
-    delete (window as any).storyblokRegisterEvent;
   });
 
   it("creates a bridge instance with the supplied config", async () => {
@@ -77,149 +65,13 @@ describe("loadStoryblokBridge", () => {
     expect(constructorMock).toHaveBeenCalledTimes(2);
   });
 
-  it("sets window.StoryblokBridge to the bridge class", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    expect((window as any).StoryblokBridge).toBeUndefined();
-
-    await loadStoryblokBridge();
-
-    expect((window as any).StoryblokBridge).toBeDefined();
-    expect(typeof (window as any).StoryblokBridge).toBe("function");
-  });
-
-  it("window.StoryblokBridge emits a deprecation warning on access", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    await loadStoryblokBridge();
-    void (window as any).StoryblokBridge;
-
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "`window.StoryblokBridge` is deprecated and will be removed in a future version.",
-      ),
-    );
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("loadStoryblokBridge"));
-  });
-
-  it("window.StoryblokBridge setter accepts a plain assignment without throwing", async () => {
+  it("should not define the legacy window globals", async () => {
     const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
 
     await loadStoryblokBridge();
 
-    const FakeBridge = vi.fn();
-    expect(() => {
-      (window as any).StoryblokBridge = FakeBridge;
-    }).not.toThrow();
-    expect((window as any).StoryblokBridge).toBe(FakeBridge);
-  });
-
-  it("reading window.StoryblokBridge after a setter write returns the written value without a deprecation warning", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-    await loadStoryblokBridge();
-
-    const FakeBridge = vi.fn();
-    (window as any).StoryblokBridge = FakeBridge;
-
-    warnSpy.mockClear();
-    const value = (window as any).StoryblokBridge;
-
-    expect(value).toBe(FakeBridge);
-    expect(warnSpy).not.toHaveBeenCalled();
-  });
-
-  it("does not overwrite window.StoryblokBridge if already defined by another loader", async () => {
-    const ExistingBridge = vi.fn();
-    (window as any).StoryblokBridge = ExistingBridge;
-
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-    await loadStoryblokBridge();
-
-    expect((window as any).StoryblokBridge).toBe(ExistingBridge);
-  });
-
-  it("sets window.storyblokRegisterEvent", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    await loadStoryblokBridge();
-
-    expect(typeof window.storyblokRegisterEvent).toBe("function");
-  });
-
-  it("window.storyblokRegisterEvent emits a deprecation warning on access", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    await loadStoryblokBridge();
-    void window.storyblokRegisterEvent;
-
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "`window.storyblokRegisterEvent` is deprecated and will be removed in a future version.",
-      ),
-    );
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("onStoryblokEditorEvent"));
-  });
-
-  it("window.storyblokRegisterEvent returns a stable function reference on every access", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    await loadStoryblokBridge();
-
-    const refA = window.storyblokRegisterEvent;
-    const refB = window.storyblokRegisterEvent;
-    expect(refA).toBe(refB);
-  });
-
-  it("window.storyblokRegisterEvent setter accepts a plain assignment without throwing", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    await loadStoryblokBridge();
-
-    const shim = vi.fn();
-    expect(() => {
-      window.storyblokRegisterEvent = shim;
-    }).not.toThrow();
-    expect(window.storyblokRegisterEvent).toBe(shim);
-  });
-
-  it("does not overwrite window.storyblokRegisterEvent if already defined by another loader", async () => {
-    const existingShim = vi.fn();
-    (window as any).storyblokRegisterEvent = existingShim;
-
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-    await loadStoryblokBridge();
-
-    expect(window.storyblokRegisterEvent).toBe(existingShim);
-  });
-
-  it("storyblokRegisterEvent calls cb immediately when in editor", async () => {
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    await loadStoryblokBridge();
-
-    const cb = vi.fn();
-    window.storyblokRegisterEvent(cb);
-
-    expect(cb).toHaveBeenCalledOnce();
-  });
-
-  it("storyblokRegisterEvent warns and does not call cb when not in editor", async () => {
-    Object.defineProperty(window, "location", {
-      value: { href: "http://localhost/", search: "" },
-      writable: true,
-    });
-
-    const { loadStoryblokBridge } = await import("./load-storyblok-bridge");
-
-    await loadStoryblokBridge();
-
-    const cb = vi.fn();
-    window.storyblokRegisterEvent(cb);
-
-    expect(cb).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledWith(
-      "[Storyblok] You are not in Draft Mode or in the Visual Editor.",
-    );
+    expect("StoryblokBridge" in window).toBe(false);
+    expect("storyblokRegisterEvent" in window).toBe(false);
   });
 
   it("throws when called in a server-side environment", async () => {

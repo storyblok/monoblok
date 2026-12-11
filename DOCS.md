@@ -142,5 +142,18 @@ starts, and the first update resets the attributes that scripts set on load.
 
 ### Hydrated islands
 
-An update keeps the attributes of a hydrated island (an `<astro-island>` with a `client:*`
-directive), its props included, so the component receives new props when saving reloads the page.
+_Updated in_ <Badge text="11.0.2" variant="note" />
+
+A live preview update keeps the DOM of a hydrated island (an `<astro-island>` with a `client:*`
+directive), which the island’s framework owns, unless the island’s component or slot content
+changes:
+
+- When only the props change, the island receives the new props and renders again in place, keeping
+  its component state.
+- When the island renders a different component or its slot content changes, the update replaces the
+  island, which hydrates again and resets its state. Editing a block rendered in an island’s slot
+  replaces the whole island. Attribute changes made in the browser inside a slot, such as an open
+  `<details>` element, don’t count as changed slot content.
+- Islands that an update removes or replaces receive `astro:unmount`.
+
+A `<script>` in the slot content of a replaced island doesn’t run.

@@ -30,14 +30,13 @@ test.describe("@storyblok/svelte", () => {
     expect(browserApiRequests.filter((url) => url.includes("/cdn/stories"))).toEqual([]);
   });
 
-  test("should load the bridge when opened in the Visual Editor", async ({ page }) => {
-    await page.goto(`/${EDITOR_QUERY}`);
+  test("should load the bridge when opened in the Visual Editor", async ({ page, baseURL }) => {
+    // The Preview Bridge only initializes inside an iframe, as the Visual Editor hosts it.
+    await page.setContent(`<iframe src="${baseURL}/${EDITOR_QUERY}"></iframe>`);
 
-    await expect
-      .poll(() =>
-        page.evaluate(() => typeof (window as { StoryblokBridge?: unknown }).StoryblokBridge),
-      )
-      .toBe("function");
+    await expect(
+      page.frameLocator("iframe").locator("#storyblok-bridge-stylesheet"),
+    ).toBeAttached();
   });
 
   test("should apply live updates only for the story the page renders", async ({
@@ -110,13 +109,13 @@ test.describe("@storyblok/svelte", () => {
     await expect(preview.getByText("Live update for this story")).toBeVisible();
   });
 
-  test("should not load the bridge outside the Visual Editor", async ({ page }) => {
-    await page.goto("/");
+  test("should not load the bridge outside the Visual Editor", async ({ page, baseURL }) => {
+    await page.setContent(`<iframe src="${baseURL}/"></iframe>`);
+    const preview = page.frameLocator("iframe");
+    await expect(preview.locator("body")).not.toBeEmpty();
     await page.waitForLoadState("networkidle");
 
-    expect(
-      await page.evaluate(() => typeof (window as { StoryblokBridge?: unknown }).StoryblokBridge),
-    ).toBe("undefined");
+    await expect(preview.locator("#storyblok-bridge-stylesheet")).not.toBeAttached();
   });
 
   test("should render nested blocks when a block component is imported before its registry", async ({

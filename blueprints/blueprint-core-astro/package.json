@@ -22,7 +22,7 @@
 		"vite-plugin-mkcert": "^2.1.0"
 	},
 	"dependencies": {
-		"@astrojs/netlify": "^8.2.6",
+		"@astrojs/netlify": "^8.2.15",
 		"@astrojs/vercel": "^11.0.10",
 		"@storyblok/api-client": "workspace:^",
 		"@storyblok/astro": "workspace:^",

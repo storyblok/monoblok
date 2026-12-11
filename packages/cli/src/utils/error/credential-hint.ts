@@ -102,15 +102,14 @@ export function matchCredentialError(
   }
 
   if (serverError === UNSUPPORTED_TOKEN_TYPE) {
-    const passwordLogin = `storyblok login${regionFlag(region)}`;
     if (isOAuth) {
-      return `This command is not available with an OAuth login. ${relogin(tokenLogin)} with a personal access token instead.`;
+      return `This command is not available with an OAuth login. ${relogin(tokenLogin)} with a personal access token that has user permissions.`;
     }
     return `This command is not available with a personal access token. ${
       kind === "env_pat"
-        ? `Unset the \`STORYBLOK_LOGIN\`, \`STORYBLOK_TOKEN\`, and \`STORYBLOK_REGION\` environment variables, then run \`${passwordLogin}\``
-        : relogin(passwordLogin)
-    } and log in with your email and password.`;
+        ? "Replace the token in `STORYBLOK_TOKEN` with a personal access token that has user permissions."
+        : `${relogin(tokenLogin)} with a personal access token that has user permissions.`
+    }`;
   }
 
   const grantedIds = context.spaces?.map((space) => space.id) ?? [];

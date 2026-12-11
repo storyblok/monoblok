@@ -1,3 +1,5 @@
+import type { ServerAttributeSnapshot } from "@storyblok/live-preview";
+
 const ISLAND = "astro-island";
 const COMPONENT_ATTRIBUTES = ["component-url", "component-export", "renderer-url", "client"];
 const RENDERED_SLOTS = "astro-slot, astro-static-slot";
@@ -9,7 +11,7 @@ const HYDRATION_ATTRIBUTES = ["ssr", "client-render-time", "server-render-time"]
 /** Slot HTML of each island as the server last rendered it. */
 const serverSlots = new WeakMap<Element, string>();
 /** Attributes of each island in a new render, before the morph merges client attributes into it. */
-const renderedAttributes = new WeakMap<Element, [string, string][]>();
+const renderedAttributes = new WeakMap<Element, Map<string, string>>();
 
 /**
  * Records the attributes of every island in a new render, so a replacement
@@ -20,7 +22,7 @@ export function recordRenderedIslands(root: Element): void {
   for (const island of Array.from(root.querySelectorAll(ISLAND))) {
     renderedAttributes.set(
       island,
-      Array.from(island.attributes, (attribute) => [attribute.name, attribute.value]),
+      new Map(Array.from(island.attributes, (attribute) => [attribute.name, attribute.value])),
     );
   }
 }
@@ -30,21 +32,32 @@ export function recordRenderedIslands(root: Element): void {
  * framework, so it's never morphed: new props are handed over the way Astro's
  * `<ClientRouter />` does for a persisted island, keeping component state. A
  * changed component or slot replaces the island instead.
+ *
+ * `serverAttributes` holds attributes recorded before client scripts changed
+ * them. Until an island has a slot record, its live slots are compared with
+ * those attributes, so client state inside a slot (an opened `<details>`)
+ * doesn't count as changed slot content.
  */
-export function updateIsland(fromEl: Element, toEl: Element): boolean {
+export function updateIsland(
+  fromEl: Element,
+  toEl: Element,
+  serverAttributes?: ServerAttributeSnapshot,
+): boolean {
   if (fromEl.localName !== ISLAND || toEl.localName !== ISLAND || fromEl.hasAttribute("ssr")) {
     return true;
   }
   const nextSlots = readSlots(toEl, ALL_SLOTS);
   const previousSlots = serverSlots.get(fromEl);
-  // Without a record, compare rendered slots only (hydration removes the templates),
-  // and skip nested islands, whose DOM their framework owns.
+  // Without a record, compare rendered slots only (hydration removes the templates).
+  // Nested islands compare without their hydration attributes and children,
+  // since their framework owns that DOM.
   const isSameSlots =
     previousSlots === undefined
-      ? readSlots(fromEl, RENDERED_SLOTS, true) === readSlots(toEl, RENDERED_SLOTS, true)
+      ? readSlots(fromEl, RENDERED_SLOTS, { serverAttributes }) ===
+        readSlots(toEl, RENDERED_SLOTS, { serverAttributes: undefined })
       : previousSlots === nextSlots;
   const isSameComponent = COMPONENT_ATTRIBUTES.every(
-    (name) => fromEl.getAttribute(name) === toEl.getAttribute(name),
+    (name) => fromEl.getAttribute(name) === readRenderedAttribute(toEl, name),
   );
 
   if (!isSameSlots || !isSameComponent) {
@@ -54,12 +67,10 @@ export function updateIsland(fromEl: Element, toEl: Element): boolean {
       for (const name of island.getAttributeNames()) {
         island.removeAttribute(name);
       }
-      for (const [name, value] of attributes) {
-        island.setAttribute(name, value);
-      }
+      attributes.forEach((value, name) => island.setAttribute(name, value));
     }
-    // The renderer only mounts an island marked `ssr`. Without a record, the
-    // attribute merge dropped it, as hydration removed it from the live island.
+    // The renderer mounts only an island marked `ssr`, and hydration removed
+    // that mark from the live island.
     island.setAttribute("ssr", "");
     serverSlots.set(island, nextSlots);
     fromEl.replaceWith(island);
@@ -67,7 +78,9 @@ export function updateIsland(fromEl: Element, toEl: Element): boolean {
   }
 
   serverSlots.set(fromEl, nextSlots);
-  const props = toEl.getAttribute("props");
+  // Read from the render: the morph doesn't move a skipped element's attribute
+  // record, so from the second update on, the merge keeps the live props.
+  const props = readRenderedAttribute(toEl, "props");
   const templates = ownSlots(toEl, TEMPLATE_SLOTS);
   // Without a record, an unrendered slot's content can't be compared, so render again.
   const isUnverified = previousSlots === undefined && templates.length > 0;
@@ -98,20 +111,48 @@ function ownSlots(island: Element, selector: string): Element[] {
   );
 }
 
-function readSlots(island: Element, selector: string, skipNestedIslands = false): string {
+/** An island attribute as the server rendered it, before the morph merged client attributes into it. */
+function readRenderedAttribute(toEl: Element, name: string): string | null {
+  const attributes = renderedAttributes.get(toEl);
+  return attributes ? (attributes.get(name) ?? null) : toEl.getAttribute(name);
+}
+
+type ReadSlotsOptions = {
+  /** Compare without client state: also strips nested islands' hydration attributes and children. */
+  serverAttributes: ServerAttributeSnapshot | undefined;
+};
+
+function readSlots(island: Element, selector: string, options?: ReadSlotsOptions): string {
   return ownSlots(island, selector)
     .map((slot) => {
       const name = slot.getAttribute("name") ?? slot.getAttribute("data-astro-template") ?? "";
-      let html = slot.innerHTML;
-      if (skipNestedIslands && slot.querySelector(ISLAND)) {
-        const copy = slot.ownerDocument.importNode(slot, true);
-        for (const nested of Array.from(copy.querySelectorAll(ISLAND))) {
-          HYDRATION_ATTRIBUTES.forEach((attribute) => nested.removeAttribute(attribute));
-          nested.replaceChildren();
-        }
-        html = copy.innerHTML;
-      }
+      const html = options ? readServerHtml(slot, options.serverAttributes) : slot.innerHTML;
       return `${slot.localName}:${name}:${html}`;
     })
     .join("\n");
+}
+
+/** The slot's HTML with recorded server attributes and without nested islands' hydrated DOM. */
+function readServerHtml(
+  slot: Element,
+  serverAttributes: ServerAttributeSnapshot | undefined,
+): string {
+  const copy = slot.ownerDocument.importNode(slot, true);
+  if (serverAttributes) {
+    const elements = Array.from(slot.querySelectorAll("*"));
+    Array.from(copy.querySelectorAll("*")).forEach((element, index) => {
+      const recorded = elements[index] && serverAttributes.get(elements[index]);
+      if (recorded) {
+        for (const attribute of element.getAttributeNames()) {
+          element.removeAttribute(attribute);
+        }
+        recorded.forEach((value, attribute) => element.setAttribute(attribute, value));
+      }
+    });
+  }
+  for (const nested of Array.from(copy.querySelectorAll(ISLAND))) {
+    HYDRATION_ATTRIBUTES.forEach((attribute) => nested.removeAttribute(attribute));
+    nested.replaceChildren();
+  }
+  return copy.innerHTML;
 }

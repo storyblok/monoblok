@@ -1,12 +1,20 @@
 ---
 import { StoryblokPreview } from "@storyblok/astro";
 
-// Fixture for e2e/script-widget-live-update.spec.ts: widgets that a page script
-// sets up on load, one before and one after `<StoryblokPreview>`.
+// Fixture for e2e/script-widget-live-update.spec.ts: widgets that page scripts
+// set up on load, one before and one after `<StoryblokPreview>`, and one after
+// it set up by a `<head>` script, which runs before the body's module scripts.
 export const prerender = false;
 ---
 
 <html lang="en">
+  <head>
+    <script>
+      const fromHead = document.querySelector("#from-head")!;
+      fromHead.classList.add("is-initialized");
+      fromHead.setAttribute("aria-roledescription", "carousel");
+    </script>
+  </head>
   <body>
     <main data-blok-uid="main">
       <section id="before" class="carousel"><h2>Old headline</h2></section>
@@ -22,6 +30,7 @@ export const prerender = false;
         after.classList.add("is-initialized");
         after.setAttribute("aria-roledescription", "carousel");
       </script>
+      <section id="from-head" class="carousel"><h2>Old headline</h2></section>
     </main>
   </body>
 </html>

@@ -1,4 +1,13 @@
-import { camelize, capitalize, computed, getCurrentInstance, inject, shallowRef, watch } from "vue";
+import {
+  camelize,
+  capitalize,
+  computed,
+  getCurrentInstance,
+  inject,
+  onServerPrefetch,
+  shallowRef,
+  watch,
+} from "vue";
 import type { Component, ComputedRef } from "vue";
 
 import type { StoryblokVueOptions } from "../types";
@@ -123,6 +132,11 @@ export const useBlockComponent = (getBlockName: () => string | undefined): Block
     },
     { immediate: true },
   );
+  // The server renders once, so the re-render after loading never comes. Vue
+  // awaits `serverPrefetch` before it renders the component, so load there.
+  onServerPrefetch(async () => {
+    await pendingAsyncLoader(component.value)?.();
+  });
   const propName = computed<BlockPropName>(() => {
     void asyncLoads.value;
     const target = component.value && unwrapAsync(component.value);

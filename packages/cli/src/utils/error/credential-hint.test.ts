@@ -62,7 +62,7 @@ describe("matchCredentialError", () => {
 
     it("should point to a personal access token for an endpoint OAuth can't use", () => {
       expect(matchCredentialError(403, unsupportedTokenType, { kind: "oauth", region: "ca" })).toBe(
-        "This command is not available with an OAuth login. Run `storyblok logout`, then `storyblok login --token <token> --region ca` with a personal access token instead.",
+        "This command is not available with an OAuth login. Run `storyblok logout`, then `storyblok login --token <token> --region ca` with a personal access token that has user permissions.",
       );
     });
 
@@ -105,7 +105,7 @@ describe("matchCredentialError", () => {
 
     it("should point to an email login for an endpoint a token can't use", () => {
       expect(matchCredentialError(403, unsupportedTokenType, { kind: "pat", region: "us" })).toBe(
-        "This command is not available with a personal access token. Run `storyblok logout`, then `storyblok login --region us` and log in with your email and password.",
+        "This command is not available with a personal access token. Run `storyblok logout`, then `storyblok login --token <token> --region us` with a personal access token that has user permissions.",
       );
     });
 
@@ -131,7 +131,7 @@ describe("matchCredentialError", () => {
 
     it("should tell the user to unset the variables for an endpoint a token can't use", () => {
       expect(matchCredentialError(403, unsupportedTokenType, envPat)).toBe(
-        "This command is not available with a personal access token. Unset the `STORYBLOK_LOGIN`, `STORYBLOK_TOKEN`, and `STORYBLOK_REGION` environment variables, then run `storyblok login` and log in with your email and password.",
+        "This command is not available with a personal access token. Replace the token in `STORYBLOK_TOKEN` with a personal access token that has user permissions.",
       );
     });
 

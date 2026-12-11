@@ -275,6 +275,22 @@ describe("stories/actions", () => {
       is_folder: overrides.is_folder ?? false,
     });
 
+    it("reports a failed prefetch as a push failure", async () => {
+      server.use(
+        http.get("https://mapi.storyblok.com/v1/spaces/:spaceId/stories", () => {
+          return new HttpResponse(null, { status: 500 });
+        }),
+      );
+
+      await prefetchTargetStoriesByKeys(
+        space,
+        { slugs: ["home"], ids: [] },
+        { action: "fetch_stories_for_push" },
+      );
+
+      expect(handleAPIError).toHaveBeenCalledWith("fetch_stories_for_push", expect.anything());
+    });
+
     it("returns empty maps when no keys are provided", async () => {
       const result = await prefetchTargetStoriesByKeys(space, { slugs: [], ids: [] });
       expect(result.bySlug.size).toBe(0);

@@ -207,6 +207,7 @@ pushCmd.action(async (options, command) => {
       {
         onTotal: (total) => fetchProgress.setTotal(total),
         onIncrement: (count) => fetchProgress.increment(count),
+        action: "fetch_stories_for_push",
       },
     );
     fetchProgress.stop();

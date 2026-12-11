@@ -30,6 +30,7 @@ export const API_ACTIONS = {
   delete_component_preset: "Failed to delete component preset",
   delete_component: "Failed to delete component",
   pull_stories: "Failed to pull stories",
+  fetch_stories_for_push: "Failed to fetch existing stories for push",
   pull_story: "Failed to pull story",
   create_story: "Failed to create story",
   update_story: "Failed to update story",

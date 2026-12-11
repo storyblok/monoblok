@@ -5,12 +5,16 @@ import {
   writeResponseToNodeResponse,
 } from '@angular/ssr/node';
 import express from 'express';
+import helmet from 'helmet';
 import { join } from 'node:path';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
 const angularApp = new AngularNodeAppEngine();
+
+// Helmet's default CSP and X-Frame-Options would block the Storyblok Visual Editor iframe.
+app.use(helmet({ contentSecurityPolicy: false, frameguard: false }));
 
 /**
  * Example Express Rest API endpoints can be defined here.

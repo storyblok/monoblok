@@ -13,11 +13,16 @@ defineExpose({
   value: blockRef,
 });
 
-const component = useBlockComponent(() => props.block.component);
+const { component, propName } = useBlockComponent(() => props.block.component);
 </script>
 
 <template>
-  <component :is="component" v-if="component" ref="blockRef" v-bind="{ ...$props, ...$attrs }">
+  <component
+    :is="component"
+    v-if="component"
+    ref="blockRef"
+    v-bind="{ ...$attrs, [propName]: props.block }"
+  >
     <template v-for="name in Object.keys(slots)" #[name]="slotProps">
       <slot :name="name" v-bind="slotProps"></slot>
     </template>

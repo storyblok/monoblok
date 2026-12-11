@@ -2,9 +2,7 @@
 import type { StoryblokBlockData } from "../types";
 
 export interface StoryblokFallbackComponentProps {
-  block?: StoryblokBlockData;
-  /** Set instead of `block` when the deprecated `StoryblokComponent` renders the fallback. */
-  blok?: StoryblokBlockData;
+  block: StoryblokBlockData;
 }
 defineProps<StoryblokFallbackComponentProps>();
 </script>
@@ -13,7 +11,7 @@ defineProps<StoryblokFallbackComponentProps>();
   <div class="fallback-component">
     <p>
       Component could not be found for block
-      <span class="component">{{ (block ?? blok)?.component }}</span
+      <span class="component">{{ block.component }}</span
       >! Is it configured correctly?
     </p>
   </div>

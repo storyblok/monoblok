@@ -350,6 +350,10 @@ component to register. With `enableFallbackComponent`, it renders the fallback c
 </StoryblokBlock>
 ```
 
+A component that declares a `blok` prop and no `block` prop, as version 11 block components do,
+receives the block as `blok` instead. `StoryblokBlock` and `StoryblokRichText` therefore render
+version 11 block components unchanged.
+
 A template ref on `StoryblokBlock` exposes the rendered component’s instance as `value`.
 
 ### `v-editable`
@@ -644,9 +648,10 @@ Version 12 keeps the following version 11 names, and the next major version remo
 | `SbBlokKeyDataTypes`                | `StoryblokBlockDataValue`       |
 | `SbVueSDKOptions`                   | `StoryblokVueOptions`           |
 
-`StoryblokComponent` works as in version 11: it passes the block to the rendered component as the
-`blok` prop. To migrate a block component, rename its `blok` prop to `block`, and replace
-`StoryblokComponent` with `StoryblokBlock` where the component renders nested blocks.
+`StoryblokComponent` and `StoryblokBlock` pass the block as `blok` to a component that declares only
+a `blok` prop, and as `block` to every other component. To migrate a block component, rename its
+`blok` prop to `block`, and replace `StoryblokComponent` with `StoryblokBlock` where the component
+renders nested blocks. Migrate the block components one at a time, in any order.
 
 ## Types
 

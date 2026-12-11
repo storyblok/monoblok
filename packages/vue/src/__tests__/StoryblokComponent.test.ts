@@ -53,6 +53,21 @@ describe("StoryblokComponent (deprecated)", () => {
     expect(wrapper.find("[data-test=legacy-teaser]").text()).toBe("teaser");
   });
 
+  it("should pass the block as `block` to a component that declares `block`", async () => {
+    const Renamed = defineComponent({
+      props: { block: { type: Object, required: true } },
+      setup: (props) => () =>
+        h("article", { "data-test": "renamed-teaser" }, String(props.block.component)),
+    });
+    const wrapper = await render(() => h(sdk.StoryblokComponent, { blok }), {
+      components: { Teaser: Renamed },
+    });
+
+    const article = wrapper.find("[data-test=renamed-teaser]");
+    expect(article.text()).toBe("teaser");
+    expect(article.attributes()).not.toHaveProperty("blok");
+  });
+
   it("should be registered globally by the plugin", async () => {
     const wrapper = await render(() => h(resolveComponent("StoryblokComponent"), { blok }), {
       components: { Teaser: LegacyTeaser },

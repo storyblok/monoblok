@@ -4,7 +4,7 @@
 import { Command } from "commander";
 import { isDeepStrictEqual } from "node:util";
 import { session } from "../../session";
-import { notLoggedInMessage } from "../../utils/auth";
+import { notLoggedInMessage, sessionCredential } from "../../utils/auth";
 import { EXIT_CODE_USAGE_ERROR, isPromptCancellation } from "../../utils/error";
 import { getReporter } from "../reporter/reporter";
 import { MalformedInputError, readRecords } from "../pipe/input";
@@ -101,7 +101,7 @@ function connect<T extends ResourceRecord>(
   options: CommonOptions,
 ): RunContext<T> {
   const { state } = session();
-  if (!state.isLoggedIn || !state.password || !state.region) {
+  if (!state.isLoggedIn || !sessionCredential(state) || !state.region) {
     // Exit 2 like a usage error, but the command's help doesn't fix it.
     throw new CrudError(notLoggedInMessage(), { exitCode: EXIT_CODE_USAGE_ERROR });
   }

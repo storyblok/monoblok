@@ -414,6 +414,36 @@ describe("assets pull command", () => {
     expect(process.exitCode).toBe(0);
   });
 
+  it("should fetch a private asset's signed URL from the region of the space", async () => {
+    const usSpaceId = "1500000";
+    const privateAsset = makeMockAsset({ is_private: true });
+    server.use(
+      http.get(`https://mapi.storyblok.com/v1/spaces/${usSpaceId}/asset_folders`, () =>
+        HttpResponse.json({ asset_folders: [] }),
+      ),
+      http.get(`https://mapi.storyblok.com/v1/spaces/${usSpaceId}/assets`, () =>
+        HttpResponse.json({ assets: [privateAsset] }, { headers: { Total: "1" } }),
+      ),
+      http.get("https://api-us.storyblok.com/v2/cdn/assets/me", () =>
+        HttpResponse.json({ asset: { signed_url: "https://signed.example.com/asset.png" } }),
+      ),
+    );
+    preconditions.canDownloadPrivateAsset("https://signed.example.com/asset.png");
+
+    await assetsCommand.parseAsync([
+      "node",
+      "test",
+      "pull",
+      "--space",
+      usSpaceId,
+      "--asset-token",
+      "test-asset-token",
+    ]);
+
+    const logFile = getLogFileContents(LOG_PREFIX);
+    expect(logFile).toContain('"fetchAssets":{"total":1,"succeeded":1,"failed":0}');
+  });
+
   it("should fail to pull private assets without asset token", async () => {
     const privateAsset = makeMockAsset({ is_private: true });
     preconditions.canFetchRemoteFolders([]);

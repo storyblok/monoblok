@@ -14,6 +14,7 @@ import {
   openSpaceInBrowser,
 } from "./actions";
 import { getUser } from "../user/actions";
+import { performInteractiveLogin } from "../login/helpers";
 import { templates } from "./constants";
 import { regionCodes } from "../../constants";
 import type { SessionState } from "../../session";
@@ -35,6 +36,10 @@ vi.mock("../spaces", () => ({
 
 vi.mock("../user/actions", () => ({
   getUser: vi.fn(),
+}));
+
+vi.mock("../login/helpers", () => ({
+  performInteractiveLogin: vi.fn(),
 }));
 
 vi.mock("../../api", () => ({
@@ -882,6 +887,34 @@ describe("createCommand", () => {
 
       expect(getMapiClient).toHaveBeenCalledWith({
         personalAccessToken: "valid-token",
+        region: "eu",
+      });
+    });
+    it("should configure the API client with the OAuth session after logging in from the prompt", async () => {
+      vi.mocked(requireAuthentication).mockReturnValue(false);
+      vi.mocked(confirm).mockResolvedValue(true);
+      vi.mocked(performInteractiveLogin).mockResolvedValue({ authType: "oauth", region: "eu" });
+      preconditions.hasSessionState({
+        authType: "oauth",
+        password: undefined,
+        oauthTokenProvider: async () => "oauth-access-token",
+      });
+      vi.mocked(createSpace).mockResolvedValue(createMockSpace());
+      vi.mocked(fetchBlueprintRepositories).mockResolvedValue([
+        {
+          name: "React",
+          value: "react",
+          template: "",
+          location: "https://localhost:5173/",
+          description: "",
+          updated_at: "",
+        },
+      ]);
+
+      await createCommand.parseAsync(["node", "test", "my-project", "--template", "react"]);
+
+      expect(getMapiClient).toHaveBeenLastCalledWith({
+        oauthToken: expect.any(Function),
         region: "eu",
       });
     });
@@ -1736,7 +1769,7 @@ describe("createCommand", () => {
 
         await createCommand.parseAsync(["node", "test", "my-project", "--blueprint", "react"]);
 
-        expect(getUser).toHaveBeenCalledWith("valid-token", "eu");
+        expect(getUser).toHaveBeenCalledWith({ personalAccessToken: "valid-token" }, "eu");
       });
     });
   });
@@ -1995,6 +2028,43 @@ describe("createCommand", () => {
 
       // Should not generate project or create space
       expect(generateProject).not.toHaveBeenCalled();
+      expect(createSpace).not.toHaveBeenCalled();
+    });
+
+    it("should name the OAuth login's region and how to change it when --region differs from it", async () => {
+      preconditions.hasSessionState({
+        authType: "oauth",
+        password: undefined,
+        oauthTokenProvider: async () => "oauth-access-token",
+      });
+      vi.mocked(fetchBlueprintRepositories).mockResolvedValue([
+        {
+          name: "React",
+          value: "react",
+          template: "",
+          location: "https://localhost:5173/",
+          description: "",
+          updated_at: "",
+        },
+      ]);
+
+      await createCommand.parseAsync([
+        "node",
+        "test",
+        "my-project",
+        "--template",
+        "react",
+        "--region",
+        "us",
+      ]);
+
+      expect(handleError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message:
+            'Cannot create a space in region "us": with an OAuth login, the CLI creates new spaces in the region you logged in to, Europe (eu). ' +
+            "To create it in United States (us), run `storyblok logout`, then `storyblok login --oauth --region us`. Or drop `--region` to create it in Europe (eu).",
+        }),
+      );
       expect(createSpace).not.toHaveBeenCalled();
     });
 

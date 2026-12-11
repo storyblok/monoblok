@@ -8,7 +8,7 @@ import {
   handleError,
   setRuntimeErrorExitCode,
 } from "./utils";
-import { directories } from "./constants";
+import { commands, directories } from "./constants";
 import { isCrudCommand } from "./lib/crud/commands";
 import { reportError } from "./lib/crud/errors";
 
@@ -19,8 +19,9 @@ import { getReporter, Reporter } from "./lib/reporter/reporter";
 import { FileTransport } from "./lib/logger/logger-transport-file";
 import { ConsoleTransport } from "./lib/logger/logger-transport-console";
 import { getRunFileName, resolveCommandPath } from "./utils/filesystem";
-import { session } from "./session";
-import { getMapiClient } from "./api";
+import { session, warnIfOAuthLoginShadowed } from "./session";
+import { assertSpaceAllowed } from "./lib/oauth/space-guard";
+import { configureMapiClientForSession } from "./session-client";
 import {
   applyConfigToCommander,
   getCommandAncestry,
@@ -44,14 +45,18 @@ async function initializeRun(targetCommand: Command): Promise<void> {
   applyConfigToCommander(ancestry, resolvedConfig);
   setActiveConfig(resolvedConfig);
 
-  // Initialize mapiClient
   const { state, initializeSession } = session();
   await initializeSession();
-  if (state.password) {
-    getMapiClient({
-      personalAccessToken: state.password,
-      region: state.region ?? resolvedConfig.region,
-    });
+  configureMapiClientForSession(state, resolvedConfig.region);
+  if (targetCommand.name() !== commands.LOGOUT) {
+    await warnIfOAuthLoginShadowed(state);
+  }
+
+  // Guard OAuth sessions against operating on spaces outside their consent grant.
+  // A thrown CommandError here propagates out of the preAction hook, rejecting
+  // `program.parseAsync()` in index.ts, which handles it once at the top level.
+  if (state.authType === "oauth" && state.region) {
+    assertSpaceAllowed(targetCommand.optsWithGlobals().space, state.oauthSpaces, state.region);
   }
 
   // Step 2: Setup logging, UI, and reporting with resolved config

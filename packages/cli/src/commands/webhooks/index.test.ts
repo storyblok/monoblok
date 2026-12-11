@@ -9,6 +9,8 @@ import { loggedOutSessionState } from "../../../test/setup";
 import { getStdinTarget } from "../../lib/ui/stream-target";
 import { resetLogger } from "../../lib/logger/logger";
 import { resetReporter } from "../../lib/reporter/reporter";
+import { getErrorType } from "../../lib/telemetry/error-type";
+import { getRunState } from "../../lib/telemetry/run";
 import { getLogFileContents, getReport } from "../__tests__/helpers";
 import { getProgram } from "../../program";
 import "../languages";
@@ -1274,6 +1276,7 @@ describe("webhooks command", () => {
       expect(process.exitCode).toBeFalsy();
       expect(stderrText()).not.toContain("force closed");
       expect(api.writes).toEqual([]);
+      expect(getRunState().canceled).toBe(true);
     });
 
     it("should require --yes when nobody is at a terminal to confirm", async () => {
@@ -1454,6 +1457,7 @@ describe("webhooks command", () => {
 
       expect(process.exitCode).toBe(2);
       expect(stderrErrors()[0].error).toContain("storyblok login");
+      expect(getRunState().error).toBeDefined();
     });
 
     it("should put the error message in the report of a run that fails before writing", async () => {
@@ -1462,6 +1466,46 @@ describe("webhooks command", () => {
       await run("update", "deploy", "--space", SPACE, "--set", "activated=false");
 
       expect(getReport("storyblok-webhooks-update-", SPACE)?.meta.error).toMatch(/^Not found: /);
+    });
+
+    it("should record the API error for telemetry", async () => {
+      server.use(http.get(BASE, () => HttpResponse.json({ error: "Not found" }, { status: 404 })));
+
+      await run("update", "deploy", "--space", SPACE, "--set", "activated=false");
+
+      expect(getErrorType(getRunState().error)).toBe("NOT_FOUND");
+    });
+
+    it("should record a missing login for telemetry", async () => {
+      preconditions.loggedOut();
+
+      await run("list", "--space", SPACE);
+
+      expect(getErrorType(getRunState().error)).toBe("NOT_LOGGED_IN");
+    });
+
+    it("should record a usage error for telemetry", async () => {
+      await run("list", "--space", "abc");
+
+      expect(getErrorType(getRunState().error)).toBe("USAGE_ERROR");
+    });
+
+    it("should record a rejected write for telemetry", async () => {
+      preconditions.hasWebhooks({ name: "deploy" });
+
+      await run(
+        "create",
+        "--space",
+        SPACE,
+        "--set",
+        "name=deploy",
+        "--set",
+        "endpoint=https://example.com/x",
+        "--set",
+        "actions=story.published",
+      );
+
+      expect(getErrorType(getRunState().error)).toBe("UNPROCESSABLE_ENTITY");
     });
 
     it("should report a missing command as JSON when stderr is not a terminal", async () => {

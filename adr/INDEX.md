@@ -73,5 +73,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0036.md`: `@storyblok/api-client` sends the known `cv` and, under `flush: 'auto'`, checks it
   against the origin at most once per window: five minutes by default, off by default in a browser.
 - `adr-0037.md`: Paginated resources get `pages()` and `iterate()`, both built on `list()`.
+- `adr-0040.md`: CLI telemetry is opt-in, asked once, and never collects content.
 - `adr-0039.md`: Bundle size fails on a package's file total, not on single files, so moving code
   between files passes.

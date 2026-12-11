@@ -1,5 +1,6 @@
 import { ClientError } from "@storyblok/management-api-client";
 import { getLogger } from "../logger/logger";
+import { recordTelemetryError } from "../telemetry/run";
 import { getStderrTarget, getUI, sanitize } from "../ui";
 import { EXIT_CODE_RUNTIME_ERROR, EXIT_CODE_USAGE_ERROR } from "../../utils/error/exit-code";
 import { toError } from "../../utils/error/error";
@@ -42,6 +43,7 @@ type CrudErrorOptions = {
   unexpected?: boolean;
   /** The command was called wrong, and its help shows how to call it. */
   usage?: boolean;
+  notLoggedIn?: boolean;
 };
 
 export class CrudError extends Error {
@@ -52,6 +54,7 @@ export class CrudError extends Error {
   readonly stopsBatch: boolean;
   readonly unexpected: boolean;
   readonly usage: boolean;
+  readonly notLoggedIn: boolean;
 
   constructor(message: string, options: CrudErrorOptions = {}) {
     super(message, { cause: options.cause });
@@ -63,10 +66,11 @@ export class CrudError extends Error {
     this.stopsBatch = options.stopsBatch ?? false;
     this.unexpected = options.unexpected ?? false;
     this.usage = options.usage ?? false;
+    this.notLoggedIn = options.notLoggedIn ?? false;
   }
 
   withAllowedValues(allowedValues: AllowedValues): CrudError {
-    const { exitCode, status, details, stopsBatch, cause, unexpected, usage } = this;
+    const { exitCode, status, details, stopsBatch, cause, unexpected, usage, notLoggedIn } = this;
     return new CrudError(this.message, {
       exitCode,
       status,
@@ -76,6 +80,7 @@ export class CrudError extends Error {
       cause,
       unexpected,
       usage,
+      notLoggedIn,
     });
   }
 }
@@ -199,6 +204,7 @@ export function reportError(
     hint?: string;
   } = {},
 ): void {
+  recordTelemetryError(maybeError);
   const error = toCrudError(maybeError);
   const errorLine = toErrorLine(error, context, verbose);
   const scrub = <T>(value: T): T => (scrubber ? scrubber.scrubValue(value) : value);

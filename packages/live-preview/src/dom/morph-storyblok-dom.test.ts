@@ -113,11 +113,9 @@ describe("morphStoryblokDom", () => {
   it("preserves matching block attributes when preserveElementAttributes is enabled", () => {
     document.body.innerHTML = `
       <main data-blok-uid="main">
-        <div data-blok-uid="block">Before</div>
+        <div data-blok-uid="block" data-client-state="open">Before</div>
       </main>
     `;
-    captureServerAttributes(document.body);
-    document.querySelector('[data-blok-uid="block"]')!.setAttribute("data-client-state", "open");
     const nextBody = document.implementation.createHTMLDocument().body;
     nextBody.innerHTML = `
       <main data-blok-uid="main">
@@ -133,7 +131,22 @@ describe("morphStoryblokDom", () => {
     expect(document.querySelector('[data-blok-uid="block"]')?.textContent).toBe("After");
   });
 
-  describe("preserveElementAttributes (issue #805)", () => {
+  it("keeps client attribute changes on the first morph with preserveElementAttributes, without a recorded render", () => {
+    document.body.innerHTML = `<details data-blok-uid="hero" class="faq"><summary>Q</summary></details>`;
+    const details = document.querySelector("details")!;
+    details.setAttribute("open", "");
+    details.classList.add("is-active");
+    const nextBody = document.implementation.createHTMLDocument().body;
+    nextBody.innerHTML = `<details data-blok-uid="hero" class="faq"><summary>Q2</summary></details>`;
+
+    morphStoryblokDom(document.body, nextBody, { preserveElementAttributes: true });
+
+    expect(details.hasAttribute("open")).toBe(true);
+    expect(details.getAttribute("class")).toBe("faq is-active");
+    expect(details.textContent).toBe("Q2");
+  });
+
+  describe("mergeClientAttributes (issue #805)", () => {
     const renderNext = (html: string) => {
       const nextBody = document.implementation.createHTMLDocument().body;
       nextBody.innerHTML = html;
@@ -150,7 +163,7 @@ describe("morphStoryblokDom", () => {
         renderNext(
           `<section data-blok-uid="hero" class="hero raised" aria-label="New" data-variant="raised">Headline</section>`,
         ),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
 
       expect(section().getAttribute("class")).toBe("hero raised");
@@ -162,7 +175,7 @@ describe("morphStoryblokDom", () => {
       document.body.innerHTML = `<main><img src="old.png" class="a" /></main>`;
 
       morphStoryblokDom(document.body, renderNext(`<main><img src="new.png" class="b" /></main>`), {
-        preserveElementAttributes: true,
+        mergeClientAttributes: true,
       });
 
       const img = document.querySelector("img")!;
@@ -177,7 +190,7 @@ describe("morphStoryblokDom", () => {
         morphStoryblokDom(
           document.body,
           renderNext(`<section data-blok-uid="hero" class="${elevation}">A</section>`),
-          { preserveElementAttributes: true },
+          { mergeClientAttributes: true },
         );
         expect(section().getAttribute("class")).toBe(elevation);
       }
@@ -193,7 +206,7 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<details data-blok-uid="hero" class="faq"><summary>Q</summary>A2</details>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
 
       expect(section().hasAttribute("open")).toBe(true);
@@ -212,7 +225,7 @@ describe("morphStoryblokDom", () => {
           renderNext(
             `<details data-blok-uid="hero" class="faq" data-variant="${variant}"><summary>Q</summary></details>`,
           ),
-          { preserveElementAttributes: true },
+          { mergeClientAttributes: true },
         );
         expect(section().hasAttribute("open")).toBe(true);
         expect(section().getAttribute("data-variant")).toBe(variant);
@@ -227,7 +240,7 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<details data-blok-uid="hero" open><summary>Q2</summary></details>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
 
       expect(section().hasAttribute("open")).toBe(false);
@@ -240,12 +253,12 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<main><section data-blok-uid="hero" class="base">A</section></main>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       morphStoryblokDom(
         document.body,
         renderNext(`<main><section data-blok-uid="hero" class="raised">A</section></main>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
 
       expect(section().getAttribute("class")).toBe("raised");
@@ -255,14 +268,14 @@ describe("morphStoryblokDom", () => {
       document.body.innerHTML = `<section data-blok-uid="hero" class="raised">A</section>`;
 
       morphStoryblokDom(document.body, renderNext(`<section data-blok-uid="hero">A</section>`), {
-        preserveElementAttributes: true,
+        mergeClientAttributes: true,
       });
       expect(section().hasAttribute("class")).toBe(false);
 
       morphStoryblokDom(
         document.body,
         renderNext(`<section data-blok-uid="hero" class="flat">A</section>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().getAttribute("class")).toBe("flat");
     });
@@ -275,14 +288,14 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<section data-blok-uid="hero" class="hero raised">A</section>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().getAttribute("class")).toBe("hero raised is-visible");
 
       morphStoryblokDom(
         document.body,
         renderNext(`<section data-blok-uid="hero" class="hero base">A</section>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().getAttribute("class")).toBe("hero base is-visible");
     });
@@ -295,7 +308,7 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<section data-blok-uid="hero" class="hero raised is-hidden">A</section>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().getAttribute("class")).toBe("hero raised");
     });
@@ -308,7 +321,7 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<section data-blok-uid="hero" class="is-hidden">B</section>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().hasAttribute("class")).toBe(false);
     });
@@ -322,7 +335,7 @@ describe("morphStoryblokDom", () => {
         morphStoryblokDom(
           document.body,
           renderNext(`<section data-blok-uid="hero" style="color: ${color}">A</section>`),
-          { preserveElementAttributes: true },
+          { mergeClientAttributes: true },
         );
         expect(section().style.getPropertyValue("color")).toBe(color);
         expect(section().style.getPropertyValue("opacity")).toBe("1");
@@ -340,7 +353,7 @@ describe("morphStoryblokDom", () => {
         renderNext(
           `<section data-blok-uid="hero" style="color: green; opacity: 0; margin-top: 0px">A</section>`,
         ),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().style.getPropertyValue("color")).toBe("green");
       expect(section().style.getPropertyValue("opacity")).toBe("1");
@@ -354,7 +367,7 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<section data-blok-uid="hero" style="color: green">A</section>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().getAttribute("style")).toBe("color: green");
     });
@@ -379,7 +392,7 @@ describe("morphStoryblokDom", () => {
       morphStoryblokDom(
         document.body,
         renderNext(`<section data-blok-uid="hero" class="swiper" aria-label="Slides">B</section>`),
-        { preserveElementAttributes: true },
+        { mergeClientAttributes: true },
       );
       expect(section().getAttribute("class")).toBe("swiper swiper-initialized");
       expect(section().getAttribute("aria-roledescription")).toBe("carousel");
@@ -392,7 +405,7 @@ describe("morphStoryblokDom", () => {
       captureServerAttributes(document.body);
 
       morphStoryblokDom(document.body, renderNext(`<section data-blok-uid="hero">B</section>`), {
-        preserveElementAttributes: true,
+        mergeClientAttributes: true,
       });
       expect(section().getAttribute("aria-expanded")).toBe("true");
     });
@@ -406,33 +419,44 @@ describe("morphStoryblokDom", () => {
         morphStoryblokDom(
           document.body,
           renderNext(`<section data-blok-uid="hero" data-variant="${variant}">A</section>`),
-          { preserveElementAttributes: true },
+          { mergeClientAttributes: true },
         );
         expect(section().getAttribute("data-variant")).toBe(variant);
       }
     });
 
-    it("records the server render of an element the hook skips, so later updates still apply", () => {
-      document.body.innerHTML = `<section data-blok-uid="hero" data-props="0">A</section>`;
+    it("keeps the last render as the base of an element the hook skips", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" class="a">A</section>`;
       captureServerAttributes(document.body);
-      // Like Astro's island handling: the hook applies one attribute itself and skips the morph.
-      const onBeforeElUpdated = (fromEl: Element, toEl: Element) => {
-        const props = toEl.getAttribute("data-props");
-        if (props === null) {
-          return true;
-        }
-        fromEl.setAttribute("data-props", props);
-        return false;
-      };
+      let skip = true;
+      const onBeforeElUpdated = (fromEl: Element) => !(skip && fromEl.localName === "section");
 
-      for (const props of ["1", "2", "3"]) {
-        morphStoryblokDom(
-          document.body,
-          renderNext(`<section data-blok-uid="hero" data-props="${props}">A</section>`),
-          { preserveElementAttributes: true, onBeforeElUpdated },
-        );
-        expect(section().getAttribute("data-props")).toBe(props);
-      }
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="b">A</section>`),
+        { mergeClientAttributes: true, onBeforeElUpdated },
+      );
+      expect(section().getAttribute("class")).toBe("a");
+
+      skip = false;
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="c">A</section>`),
+        { mergeClientAttributes: true, onBeforeElUpdated },
+      );
+      expect(section().getAttribute("class")).toBe("c");
+    });
+
+    it("takes precedence over preserveElementAttributes", () => {
+      document.body.innerHTML = `<section data-blok-uid="hero" class="base">A</section>`;
+      captureServerAttributes(document.body);
+
+      morphStoryblokDom(
+        document.body,
+        renderNext(`<section data-blok-uid="hero" class="raised">A</section>`),
+        { mergeClientAttributes: true, preserveElementAttributes: true },
+      );
+      expect(section().getAttribute("class")).toBe("raised");
     });
   });
 

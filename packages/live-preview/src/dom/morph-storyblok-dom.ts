@@ -27,11 +27,22 @@ export type DomMorphOptions = {
    */
   preserveStateAttribute?: string;
   /**
+   * Preserve every matching element's attributes from the current tree
+   * instead of applying the next tree's. Off by default: a server-driven
+   * attribute change (a new image `src`, a toggled `class`) is applied like
+   * any other content update. Turning this on blocks legitimate server
+   * attribute changes on every matched element; to keep only the client's
+   * changes, use `mergeClientAttributes` instead. For protecting one specific
+   * element or subtree (e.g. a framework island), use
+   * `preserveStateAttribute`.
+   */
+  preserveElementAttributes?: boolean;
+  /**
    * Keep attributes the client changed since the last server render (an
    * opened `<details>`, a class added by a script). Attributes it didn't
    * touch still follow the next render. `class` is merged per class name and
    * `style` per declaration; for any other attribute both sides changed, the
-   * client wins.
+   * client wins. Takes precedence over `preserveElementAttributes`.
    *
    * The first update compares against the attributes recorded by
    * `captureServerAttributes`. An element without a record is assumed to
@@ -41,7 +52,7 @@ export type DomMorphOptions = {
    * Off by default. To freeze a whole subtree (e.g. a framework island), use
    * `preserveStateAttribute` instead.
    */
-  preserveElementAttributes?: boolean;
+  mergeClientAttributes?: boolean;
   /** Additional element update policy applied after the default policy. */
   onBeforeElUpdated?: (fromEl: Element, toEl: Element) => boolean | void;
 };
@@ -69,8 +80,8 @@ export type DomMorphResult = {
  * match in document order is used.
  *
  * This mutates `nextRoot`: the focused element gets `focusedAttribute` set on
- * it, and, with `preserveElementAttributes` on, client attribute changes are
- * written onto it. Don't reuse or cache `nextRoot` afterwards.
+ * it, and, with `preserveElementAttributes` or `mergeClientAttributes` on,
+ * attributes of the current tree are written onto it. Don't reuse or cache `nextRoot` afterwards.
  *
  * Skips the morph entirely (no DOM mutations, no `onBeforeElUpdated` calls)
  * when the relevant subtree (the focused element, or `currentRoot`/`nextRoot`
@@ -86,6 +97,7 @@ export function morphStoryblokDom(
     focusedAttribute = DEFAULT_FOCUSED_ATTRIBUTE,
     preserveStateAttribute = DEFAULT_PRESERVE_STATE_ATTRIBUTE,
     preserveElementAttributes = false,
+    mergeClientAttributes = false,
     onBeforeElUpdated,
   } = options;
 
@@ -108,6 +120,7 @@ export function morphStoryblokDom(
         keyAttribute,
         preserveStateAttribute,
         preserveElementAttributes,
+        mergeClientAttributes,
         onBeforeElUpdated,
       });
       return { scope: "focused" };
@@ -118,13 +131,20 @@ export function morphStoryblokDom(
     keyAttribute,
     preserveStateAttribute,
     preserveElementAttributes,
+    mergeClientAttributes,
     onBeforeElUpdated,
   });
   return { scope: "root" };
 }
 
 type UpdateOptions = Required<
-  Pick<DomMorphOptions, "keyAttribute" | "preserveStateAttribute" | "preserveElementAttributes">
+  Pick<
+    DomMorphOptions,
+    | "keyAttribute"
+    | "preserveStateAttribute"
+    | "preserveElementAttributes"
+    | "mergeClientAttributes"
+  >
 > &
   Pick<DomMorphOptions, "onBeforeElUpdated">;
 
@@ -135,7 +155,7 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
   // `isEqualNode` instead of a string comparison (not sensitive to attribute
   // order, and avoids building the serialized strings).
   if (currentRoot.isEqualNode(nextRoot)) {
-    if (options.preserveElementAttributes) {
+    if (options.mergeClientAttributes) {
       // The server now renders what the client shows: that's the new base.
       recordServerAttributes(currentRoot, (element) => readAttributes(element), true);
     }
@@ -157,19 +177,25 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
         return false;
       }
       preserveInteractiveState(fromEl, toEl);
-      if (!options.preserveElementAttributes) {
+      if (!options.mergeClientAttributes) {
+        if (options.preserveElementAttributes) {
+          preserveMatchingElementAttributes(fromEl, toEl, options.keyAttribute);
+        }
         return options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
       }
       // Read before `preserveClientAttributes` writes client state onto `toEl`.
       const nextServerAttributes = readAttributes(toEl);
       preserveClientAttributes(fromEl, toEl, options.keyAttribute);
-      // Recorded even when the hook skips the element: a hook that applies the
-      // render itself (e.g. new island props) must not look like client state.
-      serverAttributes.set(fromEl, nextServerAttributes);
-      return options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
+      const shouldUpdate = options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
+      // A skipped element keeps the attributes of its last render, so that
+      // render stays its base.
+      if (shouldUpdate !== false) {
+        serverAttributes.set(fromEl, nextServerAttributes);
+      }
+      return shouldUpdate;
     },
     onNodeAdded: (node) => {
-      if (options.preserveElementAttributes && node.nodeType === ELEMENT_NODE) {
+      if (options.mergeClientAttributes && node.nodeType === ELEMENT_NODE) {
         serverAttributes.set(node as Element, readAttributes(node as Element));
       }
       reviveInsertedScript(node);
@@ -284,7 +310,7 @@ export type ServerAttributeSnapshot = {
 
 /**
  * Records the attributes of `root` and its descendants as the server render,
- * the base `preserveElementAttributes` compares the client against. Call it
+ * the base `mergeClientAttributes` compares the client against. Call it
  * before client scripts change the DOM: attributes they set before the call
  * count as server-rendered and are reset by the first update.
  *
@@ -304,6 +330,22 @@ function recordServerAttributes(
   for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
     if (overwrite || !serverAttributes.has(element)) {
       serverAttributes.set(element, read(element));
+    }
+  }
+}
+
+/** Writes every attribute of `fromEl` onto `toEl`, so morphdom keeps them. */
+function preserveMatchingElementAttributes(
+  fromEl: Element,
+  toEl: Element,
+  keyAttribute: string,
+): void {
+  if (fromEl.getAttribute(keyAttribute) !== toEl.getAttribute(keyAttribute)) {
+    return;
+  }
+  for (const { name, value } of Array.from(fromEl.attributes)) {
+    if (name !== keyAttribute && !INTERACTIVE_STATE_ATTRIBUTES.has(name)) {
+      toEl.setAttribute(name, value);
     }
   }
 }

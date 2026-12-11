@@ -199,15 +199,15 @@ app.component("MyFallback", MyFallback);
 
 The plugin accepts the following options:
 
-| Key                       | Description                                                                                                                                   | Type               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `client`                  | The `@storyblok/api-client` instance that `useStoryblokClient()` returns and `useStoryblok()` fetches with. Required for those two functions. | `ContentApiClient` |
-| `bridge`                  | Connects pages to the Visual Editor. Set to `false` to turn off live preview. Defaults to `true`.                                             | `boolean`          |
-| `enableFallbackComponent` | Renders a fallback component for blocks with no registered component. Defaults to `false`.                                                    | `boolean`          |
-| `customFallbackComponent` | Name of a globally registered component to render as the fallback instead of the default one. Requires `enableFallbackComponent`.             | `string`           |
+| Key                       | Description                                                                                                                                               | Type               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `client`                  | The API client that `useStoryblokClient()` returns and `useStoryblok()` fetches with, created with `createApiClient()`. Required for those two functions. | `ContentApiClient` |
+| `bridge`                  | Connects pages to the Visual Editor. Set to `false` to turn off live preview. Defaults to `true`.                                                         | `boolean`          |
+| `enableFallbackComponent` | Renders a fallback component for blocks with no registered component. Defaults to `false`.                                                                | `boolean`          |
+| `customFallbackComponent` | Name of a globally registered component to render as the fallback instead of the default one. Requires `enableFallbackComponent`.                         | `string`           |
 
-The client is provided per app, so each app, and each server-rendered request, can use its own
-client.
+The plugin provides the client per app, so each app, and each server-rendered request, can use its
+own client.
 
 ### `useStoryblok()`
 
@@ -329,7 +329,7 @@ onUnmounted(() => stop?.());
 
 `useStoryblokBridge()` connects to the Visual Editor only in the browser, and only when the Visual
 Editor edits the story with this `id`. Otherwise, it does nothing. It returns a function that stops
-the updates. Call that function when the component unmounts.
+the updates. Call that function in `onUnmounted()`.
 
 The `TStory` type argument types the content of each update. Learn more in
 [Live preview](#live-preview).
@@ -493,7 +493,7 @@ const components: StoryblokVueRichTextComponentMap = {
 ### `useStoryblokRichText()`
 
 Returns a function that renders a rich text field to Vue virtual nodes. Use it to configure the
-components and image optimization once, and render several rich text fields with them.
+components and image optimization once, and render more than one rich text field with them.
 
 ```ts
 function useStoryblokRichText(
@@ -562,8 +562,9 @@ publishing the story reloads the page.
 - The connection loads the
   [Preview Bridge](https://www.storyblok.com/docs/libraries/js/preview-bridge) on the first call,
   and only when the Visual Editor edits that story.
-- To refetch data instead of reloading the page, pass an `onChange` function in `bridgeOptions`. The
-  page still reloads if any other active subscription on the page has no `onChange`.
+- To fetch the data again instead of reloading the page, pass an `onChange` function in
+  `bridgeOptions`. The page still reloads if any other active subscription on the page has no
+  `onChange`.
 - To turn off live preview, set the plugin’s `bridge` option to `false`. The setting applies to
   every app on the page, and the plugin installed last decides it.
 
@@ -591,8 +592,8 @@ guarantee that its updates match the Content Delivery API’s shape:
 - Without `inlineRelations` or `inlineLinks`, the types describe relations as UUIDs and links
   without their story, but live updates contain story objects. Create the client with both options
   when a page resolves relations or links, as [Relations and links](#relations-and-links) shows.
-- A block the editor just added can miss fields that the published content has. Handle missing
-  fields in block components, even when the types mark them as present.
+- A block that the editor added recently can miss fields that the published content has. Handle
+  missing fields in block components, even when the types mark them as present.
 
 ## TypeScript
 

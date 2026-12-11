@@ -75,7 +75,7 @@ export function matchCredentialError(
       : `. ${relogin(tokenLogin)} to use it.`;
 
   // Only this body rejects the credential itself; any other 401 names a cause a new login
-  // doesn't fix, such as a space that requires 2FA (ADR-0037).
+  // doesn't fix, such as a space that requires 2FA (ADR-0038).
   if (status === 401 && serverError === "Unauthorized") {
     if (isOAuth) {
       return `Your OAuth login is no longer valid. It may have expired or been revoked. ${relogin(oauthLogin)} to log in again.`;

@@ -15,7 +15,7 @@ const morph = (html: string) => {
   nextBody.innerHTML = html;
   recordRenderedIslands(nextBody);
   morphStoryblokDom(document.body, nextBody, {
-    preserveElementAttributes: true,
+    mergeClientAttributes: true,
     onBeforeElUpdated: updateIsland,
   });
 };
@@ -77,6 +77,29 @@ describe("updateIsland", () => {
     expect(replaced).not.toBe(live);
     expect(replaced.hasAttribute("ssr")).toBe(true);
     expect(replaced.querySelector("astro-slot")!.textContent).toBe("New");
+  });
+
+  it("keeps a hydrated island when only client state in a slot changed before the first update", () => {
+    const slot = (open: string) =>
+      `<div><astro-slot><details${open}><summary>Q</summary></details></astro-slot></div>`;
+    document.body.innerHTML = `<main>${island('{"h":"Old"}', slot(""))}</main>`;
+    const live = document.querySelector("astro-island")!;
+    const details = live.querySelector("details")!;
+    // What the inline script recorded before the user opened the disclosure.
+    const serverAttributes = new WeakMap<Element, Map<string, string>>([[details, new Map()]]);
+    details.setAttribute("open", "");
+    const nextBody = document.implementation.createHTMLDocument().body;
+    nextBody.innerHTML = `<main>${island('{"h":"New"}', slot(""), "ssr")}</main>`;
+    recordRenderedIslands(nextBody);
+
+    morphStoryblokDom(document.body, nextBody, {
+      mergeClientAttributes: true,
+      onBeforeElUpdated: (fromEl, toEl) => updateIsland(fromEl, toEl, serverAttributes),
+    });
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.getAttribute("props")).toBe('{"h":"New"}');
+    expect(details.hasAttribute("open")).toBe(true);
   });
 
   it("replaces a hydrated island when it renders a different component", () => {

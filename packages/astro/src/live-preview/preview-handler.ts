@@ -30,6 +30,7 @@ export function createPreviewHandler(
     stopRecording();
   }
   const snapshot: unknown = Reflect.get(window, SERVER_ATTRIBUTES_KEY);
+  const serverAttributes = snapshot instanceof WeakMap ? snapshot : undefined;
   return createLivePreviewHandler({
     currentRoot: () => document.body,
     update: async ({ story, signal }) => {
@@ -40,8 +41,11 @@ export function createPreviewHandler(
     debounceMs: options.debounceMs,
     // As in v10, an edit keeps client attribute changes (an opened `<details>`)
     // instead of resetting them on every keystroke.
-    morph: { mergeClientAttributes: true, onBeforeElUpdated: updateIsland },
-    serverAttributes: snapshot instanceof WeakMap ? snapshot : undefined,
+    morph: {
+      mergeClientAttributes: true,
+      onBeforeElUpdated: (fromEl, toEl) => updateIsland(fromEl, toEl, serverAttributes),
+    },
+    serverAttributes,
     onBeforeUpdate: (story) => {
       islands = Array.from(document.querySelectorAll("astro-island"));
       return !dispatchStoryblokEvent(LIVE_PREVIEW_UPDATING_EVENT, { story }, true).defaultPrevented;

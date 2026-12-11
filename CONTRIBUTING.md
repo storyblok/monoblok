@@ -104,6 +104,8 @@ the pull request.
 - Use TypeScript for all new code
 - Follow the linting rules defined in each package
 - Write clear, self-documenting code
+- Mark code to remove in the next major version with `@todo(next-major): <what to remove>`.
+  Deprecations also get `@deprecated`, which names the replacement and the planned removal.
 
 ## Testing
 

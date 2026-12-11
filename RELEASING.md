@@ -263,6 +263,9 @@ Version increments are determined by commit messages:
 - `fix:` → patch version bump
 - `BREAKING CHANGE:` or `feat!:` → major version bump
 
+Before releasing a major version of a package, resolve every
+`git grep '@todo(next-major)' packages/<package>`.
+
 ## Publishing
 
 After versioning and pushing your changes:

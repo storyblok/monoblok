@@ -39,7 +39,7 @@ Follow these steps to migrate an application:
 3. [Update the `useStoryblok()` calls](#fetch-stories) that check for `null` or update the story.
 4. [Rename `blok` to `block`](#update-block-components) in the block components, and replace
    `StoryblokComponent` with `StoryblokBlock`.
-5. [Update type imports](#update-types).
+5. [Update type imports](#update-types), and [type the story content](#type-the-story-content).
 
 </Steps>
 
@@ -209,6 +209,41 @@ Version 12.x renames the following types:
 
 The API client types the story content by the space’s schema. Learn more in the
 [TypeScript section of the package reference](/docs/libraries/js/vue-sdk#typescript).
+
+## Type the story content
+
+Version 11.x typed the content of a story as `any`. In version 12.x, a client without a schema types
+each content field as a union of every field type, so TypeScript reports errors in code that version
+11.x accepted:
+
+```ts
+const story = await useStoryblok("home");
+story.value.content.body.map((block) => block._uid);
+// Error: Property 'map' does not exist on type 'string | number | boolean | ...'
+```
+
+Register a schema to type the content. Generate the `Schema` type with the
+[Storyblok CLI](/docs/tooling/cli/types/generate#types-for-the-new-sdk-architecture), pass it to
+`withTypes()`, and register the client’s type:
+
+```ts title="src/storyblok.ts"
+import { createApiClient } from "@storyblok/vue";
+import type { Schema } from "./schema";
+
+export const storyblok = createApiClient({
+  accessToken: "YOUR_ACCESS_TOKEN",
+  inlineRelations: true,
+  inlineLinks: true,
+}).withTypes<Schema>();
+
+declare module "@storyblok/vue" {
+  interface Register {
+    client: typeof storyblok;
+  }
+}
+```
+
+Without a schema, check a field’s type before using it, for example with `Array.isArray()`.
 
 ## Further resources
 

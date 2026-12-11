@@ -1,4 +1,4 @@
-import { APIError } from "../../../utils";
+import { APIError, isFatalCredentialError } from "../../../utils";
 import type { UI } from "../../../lib/ui";
 
 interface FailedStoryRecord {
@@ -76,8 +76,17 @@ function renderFailureReport(ui: UI, records: FailedStoryRecord[], verbose: bool
 
   ui.error(`Failed stories (${records.length}):`, undefined, { header: false, margin: false });
 
+  // Stories already in flight when a credential failure landed fail with the same remedy, so
+  // the report lists the first one and counts the rest.
+  const firstFatal = records.find((record) => isFatalCredentialError(record.error));
+  const repeatsOfFatal = records.filter(
+    (record) => record !== firstFatal && isFatalCredentialError(record.error),
+  );
   const lines: string[] = [];
   for (const record of records) {
+    if (repeatsOfFatal.includes(record)) {
+      continue;
+    }
     lines.push(formatStoryIdentifier(record));
     const messages =
       record.error instanceof APIError ? record.error.messageStack : [record.error.message];
@@ -91,6 +100,11 @@ function renderFailureReport(ui: UI, records: FailedStoryRecord[], verbose: bool
         lines.push(`      ${frame}`);
       }
     }
+  }
+  if (repeatsOfFatal.length > 0) {
+    lines.push(
+      `${repeatsOfFatal.length} more ${repeatsOfFatal.length === 1 ? "story" : "stories"} failed with the same error.`,
+    );
   }
   ui.list(lines);
   ui.br();
@@ -112,6 +126,7 @@ function renderFailureReport(ui: UI, records: FailedStoryRecord[], verbose: bool
  */
 export class FailureCollector {
   private records = new Map<string, FailedStoryRecord>();
+  private fatal = false;
 
   private keyFor(story: StoryIdentity): string {
     return story.full_slug ?? story.uuid ?? story.filename ?? `__unknown_${this.records.size}`;
@@ -123,6 +138,9 @@ export class FailureCollector {
    * the caller should skip counter updates to avoid double-billing).
    */
   record(story: StoryIdentity, error: Error): boolean {
+    if (isFatalCredentialError(error)) {
+      this.fatal = true;
+    }
     const key = this.keyFor(story);
     if (this.records.has(key)) {
       return false;
@@ -140,6 +158,14 @@ export class FailureCollector {
 
   get isEmpty(): boolean {
     return this.records.size === 0;
+  }
+
+  /**
+   * True when a recorded failure is credential-level. Such a failure is identical for
+   * every remaining item, so the caller should stop rather than repeat it per story.
+   */
+  get hasFatal(): boolean {
+    return this.fatal;
   }
 
   get size(): number {

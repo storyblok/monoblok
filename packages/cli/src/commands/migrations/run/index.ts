@@ -247,8 +247,10 @@ async function runMigrationFunctions(options: {
   if (updateResults.total > 0 || (!fatalError && failedStories.length === 0)) {
     ui.info(updateStream.getSummary());
   }
-  if (failedStories.length > 0) {
-    ui.list(listFailedStories(failedStories));
+  // The error block below names the failure that stopped the run.
+  const listedFailures = failedStories.filter((story) => story.error !== fatalError?.message);
+  if (listedFailures.length > 0) {
+    ui.list(listFailedStories(listedFailures));
   }
   // The list above is capped, so point to where every failed story is.
   // Without a report or log file, the list is all there is.

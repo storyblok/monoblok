@@ -32,3 +32,6 @@ storyblok stories push --space YOUR_SPACE_ID
 
 - Component schemas are required to map story references correctly. Always run
   `storyblok components pull` to fetch the latest schemas before running `storyblok stories push`.
+- The push stops at the first permission error, such as a missing scope or an expired login, instead
+  of repeating it for every story, and exits with code 1. A missing `stories:publish` scope fails
+  only the stories that publish.

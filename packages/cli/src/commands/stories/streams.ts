@@ -60,6 +60,7 @@ export const fetchStoriesStream = ({
   onStoryListed,
   onPageSuccess,
   onPageError,
+  signal,
 }: {
   spaceId: string;
   params?: StoriesQueryParams;
@@ -77,6 +78,8 @@ export const fetchStoriesStream = ({
   onStoryListed?: (story: Story) => void;
   onPageSuccess?: (page: number, total: number) => void;
   onPageError?: (error: Error, page: number, total: number) => void;
+  /** Stops requesting further pages. */
+  signal?: AbortSignal;
 }) => {
   const listGenerator = async function* storyListIterator() {
     let perPage = LIST_PAGE_SIZE;
@@ -85,7 +88,7 @@ export const fetchStoriesStream = ({
     // Set a default for total pages in case the first request fails.
     setTotalPages?.(totalPages);
 
-    while (page <= totalPages) {
+    while (page <= totalPages && !signal?.aborted) {
       try {
         onPageStart?.(page);
         const result = await fetchStories(spaceId, {
@@ -443,6 +446,7 @@ export const createStoriesForLevel = async ({
   onStorySuccess,
   onStorySkipped,
   onStoryError,
+  shouldStop,
 }: {
   level: StoryIndexEntry[];
   spaceId: string;
@@ -455,10 +459,15 @@ export const createStoriesForLevel = async ({
   onStorySuccess?: (entry: StoryIndexEntry, remoteStory: Story) => void;
   onStorySkipped?: (entry: StoryIndexEntry, remoteStory: TargetStoryRef, reason: string) => void;
   onStoryError?: (error: Error, entry: StoryIndexEntry) => void;
+  /** Checked once an entry has a pipeline slot. Once it returns `true`, the entry is dropped. */
+  shouldStop?: () => boolean;
 }): Promise<void> => {
   const processEntry = async (entry: StoryIndexEntry) => {
     await getPipelineSlot().acquire();
     try {
+      if (shouldStop?.()) {
+        return;
+      }
       // Primary: check manifest mapping (from a previous push).
       const mappedStoryId = maps.stories?.get(entry.id);
       const mappedRemoteStory = mappedStoryId
@@ -612,6 +621,7 @@ export const writeStoryStream = ({
   onIncrement,
   onStorySuccess,
   onStoryError,
+  shouldStop,
 }: {
   transports: {
     writeStory: WriteStoryTransport;
@@ -620,6 +630,8 @@ export const writeStoryStream = ({
   onIncrement?: () => void;
   onStorySuccess?: (mappedLocalStory: Story, remoteStory: Story) => void;
   onStoryError?: (error: Error, story: Story) => void;
+  /** Checked once a write has a pipeline slot. Once it returns `true`, the story is dropped. */
+  shouldStop?: () => boolean;
 }) => {
   const processing = new Set<Promise<void>>();
 
@@ -627,6 +639,11 @@ export const writeStoryStream = ({
     objectMode: true,
     async write(mappedLocalStory: Story, _encoding, callback) {
       await getPipelineSlot().acquire();
+      if (shouldStop?.()) {
+        getPipelineSlot().release();
+        callback();
+        return;
+      }
 
       const task = (async () => {
         try {

@@ -58,6 +58,10 @@ Throw the typed errors from `src/utils/error/`: `APIError` (ID from `API_ERRORS`
 Exception: the CRUD commands built on `src/lib/crud/` report errors through `reportError()` in
 `src/lib/crud/errors.ts`; every other command uses `handleError()`.
 
+The bulk commands listed in ADR-0038 §2 stop at the first error `isFatalCredentialError()` matches
+and send nothing more, and they report the stop once, e.g. with `CREDENTIAL_STOP_MESSAGE`. A new
+bulk command must do the same; otherwise one refused credential fails every item.
+
 ## Tests
 
 Follow `docs/testing-patterns.md`. CLI specifics:

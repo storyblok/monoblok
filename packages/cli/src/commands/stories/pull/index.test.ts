@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
 // Import the main components module first to ensure proper initialization
@@ -77,6 +77,53 @@ const preconditions = {
         HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
       ),
     );
+  },
+  lacksPermissionToReadStories(stories: MockStory[]) {
+    this.canFetchRemoteStoryPages([stories]);
+    const storyRequests: number[] = [];
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/stories/:id", async ({ params }) => {
+        const id = Number(params.id);
+        storyRequests.push(id);
+        // Every request but the first is still in flight when the first one fails.
+        if (id !== stories[0].id) {
+          await delay(50);
+        }
+        return HttpResponse.json(
+          { error: "Insufficient scope: stories:read is required" },
+          { status: 403 },
+        );
+      }),
+    );
+    return storyRequests;
+  },
+  losesPermissionToListStoriesAfterFirstPage(firstPage: MockStory[]) {
+    const storyRequests: number[] = [];
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/stories", ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get("page") ?? 1);
+        if (page > 1) {
+          return HttpResponse.json(
+            { error: "Insufficient scope: stories:read is required" },
+            { status: 403 },
+          );
+        }
+        return HttpResponse.json(
+          { stories: firstPage },
+          {
+            headers: { Total: String(firstPage.length * 2), "Per-Page": String(firstPage.length) },
+          },
+        );
+      }),
+      http.get("https://mapi.storyblok.com/v1/spaces/12345/stories/:id", async ({ params }) => {
+        storyRequests.push(Number(params.id));
+        await delay(50);
+        return HttpResponse.json({
+          story: firstPage.find((story) => story.id === Number(params.id)),
+        });
+      }),
+    );
+    return storyRequests;
   },
   failsToSaveStory() {
     const writeError = new Error("Simulated write failure") as NodeJS.ErrnoException;
@@ -277,5 +324,38 @@ describe("stories pull command", () => {
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("The server returned an error"),
     );
+  });
+
+  it("should stop fetching stories when the credential lacks a permission", async () => {
+    const stories = Array.from({ length: 30 }, () => makeMockStory());
+    const storyRequests = preconditions.lacksPermissionToReadStories(stories);
+
+    await storiesCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+    expect(storyRequests.length).toBeLessThan(stories.length);
+    const remedies = vi
+      .mocked(console.error)
+      .mock.calls.flat()
+      .filter((line) => String(line).includes('is missing the "stories:read" scope'));
+    expect(remedies).toHaveLength(1);
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Stopped after a credential failure"),
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should stop fetching stories when listing them fails on a permission error", async () => {
+    const firstPage = Array.from({ length: 30 }, () => makeMockStory());
+    const storyRequests = preconditions.losesPermissionToListStoriesAfterFirstPage(firstPage);
+
+    await storiesCommand.parseAsync(["node", "test", "pull", "--space", "12345"]);
+
+    expect(storyRequests.length).toBeLessThan(firstPage.length);
+    const remedies = vi
+      .mocked(console.error)
+      .mock.calls.flat()
+      .filter((line) => String(line).includes('is missing the "stories:read" scope'));
+    expect(remedies).toHaveLength(1);
+    expect(process.exitCode).toBe(1);
   });
 });

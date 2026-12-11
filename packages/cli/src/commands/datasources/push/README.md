@@ -235,6 +235,8 @@ Example datasource file:
 - Entries are matched by name within each datasource for updates
 - The command uploads both datasources and their associated entries
 - If no source space is specified (`--from`), it uses the target space as the source
+- The push stops at the first permission error, such as a missing scope or an expired login, instead
+  of repeating it for every datasource entry, and exits with code 1.
 
 ## Common Use Cases
 

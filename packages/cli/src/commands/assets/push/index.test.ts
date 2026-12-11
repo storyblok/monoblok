@@ -471,6 +471,16 @@ const preconditions = {
       [filePath]: content,
     });
   },
+  forbidsLibraryDiscovery({
+    space = DEFAULT_SPACE,
+    error = "This endpoint does not support this token type",
+  }: { space?: string; error?: string } = {}) {
+    server.use(
+      http.get(`https://mapi.storyblok.com/v1/spaces/${space}/shared_asset_folders`, () =>
+        HttpResponse.json({ error }, { status: 403 }),
+      ),
+    );
+  },
   hasLibraries(
     libraries: { id: number; name: string; accessLevel: "read" | "write" }[],
     { space = DEFAULT_SPACE }: { space?: string } = {},
@@ -2583,6 +2593,72 @@ describe("assets push command", () => {
       expect(
         stderrCalls.some((msg: unknown) => typeof msg === "string" && msg.includes("ENOENT")),
       ).toBe(false);
+    });
+
+    it.each([
+      [
+        "This endpoint does not support this token type",
+        "This command is not available with a scoped personal access token",
+      ],
+      [
+        "Insufficient scope: asset_folders:read is required",
+        'Your personal access token is missing the "asset_folders:read" scope',
+      ],
+    ])(
+      "should push the space's assets and warn when the login can't list libraries (%j)",
+      async (error, remedy) => {
+        preconditions.forbidsLibraryDiscovery({ error });
+        const asset = makeMockAsset();
+        preconditions.canLoadFolders([]);
+        preconditions.canLoadAssets([asset]);
+        preconditions.canUpsertRemoteAssets([asset]);
+
+        await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+        expect(console.warn).toHaveBeenCalledWith(
+          expect.stringContaining(
+            `Shared libraries are unavailable, so only space assets are pushed. ${remedy}`,
+          ),
+        );
+        expect(process.exitCode).toBe(0);
+      },
+    );
+
+    it("should fail when the login is restricted to other spaces", async () => {
+      preconditions.forbidsLibraryDiscovery({
+        error: "This token is restricted to specific spaces",
+      });
+
+      await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+      expect(console.warn).not.toHaveBeenCalledWith(
+        expect.stringContaining("Shared libraries are unavailable"),
+      );
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("should fail when libraries were explicitly requested but are forbidden", async () => {
+      preconditions.forbidsLibraryDiscovery();
+
+      await assetsCommand.parseAsync([
+        "node",
+        "test",
+        "push",
+        "--space",
+        DEFAULT_SPACE,
+        "--target",
+        "shared",
+      ]);
+
+      expect(
+        vi
+          .mocked(console.error)
+          .mock.calls.flat()
+          .some(
+            (arg) => typeof arg === "string" && arg.includes("This command is not available with"),
+          ),
+      ).toBe(true);
+      expect(process.exitCode).toBe(1);
     });
   });
 });

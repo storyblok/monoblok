@@ -1,7 +1,13 @@
 import type { Command } from "commander";
 import { minimatch } from "minimatch";
 import { colorPalette, commands } from "../../../constants";
-import { CommandError, handleError, requireAuthentication } from "../../../utils";
+import {
+  CommandError,
+  CREDENTIAL_STOP_MESSAGE,
+  handleError,
+  isFatalCredentialError,
+  requireAuthentication,
+} from "../../../utils";
 import { datasourcesCommand } from "../command";
 import type { PushDatasourcesOptions } from "./constants";
 import { session } from "../../../session";
@@ -249,6 +255,9 @@ pushCmd.action(
               spinner.failed(
                 `${chalk.hex(colorPalette.DATASOURCES)(datasource.name)} - Failed in ${spinner.elapsedTime.toFixed(2)}ms`,
               );
+              if (isFatalCredentialError(entryError)) {
+                throw entryError;
+              }
             }
           }
 
@@ -268,6 +277,9 @@ pushCmd.action(
               spinner.failed(
                 `${chalk.hex(colorPalette.DATASOURCES)(datasource.name)} - Failed in ${spinner.elapsedTime.toFixed(2)}ms`,
               );
+              if (isFatalCredentialError(entryError)) {
+                throw entryError;
+              }
             }
           }
 
@@ -299,6 +311,9 @@ pushCmd.action(
       }
     } catch (error) {
       handleError(error as Error, verbose);
+      if (isFatalCredentialError(error)) {
+        ui.warn(CREDENTIAL_STOP_MESSAGE);
+      }
     } finally {
       logger.info("Pushing datasources finished", { space, fromSpace });
     }

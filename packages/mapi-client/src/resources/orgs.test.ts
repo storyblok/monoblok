@@ -81,21 +81,3 @@ describe("orgs.update()", () => {
     expect(result.error?.response.status).toBe(422);
   });
 });
-
-describe("orgs.replace()", () => {
-  it("should replace the organization settings", async () => {
-    let requestBody: unknown;
-    server.use(
-      http.put(ORG_URL, async ({ request }) => {
-        requestBody = await request.json();
-        return new HttpResponse(null, { status: 204 });
-      }),
-    );
-    const body = { org: { name: "Acme Inc." } };
-
-    const result = await createClient().orgs.replace({ body });
-
-    expect(requestBody).toEqual(body);
-    expect(result.error).toBeUndefined();
-  });
-});

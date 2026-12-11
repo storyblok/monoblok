@@ -12,11 +12,24 @@ import { Badge, LinkCard } from "@astrojs/starlight/components";
 | ----------------------------------------------------- | -------------------------------------------------------------------- |
 | [`captureServerAttributes`](#captureserverattributes) | Records the attributes of the server render for `morphStoryblokDom`. |
 
-<!-- target: src/content/docs/docs/libraries/js/live-preview/index.mdx#options-2 (the `morphStoryblokDom()` options table: replace the `preserveElementAttributes` row) -->
+<!-- target: src/content/docs/docs/libraries/js/live-preview/index.mdx#options-2 (the `morphStoryblokDom()` options table: add this row after `preserveElementAttributes`) -->
 
-| Key                         | Description                                                                                    | Type      |
-| --------------------------- | ---------------------------------------------------------------------------------------------- | --------- |
-| `preserveElementAttributes` | Keeps attribute changes made in the browser since the last server render. Defaults to `false`. | `boolean` |
+| Key                     | Description                                                                                                                                       | Type      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `mergeClientAttributes` | Keeps attribute changes made in the browser since the last server render. Defaults to `false`. Takes precedence over `preserveElementAttributes`. | `boolean` |
+
+<!-- target: src/content/docs/docs/libraries/js/live-preview/index.mdx#server-rendered-setup (in the `preview-handler.ts` example, replace the `morph` option) -->
+
+```ts
+    // keep attributes changed in the browser, such as an open <details>
+    morph: { mergeClientAttributes: true },
+```
+
+<!-- target: src/content/docs/docs/libraries/js/live-preview/index.mdx#options-1 (the `createLivePreviewHandler()` options table: add this row after `morph`) -->
+
+| Key                | Description                                                                      | Type                      |
+| ------------------ | -------------------------------------------------------------------------------- | ------------------------- |
+| `serverAttributes` | With `morph.mergeClientAttributes`, attributes recorded before page scripts ran. | `ServerAttributeSnapshot` |
 
 <!-- target: src/content/docs/docs/libraries/js/live-preview/index.mdx#attribute-changes (new, after the `morphStoryblokDom()` options table, before its "Return value") -->
 
@@ -24,7 +37,7 @@ import { Badge, LinkCard } from "@astrojs/starlight/components";
 
 _Updated in_ <Badge text="0.13.0" variant="note" />
 
-With `preserveElementAttributes`, the function compares each element with its last server render:
+With `mergeClientAttributes`, the function compares each element with its last server render:
 
 - Attributes that a script or user changed, added, or removed in the browser keep their browser
   value, for example an open `<details>` element or a class that a carousel adds.
@@ -38,7 +51,7 @@ After each update, the function records the new render as the server render. Bef
 update, it uses the attributes that `captureServerAttributes()` recorded. For an element without a
 record, it assumes the element matches the server render, so the first update keeps none of its
 browser changes. `createLivePreviewHandler()` records the page when you create it with
-`morph.preserveElementAttributes`. When you call `morphStoryblokDom()` directly, call
+`morph.mergeClientAttributes`. When you call `morphStoryblokDom()` directly, call
 `captureServerAttributes()` first.
 
 To keep a whole element and its children unchanged, use `preserveStateAttribute` instead.
@@ -50,7 +63,7 @@ To keep a whole element and its children unchanged, use `preserveStateAttribute`
 _Introduced in_ <Badge text="0.13.0" variant="success" />
 
 Records the attributes of `root` and its descendants as the server render. `morphStoryblokDom()`
-compares against this record with `preserveElementAttributes`.
+compares against this record with `mergeClientAttributes`.
 
 ```ts
 function captureServerAttributes(root: Element, snapshot?: ServerAttributeSnapshot): void;
@@ -112,17 +125,18 @@ both change any other attribute, the browser value wins.
 _Updated in_ <Badge text="11.0.2" variant="note" />
 
 To tell browser changes from the server render, `StoryblokPreview` renders an inline script that
-records the attributes of every element before the page’s own scripts run. The script runs only in
-the Visual Editor. It records the elements before `StoryblokPreview` when the browser reaches it,
-and the elements after it in an inline module script, which runs before any later module script.
+records the attributes of every element before the page’s own scripts change them. The script runs
+only in the Visual Editor. It records the elements before `StoryblokPreview` as they are when the
+browser reaches it. For the elements after it, it records the value each attribute had before its
+first change, whichever script makes the change, until live preview starts.
 
-The record misses changes from these scripts, and the first update resets them:
+A classic script before `StoryblokPreview` that changes the DOM as the browser parses it changes
+elements the record already includes, and the first update resets those changes. Render
+`StoryblokPreview` at the start of `<body>` in the layout, so the record covers the whole page.
 
-- A classic script before `StoryblokPreview` that changes the DOM as the browser parses it.
-- A module script before `StoryblokPreview` that changes elements after it.
-
-Render `StoryblokPreview` at the end of `<body>` in the layout, so the record includes all elements
-before any page script runs.
+A Content Security Policy (CSP) without `'unsafe-inline'` in `script-src` blocks the inline script,
+and Astro’s `security.csp` doesn’t add a hash for it. Live preview then records the page when it
+starts, and the first update resets the attributes that scripts set on load.
 
 <!-- target: src/content/docs/docs/libraries/js/astro-sdk/index.mdx#hydrated-islands (new, after "Scripts that run on load") -->
 

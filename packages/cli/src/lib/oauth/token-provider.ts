@@ -35,7 +35,7 @@ const loginWithoutStayConnectedEnded = (region: RegionCode): OAuthLoginEndedErro
 /**
  * Builds the `oauthToken` function the management API client calls before every request. It
  * renews the token shortly before it expires, or once the API rejects it, under the
- * `oauth.json` lock (ADR-0037). An ended login fails every later request of this provider
+ * `oauth.json` lock (ADR-0042). An ended login fails every later request of this provider
  * without asking Storyblok again.
  */
 export const createOAuthTokenProvider = ({

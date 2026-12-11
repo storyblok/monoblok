@@ -6,7 +6,7 @@ export const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60_000;
 export const OAUTH_REQUEST_TIMEOUT_MS = 30_000;
 
 // Credentials of the first-party "Storyblok CLI" app. The client secret is public by design
-// (ADR-0036): PKCE protects a login, not the secret, so do not move it out of the package.
+// (ADR-0041): PKCE protects a login, not the secret, so do not move it out of the package.
 export const OAUTH_CLIENT_ID = "2SiP2iS5Bef9iFNuIqnd3Q==";
 export const OAUTH_CLIENT_SECRET =
   "ggtmjH1yp0/0F7Nrk7fGS7T86QjwDiXd9LES8ki4rOgOY51bnGVZdcVoLROcb3oma4TiXXWiQ1aOkk6zKFYsfQ==";

@@ -132,6 +132,23 @@ describe("images-optimization", () => {
     expect(attrs).toEqual({ class: "doge" });
   });
 
+  it.each([
+    ["blur", 0],
+    ["blur", 150],
+    ["brightness", -100],
+    ["brightness", -35],
+    ["brightness", 0],
+    ["brightness", 100],
+    ["quality", 0],
+    ["quality", 100],
+  ] as const)("includes the supported %s value %i in src and srcset", (filter, value) => {
+    const src = "https://a.storyblok.com/f/279818/710x528/c53330ed26/tresjs-doge.jpg";
+    const image = optimizeImage(src, { filters: { [filter]: value }, srcset: [320] });
+    const transformation = `filters:${filter}(${value})`;
+    expect(image.src).toBe(`${src}/m/${transformation}`);
+    expect(image.attrs.srcset).toBe(`${src}/m/320x0/${transformation} 320w`);
+  });
+
   it("should add blur filter if provided", async () => {
     const src = "https://a.storyblok.com/f/279818/710x528/c53330ed26/tresjs-doge.jpg";
     const { src: resultSrc } = optimizeImage(src, { filters: { blur: 5 } });
@@ -144,7 +161,7 @@ describe("images-optimization", () => {
     // @ts-expect-error provide blur as string for testing
     optimizeImage(src, { filters: { blur: "5" } });
     expect(consoleWarnSpy).toBeCalledWith(
-      "[StoryblokRichText] - Blur value must be a number between 0 and 100 (inclusive)",
+      "[StoryblokRichText] - Blur value must be a number between 0 and 150 (inclusive)",
     );
     consoleWarnSpy.mockRestore();
   });
@@ -154,17 +171,17 @@ describe("images-optimization", () => {
     const consoleWarnSpy = vi.spyOn(console, "warn");
     optimizeImage(src, { filters: { blur: -5 } });
     expect(consoleWarnSpy).toBeCalledWith(
-      "[StoryblokRichText] - Blur value must be a number between 0 and 100 (inclusive)",
+      "[StoryblokRichText] - Blur value must be a number between 0 and 150 (inclusive)",
     );
     consoleWarnSpy.mockRestore();
   });
 
-  it("should not add blur filter if value is greater than 100", async () => {
+  it("should not add blur filter if value is greater than 150", async () => {
     const src = "https://a.storyblok.com/f/279818/710x528/c53330ed26/tresjs-doge.jpg";
     const consoleWarnSpy = vi.spyOn(console, "warn");
-    optimizeImage(src, { filters: { blur: 105 } });
+    optimizeImage(src, { filters: { blur: 151 } });
     expect(consoleWarnSpy).toBeCalledWith(
-      "[StoryblokRichText] - Blur value must be a number between 0 and 100 (inclusive)",
+      "[StoryblokRichText] - Blur value must be a number between 0 and 150 (inclusive)",
     );
     consoleWarnSpy.mockRestore();
   });
@@ -181,17 +198,17 @@ describe("images-optimization", () => {
     // @ts-expect-error provide brightness as string for testing
     optimizeImage(src, { filters: { brightness: "0.5" } });
     expect(consoleWarnSpy).toBeCalledWith(
-      "[StoryblokRichText] - Brightness value must be a number between 0 and 100 (inclusive)",
+      "[StoryblokRichText] - Brightness value must be a number between -100 and 100 (inclusive)",
     );
     consoleWarnSpy.mockRestore();
   });
 
-  it("should not add brightness filter if value is less than 0", async () => {
+  it("should not add brightness filter if value is less than -100", async () => {
     const src = "https://a.storyblok.com/f/279818/710x528/c53330ed26/tresjs-doge.jpg";
     const consoleWarnSpy = vi.spyOn(console, "warn");
-    optimizeImage(src, { filters: { brightness: -0.5 } });
+    optimizeImage(src, { filters: { brightness: -101 } });
     expect(consoleWarnSpy).toBeCalledWith(
-      "[StoryblokRichText] - Brightness value must be a number between 0 and 100 (inclusive)",
+      "[StoryblokRichText] - Brightness value must be a number between -100 and 100 (inclusive)",
     );
     consoleWarnSpy.mockRestore();
   });
@@ -201,7 +218,7 @@ describe("images-optimization", () => {
     const consoleWarnSpy = vi.spyOn(console, "warn");
     optimizeImage(src, { filters: { brightness: 105 } });
     expect(consoleWarnSpy).toBeCalledWith(
-      "[StoryblokRichText] - Brightness value must be a number between 0 and 100 (inclusive)",
+      "[StoryblokRichText] - Brightness value must be a number between -100 and 100 (inclusive)",
     );
     consoleWarnSpy.mockRestore();
   });

@@ -188,17 +188,20 @@ export interface StoryblokRichTextImageOptions {
    * ```typescript
    * const filters: Partial<StoryblokRichTextImageOptions['filters']> = {
    *   blur: 5,
-   *   brightness: 150,
+   *   brightness: -35,
    *   grayscale: true
    * }
    * ```
    */
   filters: Partial<{
+    /** Blur radius from 0 to 150. */
     blur: number;
+    /** Brightness adjustment from -100 to 100. */
     brightness: number;
     fill: "transparent";
     format: "webp" | "png" | "jpg";
     grayscale: boolean;
+    /** Compression quality from 0 to 100. */
     quality: number;
     rotate: 0 | 90 | 180 | 270;
   }>;

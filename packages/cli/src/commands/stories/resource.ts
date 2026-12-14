@@ -71,7 +71,7 @@ export const storiesResource: CrudResource<Story> = {
   fields: storyFields,
   secretFields: [],
   targetDescription: "ID, uuid, or full slug",
-  // No `list`: `find` lists stories (ADR-0040).
+  // No `list`: `find` lists stories (ADR-0041).
   columns: [],
   view: {
     fields: storyView,

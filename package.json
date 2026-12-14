@@ -82,7 +82,8 @@
       "@mapbox/node-pre-gyp>tar": "^8.1.7",
       "pacote>tar": "^8.1.7",
       "@npmcli/run-script>node-gyp": "^13.0.0",
-      "@hey-api/shared>open": "^11.0.4"
+      "@hey-api/shared>open": "^11.0.4",
+      "@vercel/analytics>@sveltejs/kit": "^3.5.0"
     }
   }
 }

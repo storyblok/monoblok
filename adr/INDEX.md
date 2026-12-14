@@ -75,3 +75,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0037.md`: Paginated resources get `pages()` and `iterate()`, both built on `list()`.
 - `adr-0039.md`: Bundle size fails on a package's file total, not on single files, so moving code
   between files passes.
+- `adr-0040.md`: CLI CRUD resources are declared in a CLI overlay on the Management API spec and
+  generated from it, with hand-written presentation and typed overrides.

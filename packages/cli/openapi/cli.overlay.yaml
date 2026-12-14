@@ -1,0 +1,36 @@
+overlay: 1.1.0
+info:
+  title: Storyblok CLI resources
+  version: 1.0.0
+  description: >-
+    Declares the Management API resources the CLI exposes as `list`, `get`, `create`, `update`, and
+    `delete` commands. Applied to the patched Management API spec by `scripts/generate.ts`; the
+    shape of `x-cli-resources` is documented in `tools/openapi-codegen/src/cli-resources.ts`.
+actions:
+  - target: $.components.schemas.WebhookEndpoint.properties.secret
+    description: The signing secret is never printed, logged, or diffed by value.
+    update:
+      format: password
+  - target: $
+    update:
+      x-cli-resources:
+        webhook:
+          noun:
+            singular: webhook
+            plural: webhooks
+          client: webhooks
+          envelope: webhook_endpoint
+          listKey: webhook_endpoints
+          nameField: name
+          operations:
+            list: listWebhookEndpoints
+            get: getWebhookEndpoint
+            create: createWebhookEndpoint
+            update: updateWebhookEndpoint
+            delete: deleteWebhookEndpoint
+          allowedValues:
+            actions:
+              operationId: listWebhookAllowedActions
+              method: allowedActions
+              listKey: allowed_actions
+              valueField: action

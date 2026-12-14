@@ -4,7 +4,7 @@
  * stamps wrapper-type templates (`Block<T>`, `Story<T>`, `BlockContent<T>`)
  * into each consumer's `src/generated/`.
  *
- * Public API: `generate({ outDir, include, sdk, zod, resourceFields, verbose })`. Upstream type
+ * Public API: `generate({ outDir, include, sdk, zod, cliResources, verbose })`. Upstream type
  * names never appear in committed output; each consumer commits only the
  * aliased `types.gen.ts` plus the wrapper templates it needs.
  */
@@ -20,11 +20,9 @@ import { hashCache, readLock } from "./lock.ts";
 import { clearGeneratedOutput, WRAPPER_TYPES_DIR } from "./output-dir.ts";
 import { SPEC_PATHS, TEMPLATES_DIR } from "./paths.ts";
 import { applySpecPatches, SPEC_PARSERS } from "./patches.ts";
-import {
-  buildResourceFields,
-  renderResourceFields,
-  type ResourceFieldsSource,
-} from "./resource-fields.ts";
+import { buildCliResources, renderCliResources, type CliResourceImports } from "./cli-resources.ts";
+import { applyOverlays } from "./overlay.ts";
+import { renderResourceFields } from "./resource-fields.ts";
 import { templateFor, TEMPLATES, type WrapperFile } from "./templates.ts";
 import { deduplicateGeneratedUnions, type KeepEntry, transformGeneratedFile } from "./transform.ts";
 
@@ -41,11 +39,12 @@ export interface GenerateConfig {
    */
   zod?: { spec: SpecSource };
   /**
-   * Additionally emit field descriptors for these Management API resources into
-   * `<outDir>/mapi/resource-fields.gen.ts`, for commands that write a resource
-   * field by field. See `resource-fields.ts`.
+   * Additionally emit the CLI's CRUD resources declared by `x-cli-resources` in
+   * these overlays, applied in order to the patched Management API spec: field
+   * descriptors into `<outDir>/mapi/resource-fields.gen.ts` and resource bases
+   * into `<outDir>/mapi/resources.gen.ts`. See `cli-resources.ts`.
    */
-  resourceFields?: readonly ResourceFieldsSource[];
+  cliResources?: { overlays: readonly string[]; imports: CliResourceImports };
   /** Log emitted files and type names. */
   verbose?: boolean;
 }
@@ -155,25 +154,33 @@ export async function generate(config: GenerateConfig): Promise<void> {
     await emitZodSchemas(config.zod.spec, config.outDir, config.verbose === true);
   }
 
-  if (config.resourceFields?.length) {
-    emitResourceFields(config.resourceFields, config.outDir);
-    logVerbose(config, `[mapi] emitted resource fields to resource-fields.gen.ts`);
+  if (config.cliResources) {
+    emitCliResources(config.cliResources, config.outDir);
+    logVerbose(
+      config,
+      `[mapi] emitted CLI resources to resource-fields.gen.ts and resources.gen.ts`,
+    );
   }
 }
 
-function emitResourceFields(sources: readonly ResourceFieldsSource[], outDir: string): void {
+function emitCliResources(
+  { overlays, imports }: NonNullable<GenerateConfig["cliResources"]>,
+  outDir: string,
+): void {
   const spec: unknown = parseYaml(readFileSync(SPEC_PATHS.mapi, "utf8"));
   // The same patches the type generator applies, so both agree on every field.
   applySpecPatches("mapi", spec);
-  const resources = sources.map((source) => ({
-    name: source.name,
-    ...buildResourceFields(spec, source),
-  }));
+  const resources = buildCliResources(applyOverlays(spec, overlays));
   const specDir = resolve(outDir, "mapi");
   mkdirSync(specDir, { recursive: true });
   writeFileSync(
     resolve(specDir, "resource-fields.gen.ts"),
-    renderResourceFields(resources),
+    renderResourceFields(resources.map(({ id, fields }) => ({ name: id, ...fields }))),
+    "utf8",
+  );
+  writeFileSync(
+    resolve(specDir, "resources.gen.ts"),
+    renderCliResources(resources, imports),
     "utf8",
   );
 }

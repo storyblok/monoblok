@@ -5,18 +5,18 @@ flags, stdin, stdout, or errors.
 
 ## Where to put code
 
-| Need                                                 | Put it here                                                                                                                         |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Top-level CLI registration                           | `src/index.ts` import                                                                                                               |
-| Module initialization, global `preAction` behavior   | `src/program.ts`                                                                                                                    |
-| Commander command definition                         | `src/commands/<name>/index.ts` or `command.ts`                                                                                      |
-| API calls, filesystem writes, transformations        | `actions.ts`                                                                                                                        |
-| A resource's `list`/`get`/`create`/`update`/`delete` | `src/commands/<name>/resource.ts` (a `CrudResource`), on the shared layer in `src/lib/crud/`                                        |
-| Utilities shared by sibling subcommands              | parent command directory (e.g. `schema/serialize.ts`, not `schema/push/serialize.ts`) — subcommands must not import from each other |
-| JSONL on stdout/stdin, `-`, staged-run progress      | `src/lib/pipe/`                                                                                                                     |
-| Config resolution, global option behavior            | `src/lib/config/`                                                                                                                   |
-| Machine-readable command reports                     | `src/lib/reporter/`                                                                                                                 |
-| Validation issue filtering, grouping, and formatting | `src/lib/validation/`                                                                                                               |
+| Need                                                 | Put it here                                                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Top-level CLI registration                           | `src/index.ts` import                                                                                                                 |
+| Module initialization, global `preAction` behavior   | `src/program.ts`                                                                                                                      |
+| Commander command definition                         | `src/commands/<name>/index.ts` or `command.ts`                                                                                        |
+| API calls, filesystem writes, transformations        | `actions.ts`                                                                                                                          |
+| A resource's `list`/`get`/`create`/`update`/`delete` | `openapi/cli.overlay.yaml`, then `src/commands/<name>/resource.ts` (`defineCrudResource` over the generated base), on `src/lib/crud/` |
+| Utilities shared by sibling subcommands              | parent command directory (e.g. `schema/serialize.ts`, not `schema/push/serialize.ts`) — subcommands must not import from each other   |
+| JSONL on stdout/stdin, `-`, staged-run progress      | `src/lib/pipe/`                                                                                                                       |
+| Config resolution, global option behavior            | `src/lib/config/`                                                                                                                     |
+| Machine-readable command reports                     | `src/lib/reporter/`                                                                                                                   |
+| Validation issue filtering, grouping, and formatting | `src/lib/validation/`                                                                                                                 |
 
 Subcommands attach to the parent command instance they import (e.g. `componentsCommand` from
 `components/command.ts`).

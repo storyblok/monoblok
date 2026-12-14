@@ -6,6 +6,10 @@ records why; `adr/0021-cli-jsonl-pipe-contract.md` defines the JSONL pipe contra
 
 - Build a new resource command on `src/lib/crud/`. Change a convention there, for every resource,
   never in one command.
+- Declare the resource in `openapi/cli.overlay.yaml`. `generate:openapi` emits its base into
+  `src/generated/mapi/resources.gen.ts`, and `src/commands/<name>/resource.ts` completes it with
+  `defineCrudResource`: table columns, help, and `overrides` only where the resource differs from
+  what the generator emits. `adr/adr-0040.md` records why.
 - When an existing command moves to the layer, the layer's rules replace the command's own: a
   positional target instead of `--id`, and `--yes`, not `--force`, to skip the prompt.
 

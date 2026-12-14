@@ -106,6 +106,7 @@
       "generate:openapi": {
         "inputs": [
           "{projectRoot}/scripts/generate.ts",
+          "{projectRoot}/openapi/**",
           "{projectRoot}/package.json",
           "openapiCodegen"
         ],

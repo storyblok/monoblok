@@ -42,12 +42,12 @@ export interface ResourceFieldsSource {
 
 import { isRecord } from "./object.ts";
 
-type SchemaObject = Record<string, unknown>;
+export type SchemaObject = Record<string, unknown>;
 
-const SCHEMA_REF_PREFIX = "#/components/schemas/";
+export const SCHEMA_REF_PREFIX = "#/components/schemas/";
 const HTTP_METHODS = ["get", "post", "put", "patch", "delete"] as const;
 
-function resolveRef(spec: SchemaObject, schema: unknown): SchemaObject {
+export function resolveRef(spec: SchemaObject, schema: unknown): SchemaObject {
   if (!isRecord(schema)) {
     return {};
   }
@@ -60,7 +60,7 @@ function resolveRef(spec: SchemaObject, schema: unknown): SchemaObject {
   return schema;
 }
 
-function findOperation(spec: SchemaObject, operationId: string): SchemaObject {
+export function findOperation(spec: SchemaObject, operationId: string): SchemaObject {
   const paths = isRecord(spec.paths) ? spec.paths : {};
   for (const pathItem of Object.values(paths)) {
     if (!isRecord(pathItem)) {
@@ -76,7 +76,7 @@ function findOperation(spec: SchemaObject, operationId: string): SchemaObject {
   throw new Error(`Operation "${operationId}" not found in the spec.`);
 }
 
-function jsonSchemaOf(spec: SchemaObject, container: unknown): SchemaObject {
+export function jsonSchemaOf(spec: SchemaObject, container: unknown): SchemaObject {
   const content = isRecord(container) && isRecord(container.content) ? container.content : {};
   const json = content["application/json"];
   return resolveRef(spec, isRecord(json) ? json.schema : undefined);
@@ -111,7 +111,7 @@ function unwrapEnvelope(
   return assertPlain(schema, `"${envelope}" in "${operationId}"`);
 }
 
-function requestBody(spec: SchemaObject, operationId: string, envelope: string) {
+export function requestBody(spec: SchemaObject, operationId: string, envelope: string) {
   const operation = findOperation(spec, operationId);
   return unwrapEnvelope(spec, jsonSchemaOf(spec, operation.requestBody), {
     operationId,
@@ -119,7 +119,7 @@ function requestBody(spec: SchemaObject, operationId: string, envelope: string) 
   });
 }
 
-function responseBody(spec: SchemaObject, operationId: string, envelope: string) {
+export function responseBody(spec: SchemaObject, operationId: string, envelope: string) {
   const operation = findOperation(spec, operationId);
   const responses = isRecord(operation.responses) ? operation.responses : {};
   const success = Object.keys(responses).find((status) => status.startsWith("2"));
@@ -129,11 +129,11 @@ function responseBody(spec: SchemaObject, operationId: string, envelope: string)
   return unwrapEnvelope(spec, jsonSchemaOf(spec, responses[success]), { operationId, envelope });
 }
 
-function propertiesOf(schema: SchemaObject): SchemaObject {
+export function propertiesOf(schema: SchemaObject): SchemaObject {
   return isRecord(schema.properties) ? schema.properties : {};
 }
 
-function typesOf(schema: SchemaObject): string[] {
+export function typesOf(schema: SchemaObject): string[] {
   if (Array.isArray(schema.type)) {
     return schema.type.filter((type): type is string => typeof type === "string");
   }

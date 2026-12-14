@@ -70,6 +70,15 @@ Nx caches this target and restores its declared outputs, so a regeneration can b
 by a cached copy of the previous output. Pass `--skip-nx-cache` if the diff looks empty when you
 expect one, and confirm the working tree before committing.
 
+## CLI resources
+
+The CLI declares its CRUD resources in `packages/cli/openapi/cli.overlay.yaml`, an OpenAPI Overlay
+document that `generate({ cliResources })` applies to the patched Management API spec. Applying it
+needs the [Speakeasy CLI](https://www.speakeasy.com/docs/speakeasy-cli/getting-started) on `PATH`,
+at the version pinned in `.speakeasy-version`; another version prints a warning. Only regenerating
+the CLI needs it. `src/cli-resources.ts` documents the `x-cli-resources` map, and `adr/adr-0040.md`
+records why.
+
 ## Why the upstream cache is not committed
 
 The upstream repo is private, and checking its specs into this repo would expose them, so

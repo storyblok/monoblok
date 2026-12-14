@@ -28,5 +28,12 @@ await generate({
       read: "getSpace",
       write: "updateSpace",
     },
+    {
+      name: "previewUrl",
+      envelope: "space",
+      collection: "environments",
+      read: "getSpace",
+      write: "updateSpace",
+    },
   ],
 });

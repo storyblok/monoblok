@@ -67,3 +67,19 @@ export const languageFields = {
   },
   "readOnly": []
 } as const;
+
+export const previewUrlFields = {
+  "writable": {
+    "name": {
+      "type": "string",
+      "required": true,
+      "nullable": false
+    },
+    "location": {
+      "type": "string",
+      "required": true,
+      "nullable": false
+    }
+  },
+  "readOnly": []
+} as const;

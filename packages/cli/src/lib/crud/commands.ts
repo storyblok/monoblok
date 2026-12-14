@@ -553,6 +553,10 @@ function addDryRunOption(command: Command, description: string): Command {
   return command.option("-d, --dry-run", description);
 }
 
+function hasNullableField(resource: ResourceInfo): boolean {
+  return Object.values(resource.fields.writable).some((field) => field.nullable);
+}
+
 /** Records without an `id` carry no `updated_at` to compare, so they get no `--force`. */
 function addForceOption(
   command: Command,
@@ -579,10 +583,11 @@ function addPayloadOptions(
     visible: fields.filter((field) => !isSecret(resource, field)),
   };
   const nullableFields = fields.filter((field) => resource.fields.writable[field].nullable);
+  const hasListField = fields.some((field) => resource.fields.writable[field].type === "string[]");
   command
     .option(
       "--set <field=value>",
-      `set a field, repeatable. Fields: ${fields.join(", ")}. Lists are comma-separated`,
+      `set a field, repeatable. Fields: ${fields.join(", ")}${hasListField ? ". Lists are comma-separated" : ""}`,
       (value: string, previous: RedactedOption[] = []) => [
         ...previous,
         redactedSet(value, fieldNames),
@@ -823,8 +828,9 @@ export function addCrudVerbs<T extends ResourceRecord>(
             {
               unset: true,
               dryRunHelp: "validate and print what would change, without writing",
-              dataHelp:
-                "fields as a JSON object, merged into the record as a JSON Merge Patch; --set and --unset take precedence",
+              dataHelp: `fields as a JSON object, merged into the record as a JSON Merge Patch; ${
+                hasNullableField(resource) ? "--set and --unset take" : "--set takes"
+              } precedence`,
             },
           ),
           updatable,

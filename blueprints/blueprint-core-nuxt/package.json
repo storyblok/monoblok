@@ -22,5 +22,9 @@
 	"devDependencies": {
 		"@storyblok/nuxt": "workspace:^",
 		"vite-plugin-mkcert": "^1.17.8"
+	},
+	"overrides": {
+		"es-module-lexer": "^3.0.2",
+		"minimatch": "^11.0.8"
 	}
 }

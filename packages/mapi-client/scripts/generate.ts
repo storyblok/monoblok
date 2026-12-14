@@ -9,6 +9,20 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 await generate({
   outDir: resolve(packageRoot, "src/generated"),
   sdk: "mapi",
+  resources: [
+    {
+      name: "webhooks",
+      idArgument: "webhookId",
+      methods: {
+        list: "listWebhookEndpoints",
+        get: "getWebhookEndpoint",
+        create: "createWebhookEndpoint",
+        update: "updateWebhookEndpoint",
+        delete: "deleteWebhookEndpoint",
+        allowedActions: "listWebhookAllowedActions",
+      },
+    },
+  ],
   include: [
     "Component",
     "ComponentCreate",

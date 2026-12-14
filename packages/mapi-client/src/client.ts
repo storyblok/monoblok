@@ -28,7 +28,7 @@ import { createSpacesResource } from "./resources/spaces";
 import { createStrataResource } from "./resources/strata";
 import { createStoriesResource } from "./resources/stories";
 import { createUsersResource } from "./resources/users";
-import { createWebhooksResource } from "./resources/webhooks";
+import { createWebhooksResource } from "./generated/resources/webhooks.gen";
 import { createWorkflowStagesResource } from "./resources/workflow-stages";
 import { createWorkflowsResource } from "./resources/workflows";
 

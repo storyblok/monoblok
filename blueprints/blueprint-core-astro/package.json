@@ -30,13 +30,16 @@
 	},
 	"overrides": {
 		"sharp": "^0.35.4",
-		"tar": "^7.5.22",
+		"tar": "^8.1.6",
 		"es-module-lexer": "^3.0.2",
 		"yargs": "^18.1.0",
 		"@netlify/vite-plugin": "^3.0.1",
 		"image-size": "^2.0.4",
 		"tmp": "^0.2.7",
 		"brace-expansion": "^5.0.12",
-		"path-to-regexp": "^6.3.0"
+		"path-to-regexp": "^6.3.0",
+		"minimatch": "^11.0.8",
+		"@whatwg-node/server": "^0.13.3",
+		"@opentelemetry/resources": "^2.12.1"
 	}
 }

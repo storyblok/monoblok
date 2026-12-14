@@ -41,3 +41,29 @@ export const webhookFields = {
     "updated_at"
   ]
 } as const;
+
+export const languageFields = {
+  "writable": {
+    "code": {
+      "type": "string",
+      "required": true,
+      "nullable": false
+    },
+    "name": {
+      "type": "string",
+      "required": true,
+      "nullable": false
+    },
+    "ai_translation_code": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    },
+    "fallback_lang": {
+      "type": "string",
+      "required": false,
+      "nullable": true
+    }
+  },
+  "readOnly": []
+} as const;

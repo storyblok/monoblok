@@ -33,10 +33,21 @@ function formatExamples(examples: readonly HelpExample[]): string {
  */
 export function addHelpFooter(
   command: Command,
-  { examples, lines }: { examples: readonly HelpExample[]; lines: (command: Command) => string[] },
+  {
+    examples,
+    notes = [],
+    lines,
+  }: {
+    examples: readonly HelpExample[];
+    /** Facts the options and examples don't show, one paragraph each. */
+    notes?: readonly string[];
+    lines: (command: Command) => string[];
+  },
 ): Command {
   const sections = (cmd: Command) =>
-    [examples.length > 0 && formatExamples(examples), lines(cmd).join("\n")].filter(Boolean);
+    [examples.length > 0 && formatExamples(examples), ...notes, lines(cmd).join("\n")].filter(
+      Boolean,
+    );
   return command.configureHelp({
     ...command.configureHelp(),
     formatHelp: (cmd, helper) =>

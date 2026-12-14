@@ -1,8 +1,8 @@
-import type { ResourceLine } from "../pipe";
 import type { TableColumn } from "../ui";
 import type { Payload, ResourceFields } from "./fields";
 
-export type ResourceRecord = ResourceLine;
+/** A record as the API returns it: with a numeric `id`, or identified by the resource's `keyField`. */
+export type ResourceRecord = Record<string, unknown>;
 
 /** A record as `list` and `get` print it: each secret field replaced by a `has_<field>` flag. */
 export type ListedRecord<T extends ResourceRecord> = T & Record<`has_${string}`, boolean>;
@@ -38,6 +38,12 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * IDs only.
    */
   nameField?: keyof T & string;
+  /**
+   * The field that identifies a record without an `id`, such as a language's
+   * `code`. The layer then targets, matches, and reports records by it. It is
+   * the name field too.
+   */
+  keyField?: keyof T & string;
   /** `list` table columns. Write results get their own fixed columns. */
   columns: TableColumn<ListedRecord<T>>[];
   connect: (scope: CrudScope) => CrudOperations<T>;
@@ -56,6 +62,8 @@ export interface CrudHelp {
   docsUrl: string;
   /** Two or three per verb, the most common first. */
   examples: Partial<Record<CrudVerb, readonly HelpExample[]>>;
+  /** Per verb, facts its options and examples don't show, one paragraph each. */
+  notes?: Partial<Record<CrudVerb, readonly string[]>>;
 }
 
 export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
@@ -64,10 +72,12 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
    * staleness checks and the name pre-check.
    */
   listAll: () => Promise<T[]>;
-  get: (id: number) => Promise<T>;
+  /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */
+  get?: (id: number) => Promise<T>;
   create: (payload: Payload) => Promise<T>;
-  update: (id: number, payload: Payload) => Promise<T>;
-  delete: (id: number) => Promise<void>;
+  /** Writes the changed fields of `record`, the record as this run last read it. */
+  update: (record: T, payload: Payload) => Promise<T>;
+  delete: (record: T) => Promise<void>;
   /**
    * Values a field accepts, for dry-run validation and for `allowed_values`
    * next to a 422 on that field. Called at most once per run.

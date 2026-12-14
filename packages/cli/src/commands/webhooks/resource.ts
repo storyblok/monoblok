@@ -135,16 +135,16 @@ export const webhooksResource: CrudResource<Webhook> = {
         });
         return data.webhook_endpoint;
       },
-      update: async (id, payload) => {
-        const { data } = await client.webhooks.update(id, {
+      update: async (webhook, payload) => {
+        const { data } = await client.webhooks.update(webhook.id, {
           path,
           body: { webhook_endpoint: toWebhookUpdate(payload) },
           throwOnError: true,
         });
         return data.webhook_endpoint;
       },
-      delete: async (id) => {
-        await client.webhooks.delete(id, { path, throwOnError: true });
+      delete: async (webhook) => {
+        await client.webhooks.delete(webhook.id, { path, throwOnError: true });
       },
       allowedValues: {
         actions: async () => {

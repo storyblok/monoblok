@@ -53,12 +53,31 @@ const describeResult = (line: ResultLine): string => {
     .join("; ");
 };
 
-const RESULT_COLUMNS: TableColumn<ResultLine>[] = [
-  { header: "Action", value: (line) => (line._dry_run ? `${line.action} (dry run)` : line.action) },
-  { header: "ID", value: (line) => (line.id === null ? "" : String(line.id)) },
-  { header: "Name", value: (line) => String(line.name ?? ""), flexible: true },
-  { header: "Details", value: describeResult },
-];
+const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
+/** A record without an `id` is shown by its key field, such as `code`. */
+function resultColumns(keyField: string | undefined): TableColumn<ResultLine>[] {
+  const identity: TableColumn<ResultLine>[] = keyField
+    ? [
+        {
+          header: capitalize(keyField),
+          value: (line) => String(line[keyField] ?? ""),
+          flexible: true,
+        },
+      ]
+    : [
+        { header: "ID", value: (line) => (line.id === null ? "" : String(line.id)) },
+        { header: "Name", value: (line) => String(line.name ?? ""), flexible: true },
+      ];
+  return [
+    {
+      header: "Action",
+      value: (line) => (line._dry_run ? `${line.action} (dry run)` : line.action),
+    },
+    ...identity,
+    { header: "Details", value: describeResult },
+  ];
+}
 
 const PAST_TENSE = { create: "Created", update: "Updated", delete: "Deleted" } as const;
 
@@ -78,7 +97,10 @@ export type BatchContext = {
  * Adds the values a field accepts to a 422 on that field, so a caller sees
  * what to send instead without another command.
  */
-async function withAllowedValues(maybeError: unknown, operations: CrudOperations) {
+async function withAllowedValues(
+  maybeError: unknown,
+  operations: Pick<CrudOperations, "allowedValues">,
+) {
   const error = toCrudError(maybeError);
   const lookups = operations.allowedValues;
   if (error.status !== 422 || !error.details || !lookups) {
@@ -111,6 +133,7 @@ export function announce(message: string): void {
 export async function runBatch<T>({
   verb,
   noun,
+  keyField,
   items,
   dryRun,
   operations,
@@ -120,15 +143,17 @@ export async function runBatch<T>({
 }: {
   verb: "create" | "update" | "delete";
   noun: Noun;
+  /** Set for records without an `id`; see `CrudResource.keyField`. */
+  keyField?: string;
   items: BatchItem<T>[];
   dryRun: boolean;
-  operations: CrudOperations;
+  operations: Pick<CrudOperations, "allowedValues">;
   scrubber: SecretScrubber;
   verbose: boolean;
   handle: (item: BatchItem<T>, context: BatchContext) => Promise<ResultLine>;
 }): Promise<void> {
   const logger = getLogger();
-  const writer = createResultWriter(RESULT_COLUMNS);
+  const writer = createResultWriter(resultColumns(keyField));
   let done = 0;
   let skipped = 0;
   let failed = 0;
@@ -143,7 +168,7 @@ export async function runBatch<T>({
       // secret only as changed, so they are written unscrubbed.
       await writer.write(dryRun ? { ...result, _dry_run: true } : result);
       logger.info(`${noun.singular} ${result.action}`, {
-        id: result.id,
+        ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
         dryRun,
         ...(result._reason && { reason: result._reason }),
       });
@@ -161,6 +186,7 @@ export async function runBatch<T>({
         line: item.line,
         id: context.id,
         name: context.name,
+        keyField,
       });
       usageFailed ||= error.exitCode === EXIT_CODE_USAGE_ERROR;
       if (stopsBatch(error)) {

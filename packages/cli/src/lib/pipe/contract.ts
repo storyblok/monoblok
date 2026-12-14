@@ -54,9 +54,10 @@ export const isSidecarKey = (key: string): boolean => key.startsWith(SIDECAR_PRE
  * Management API returned it, with each secret field replaced by a
  * `has_<field>` flag. A write finds the record by `id`, or, for a line
  * without one, by its unique name, such as a webhook's `name`. The name also
- * finds it in another space.
+ * finds it in another space. A record without an `id`, such as a language,
+ * is found by its key field, such as `code`.
  */
-export type ResourceLine = { id: number } & Record<string, unknown>;
+export type ResourceLine = Record<string, unknown>;
 
 /**
  * The line a CRUD write (`create`, `update`, `delete`) emits per record it
@@ -65,15 +66,17 @@ export type ResourceLine = { id: number } & Record<string, unknown>;
 export type ResultLine = {
   /**
    * `null` without a known ID: a dry-run create, or an `--if-not-exists` or
-   * `--if-exists` skip of a record that has none.
+   * `--if-exists` skip of a record that has none. Absent for a record without
+   * an `id`, which carries its key field instead, such as `code`.
    */
-  id: number | null;
+  id?: number | null;
   name?: unknown;
   action: "create" | "update" | "delete" | "skip";
   _skipped?: true;
   _reason?: "exists" | "unchanged" | "not_found";
   _dry_run?: true;
   _diff?: Diff;
+  [keyField: string]: unknown;
 };
 
 /** How a diff shows a changed secret field: never by value. */

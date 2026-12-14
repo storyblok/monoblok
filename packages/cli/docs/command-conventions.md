@@ -43,6 +43,10 @@ The rules for addressing a record:
 - `update` and `delete` take `-` in place of the target to read records from stdin. A piped record
   addresses its record by `id`, or by the unique identifier when its `id` is missing or `null`.
 - Errors never repeat the target: it may be a misplaced secret.
+- Records without an `id`, such as a space's languages, have a `keyField` (`code`) in place of the
+  ID and name: targets, piped records, and result lines all use it, and an all-digit target is a key
+  like any other. Entries that share a key fail with the entries listed, to fix in the Storyblok
+  app.
 
 ## Write input
 
@@ -69,6 +73,11 @@ that `generate:openapi` writes to `src/generated/mapi/resource-fields.gen.ts`.
 - The command checks required fields before the request. One missing from the flags is a usage
   error; one missing from a piped record fails that record.
 - A piped `updated_at` must be the string `list` printed. Leave it out to skip the staleness check.
+- A record without an `id` is an entry of an array on a parent, such as the space's `languages`.
+  Each write reads the parent, changes that one entry, and writes the whole array back. It first
+  compares the array with the run's copy and fails the record if someone else changed it during the
+  run. Such resources have no `updated_at` and no `--force`. Their `connect` returns
+  `embeddedCollection()` from `embedded.ts`; `adr/adr-0045.md` records why.
 
 ## Safety
 
@@ -89,9 +98,9 @@ The rules for stdout, stderr, and exit codes:
 - Stdout carries data only. Piped or redirected, `list` prints one record per line (JSONL), `get`
   one JSON object, and writes one result line per record. On a terminal, `list` and writes print a
   table and `get` prints the fields, through the pager. JSONL is the contract; the table can change.
-- A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, or `skip`). A skip
-  adds `_skipped: true` and `_reason` (`exists`, `unchanged`, or `not_found`). Writes never print
-  the full record.
+- A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, or `skip`), or the
+  `keyField` in place of `id` and `name` for a record without an `id`. A skip adds `_skipped: true`
+  and `_reason` (`exists`, `unchanged`, or `not_found`). Writes never print the full record.
 - Secret fields (`secretFields`) never reach output: `list` and `get` replace each with a read-only
   `has_<field>` flag, `_diff` shows `"[changed]"`, and errors are scrubbed of secret values.
 - When stderr isn't a terminal, it holds only errors, each as one JSON line: `error`, plus `status`,
@@ -150,5 +159,6 @@ Everything but a resource's own `CrudResource` lives in `src/lib/crud/`:
 | `help.ts`     | Examples, docs links, and the hint after a usage error   |
 | `errors.ts`   | Error lines and exit codes                               |
 | `redact.ts`   | Secrets in output, log and report files, and errors      |
+| `embedded.ts` | Operations for entries of an array on a parent           |
 
 Stdin, JSONL and table output, and the `ResultLine` type live in `src/lib/pipe/`.

@@ -76,7 +76,10 @@ type DeleteOptions = CommonOptions & {
   ifExists?: boolean;
 };
 
-type ResourceInfo = Pick<CrudResource, "noun" | "fields" | "secretFields" | "nameField">;
+type ResourceInfo = Pick<
+  CrudResource,
+  "noun" | "fields" | "secretFields" | "nameField" | "keyField"
+>;
 
 /** What every verb needs once the caller is logged in and has named a space. */
 type RunContext<T extends ResourceRecord> = {
@@ -242,6 +245,22 @@ function hasId(line: InputRecord): boolean {
   return line.id !== undefined && line.id !== null;
 }
 
+function recordId(record: Record<string, unknown> | undefined): number | null {
+  return typeof record?.id === "number" ? record.id : null;
+}
+
+/** How a result line names its record: by ID and name, or by key field for a record without an `id`. */
+function resultIdentity(
+  resource: ResourceInfo,
+  id: number | null,
+  record: Record<string, unknown> | undefined,
+): Partial<ResultLine> {
+  if (resource.keyField) {
+    return { [resource.keyField]: record?.[resource.keyField] ?? null };
+  }
+  return { id, name: nameOf(resource, record) };
+}
+
 function isSecret(resource: ResourceInfo, field: string): boolean {
   return resource.secretFields.some((secret) => secret === field);
 }
@@ -255,7 +274,7 @@ function findForLine<T extends ResourceRecord>(
   line: InputRecord,
   records: T[],
 ): T | undefined {
-  if (hasId(line)) {
+  if (!resource.keyField && hasId(line)) {
     if (typeof line.id !== "number") {
       throw new CrudError('"id" takes a number.');
     }
@@ -266,9 +285,12 @@ function findForLine<T extends ResourceRecord>(
   if (nameField && typeof name === "string") {
     const matches = records.filter((record) => record[nameField] === name);
     if (matches.length > 1) {
-      throw ambiguousName(matches, { nameField, noun: resource.noun });
+      throw ambiguousName(matches, { ...resource, nameField });
     }
     return matches[0];
+  }
+  if (resource.keyField) {
+    throw new CrudError(`The record has no ${resource.keyField}.`);
   }
   throw new CrudError(
     nameField ? `The record has neither an ID nor a ${nameField}.` : "The record has no ID.",
@@ -390,23 +412,22 @@ function alreadyDeleted(
   record: Record<string, unknown> | undefined,
   target?: string,
 ): ResultLine {
+  const skip = { action: "skip", _skipped: true, _reason: "not_found" } as const;
+  if (resource.keyField) {
+    // Not the target: it may be a misplaced secret.
+    return { [resource.keyField]: record?.[resource.keyField] ?? null, ...skip };
+  }
   const id =
     typeof record?.id === "number"
       ? record.id
       : target === undefined
         ? undefined
         : targetId(target);
-  return {
-    id: id ?? null,
-    name: nameOf(resource, record) ?? null,
-    action: "skip",
-    _skipped: true,
-    _reason: "not_found",
-  };
+  return { id: id ?? null, name: nameOf(resource, record) ?? null, ...skip };
 }
 
 function notFoundForLine(resource: ResourceInfo, line: InputRecord): CrudError {
-  const key = hasId(line) ? "ID" : (resource.nameField ?? "ID");
+  const key = resource.keyField ?? (hasId(line) ? "ID" : (resource.nameField ?? "ID"));
   return new CrudError(`No ${resource.noun.singular} matches the record's ${key}.`);
 }
 
@@ -415,16 +436,19 @@ function lineId(line: InputRecord | undefined): number | undefined {
   return typeof line?.id === "number" ? line.id : undefined;
 }
 
-/** Keeps the run's copy of the space current, so a later line sees an earlier write. */
-function replaceRecord<T extends ResourceRecord>(records: T[], next: T): void {
-  const index = records.findIndex((record) => record.id === next.id);
+/**
+ * Keeps the run's copy of the space current, so a later line sees an earlier
+ * write. `previous` is the copy's own record, found before the write.
+ */
+function replaceRecord<T extends ResourceRecord>(records: T[], previous: T, next: T): void {
+  const index = records.indexOf(previous);
   if (index !== -1) {
     records[index] = next;
   }
 }
 
-function removeRecord(records: ResourceRecord[], id: number): void {
-  const index = records.findIndex((record) => record.id === id);
+function removeRecord<T extends ResourceRecord>(records: T[], record: T): void {
+  const index = records.indexOf(record);
   if (index !== -1) {
     records.splice(index, 1);
   }
@@ -436,17 +460,20 @@ async function findTarget<T extends ResourceRecord>(
   target: string,
 ): Promise<T> {
   const { resource, operations } = context;
+  const { get } = operations;
   const id = targetId(target);
-  if (id !== undefined) {
+  if (get && id !== undefined) {
     try {
-      return await operations.get(id);
+      return await get(id);
     } catch (maybeError) {
       if (!isGone(maybeError)) {
         throw maybeError;
       }
     }
   }
-  return operations.get(resolveTarget(target, await operations.listAll(), resource).id);
+  const record = resolveTarget(target, await operations.listAll(), resource);
+  const recordIdToGet = recordId(record);
+  return get && recordIdToGet !== null ? get(recordIdToGet) : record;
 }
 
 /**
@@ -505,10 +532,11 @@ function addTargetArgument(command: Command, noun: string, description: string):
 function addVerbCommand(
   parent: Command,
   name: CrudVerb,
-  { docsUrl, examples }: CrudResource["help"],
+  { docsUrl, examples, notes }: CrudResource["help"],
 ): Command {
   const command = addHelpFooter(withCrudErrors(new Command(name)), {
     examples: examples[name] ?? [],
+    notes: notes?.[name],
     lines: () => [`Docs: ${docsUrl}/${name}`],
   });
   crudCommands.add(command);
@@ -522,6 +550,21 @@ function addSpaceOption(command: Command): Command {
 
 function addDryRunOption(command: Command, description: string): Command {
   return command.option("-d, --dry-run", description);
+}
+
+/** Records without an `id` carry no `updated_at` to compare, so they get no `--force`. */
+function addForceOption(
+  command: Command,
+  resource: ResourceInfo,
+  verb: "write" | "delete",
+): Command {
+  if (resource.keyField) {
+    return command;
+  }
+  return command.option(
+    "--force",
+    `${verb} records whose ${resource.noun.singular} changed since they were read; only with -`,
+  );
 }
 
 function addPayloadOptions(
@@ -573,13 +616,18 @@ export function createCrudCommand(
     name,
     description,
     help,
-  }: { name: string; description: string; help: { docsUrl: string; examples: HelpExample[] } },
+  }: {
+    name: string;
+    description: string;
+    help: { docsUrl: string; examples: HelpExample[]; notes?: readonly string[] };
+  },
 ): Command {
   const group = withCrudErrors(new Command(name))
     .description(description)
     .helpCommand("help [command]", "Display help for command");
   const command = addHelpFooter(group, {
     examples: help.examples,
+    notes: help.notes,
     lines: (cmd) => [
       `Run "${commandPath(cmd)} <command> --help" for a command's options and examples.`,
       `Docs: ${help.docsUrl}`,
@@ -605,9 +653,11 @@ export function addCrudVerbs<T extends ResourceRecord>(
     ...parent.configureHelp(),
     subcommandTerm: (verb) => `${verb.name()} ${verb.usage()}`,
   });
-  const targetHelp = resource.nameField
-    ? `${noun.singular} ID or ${resource.nameField}`
-    : `${noun.singular} ID`;
+  const targetHelp = resource.keyField
+    ? `${noun.singular} ${resource.keyField}`
+    : resource.nameField
+      ? `${noun.singular} ID or ${resource.nameField}`
+      : `${noun.singular} ID`;
 
   const builders: Record<CrudVerb, () => void> = {
     list: () => {
@@ -704,12 +754,13 @@ export function addCrudVerbs<T extends ResourceRecord>(
             const existing = needsList ? await context.operations.listAll() : [];
             /** Taken names and their IDs, including those this run creates. A dry run has no IDs yet. */
             const takenNames = new Map<unknown, number | null>(
-              existing.map((record) => [nameOf(resource, record), record.id]),
+              existing.map((record) => [nameOf(resource, record), recordId(record)]),
             );
 
             await runBatch({
               verb: "create",
               noun,
+              keyField: resource.keyField,
               items,
               dryRun: Boolean(options.dryRun),
               operations: context.operations,
@@ -723,8 +774,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 const name = nameOf(resource, payload);
                 if (options.ifNotExists && takenNames.has(name)) {
                   return {
-                    id: takenNames.get(name) ?? null,
-                    name,
+                    ...resultIdentity(resource, takenNames.get(name) ?? null, payload),
                     action: "skip",
                     _skipped: true,
                     _reason: "exists",
@@ -737,15 +787,17 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   });
                   takenNames.set(name, null);
                   return {
-                    id: null,
-                    name,
+                    ...resultIdentity(resource, null, payload),
                     action: "create",
                     _diff: toDiff(resource, changedFields(payload, {}), {}),
                   };
                 }
                 const created = await context.operations.create(payload);
-                takenNames.set(name, created.id);
-                return { id: created.id, name: nameOf(resource, created), action: "create" };
+                takenNames.set(name, recordId(created));
+                return {
+                  ...resultIdentity(resource, recordId(created), created),
+                  action: "create",
+                };
               },
             });
           },
@@ -755,24 +807,25 @@ export function addCrudVerbs<T extends ResourceRecord>(
 
     update: () => {
       const command = addSpaceOption(
-        addPayloadOptions(
-          addTargetArgument(
-            addVerbCommand(parent, "update", resource.help).description(
-              `Update a ${noun.singular}, or many from stdin with -`,
+        addForceOption(
+          addPayloadOptions(
+            addTargetArgument(
+              addVerbCommand(parent, "update", resource.help).description(
+                `Update a ${noun.singular}, or many from stdin with -`,
+              ),
+              noun.singular,
+              `${targetHelp}, or - to read ${STDIN_HELP} from stdin`,
             ),
-            noun.singular,
-            `${targetHelp}, or - to read ${STDIN_HELP} from stdin`,
+            resource,
+            {
+              unset: true,
+              dryRunHelp: "validate and print what would change, without writing",
+              dataHelp:
+                "fields as a JSON object, merged into the record as a JSON Merge Patch; --set and --unset take precedence",
+            },
           ),
           resource,
-          {
-            unset: true,
-            dryRunHelp: "validate and print what would change, without writing",
-            dataHelp:
-              "fields as a JSON object, merged into the record as a JSON Merge Patch; --set and --unset take precedence",
-          },
-        ).option(
-          "--force",
-          `write records whose ${noun.singular} changed since they were read; only with -`,
+          "write",
         ),
       );
       command.action(
@@ -803,6 +856,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
             await runBatch({
               verb: "update",
               noun,
+              keyField: resource.keyField,
               items,
               dryRun: Boolean(options.dryRun),
               operations: context.operations,
@@ -817,7 +871,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   batch.id = lineId(line);
                   throw notFoundForLine(resource, line ?? {});
                 }
-                batch.id = server.id;
+                batch.id = recordId(server) ?? undefined;
                 batch.name = errorName(resource, server);
                 scrubber.collect(server);
                 assertFresh(resource, line, server, Boolean(options.force));
@@ -825,11 +879,9 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 const desired = composePayload(resource.fields, line, patch, server);
                 scrubber.collect(desired);
                 const changes = changedFields(desired, server);
-                const name = nameOf(resource, server);
                 if (Object.keys(changes).length === 0) {
                   return {
-                    id: server.id,
-                    name,
+                    ...resultIdentity(resource, recordId(server), server),
                     action: "skip",
                     _skipped: true,
                     _reason: "unchanged",
@@ -840,23 +892,28 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   await validateForDryRun(context, changes, {
                     takenNames: (candidate) =>
                       records.some(
-                        (record) =>
-                          record.id !== server.id && nameOf(resource, record) === candidate,
+                        (record) => record !== server && nameOf(resource, record) === candidate,
                       ),
                     current: server,
                   });
                   // Later lines see this one's changes, as they would in a real run.
-                  replaceRecord(records, { ...server, ...changes, updated_at: DRY_RUN_UPDATED_AT });
+                  replaceRecord(records, server, {
+                    ...server,
+                    ...changes,
+                    updated_at: DRY_RUN_UPDATED_AT,
+                  });
                   return {
-                    id: server.id,
-                    name,
+                    ...resultIdentity(resource, recordId(server), server),
                     action: "update",
                     _diff: toDiff(resource, changes, server),
                   };
                 }
-                const updated = await context.operations.update(server.id, changes);
-                replaceRecord(records, updated);
-                return { id: updated.id, name: nameOf(resource, updated), action: "update" };
+                const updated = await context.operations.update(server, changes);
+                replaceRecord(records, server, updated);
+                return {
+                  ...resultIdentity(resource, recordId(updated), updated),
+                  action: "update",
+                };
               },
             });
           },
@@ -867,22 +924,22 @@ export function addCrudVerbs<T extends ResourceRecord>(
     delete: () => {
       const command = addSpaceOption(
         addDryRunOption(
-          addTargetArgument(
-            addVerbCommand(parent, "delete", resource.help).description(
-              `Delete a ${noun.singular}, or many from stdin with -`,
-            ),
-            noun.singular,
-            `${targetHelp}, or - to read ${STDIN_HELP} from stdin`,
-          )
-            .option("--yes", "skip the confirmation prompt; required with -")
-            .option(
-              "--if-exists",
-              `skip a ${noun.singular} the space does not have, so reruns pass`,
+          addForceOption(
+            addTargetArgument(
+              addVerbCommand(parent, "delete", resource.help).description(
+                `Delete a ${noun.singular}, or many from stdin with -`,
+              ),
+              noun.singular,
+              `${targetHelp}, or - to read ${STDIN_HELP} from stdin`,
             )
-            .option(
-              "--force",
-              `delete records whose ${noun.singular} changed since they were read; only with -`,
-            ),
+              .option("--yes", "skip the confirmation prompt; required with -")
+              .option(
+                "--if-exists",
+                `skip a ${noun.singular} the space does not have, so reruns pass`,
+              ),
+            resource,
+            "delete",
+          ),
           "print what would be deleted, without deleting",
         ),
       );
@@ -917,9 +974,13 @@ export function addCrudVerbs<T extends ResourceRecord>(
             if (!readsStdin) {
               const record = findRecord(undefined);
               if (record) {
-                const label = sanitize(String(nameOf(resource, record) ?? record.id));
+                const id = recordId(record);
+                const label = sanitize(String(nameOf(resource, record) ?? id));
                 const confirmed = await confirmWrite(
-                  () => `Delete ${noun.singular} "${label}" (ID ${record.id})?`,
+                  () =>
+                    id === null
+                      ? `Delete ${noun.singular} "${label}"?`
+                      : `Delete ${noun.singular} "${label}" (ID ${id})?`,
                   confirmOptions,
                 );
                 if (!confirmed) {
@@ -933,6 +994,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
             await runBatch({
               verb: "delete",
               noun,
+              keyField: resource.keyField,
               items,
               dryRun: Boolean(options.dryRun),
               operations: context.operations,
@@ -948,25 +1010,24 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   batch.id = lineId(line);
                   throw line ? notFoundForLine(resource, line) : targetNotFound(resource);
                 }
-                batch.id = server.id;
+                batch.id = recordId(server) ?? undefined;
                 batch.name = errorName(resource, server);
                 scrubber.collect(server);
                 assertFresh(resource, line, server, Boolean(options.force));
-                const name = nameOf(resource, server);
                 if (!options.dryRun) {
                   try {
-                    await context.operations.delete(server.id);
+                    await context.operations.delete(server);
                   } catch (maybeError) {
                     if (options.ifExists && isGone(maybeError)) {
-                      removeRecord(records, server.id);
+                      removeRecord(records, server);
                       return alreadyDeleted(resource, server);
                     }
                     throw maybeError;
                   }
                 }
                 // A later line for the same record finds it gone, in a dry run too.
-                removeRecord(records, server.id);
-                return { id: server.id, name, action: "delete" };
+                removeRecord(records, server);
+                return { ...resultIdentity(resource, recordId(server), server), action: "delete" };
               },
             });
           },

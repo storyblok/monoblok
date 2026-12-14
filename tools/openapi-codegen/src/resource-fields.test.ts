@@ -140,6 +140,83 @@ describe("buildResourceFields", () => {
   });
 });
 
+const entry = (required?: string[]) => ({
+  type: "object",
+  ...(required ? { required } : {}),
+  properties: {
+    code: { type: "string" },
+    name: { type: "string" },
+    fallback: { type: ["string", "null"] },
+  },
+});
+
+const parentSpec = {
+  paths: {
+    "/parents/{id}": {
+      get: { operationId: "getParent", responses: envelopedResponse("parent", "Parent") },
+      put: { operationId: "updateParent", requestBody: jsonBody("UpdateParentRequest") },
+    },
+  },
+  components: {
+    schemas: {
+      Parent: {
+        type: "object",
+        properties: {
+          id: { type: "integer" },
+          entries: {
+            type: "array",
+            items: {
+              ...entry(),
+              properties: { ...entry().properties, created_at: { type: "string" } },
+            },
+          },
+        },
+      },
+      UpdateParentRequest: {
+        type: "object",
+        properties: {
+          parent: {
+            type: "object",
+            properties: {
+              entries: { type: "array", items: entry(["code", "name"]) },
+              title: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+const collectionSource = {
+  name: "entry",
+  envelope: "parent",
+  collection: "entries",
+  read: "getParent",
+  write: "updateParent",
+};
+
+describe("buildResourceFields for the entries of a parent's array", () => {
+  it("should describe the fields of an entry as the parent's write accepts it", () => {
+    const fields = buildResourceFields(parentSpec, collectionSource);
+
+    expect(fields).toEqual({
+      writable: {
+        code: { type: "string", required: true, nullable: false },
+        name: { type: "string", required: true, nullable: false },
+        fallback: { type: "string", required: false, nullable: true },
+      },
+      readOnly: ["created_at"],
+    });
+  });
+
+  it("should fail on a parent without the array", () => {
+    expect(() =>
+      buildResourceFields(parentSpec, { ...collectionSource, collection: "missing" }),
+    ).toThrow('Operation "updateParent" has no array "missing".');
+  });
+});
+
 describe("renderResourceFields", () => {
   it("should emit each resource as an importable constant", async () => {
     const output = renderResourceFields([{ name: "thing", ...buildResourceFields(spec, source) }]);

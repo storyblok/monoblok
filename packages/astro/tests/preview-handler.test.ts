@@ -169,6 +169,39 @@ describe("createPreviewHandler", () => {
     }
   });
 
+  it.each([
+    ["has no entry in the inline snapshot", true],
+    ["has no inline snapshot (blocked by a CSP)", false],
+  ])(
+    "keeps a hydrated island when a <details> in its slot that %s opens after live preview starts",
+    async (_, hasSnapshot) => {
+      vi.useFakeTimers();
+      const island = (props: string, ssr = "") =>
+        `<main data-blok-uid="main"><astro-island uid="u" component-url="/Counter.jsx" component-export="default" renderer-url="/react.js" client="load" props='${props}' ${ssr}><div><astro-slot><details><summary>Q</summary></details></astro-slot></div></astro-island></main>`;
+      document.body.innerHTML = island('{"h":"0"}');
+      if (hasSnapshot) {
+        // `<StoryblokPreview />` came before the content: the inline script
+        // records later elements only once one of their attributes changes.
+        vi.stubGlobal("__storyblokServerAttributes", new WeakMap());
+      }
+      const handler = createPreviewHandler({ debounceMs: 0 });
+      const live = document.querySelector("astro-island")!;
+      const details = live.querySelector("details")!;
+      details.setAttribute("open", "");
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(island('{"h":"1"}', "ssr"))));
+
+      await handler.handle({
+        action: "input",
+        story: { id: 1, content: { component: "page", _uid: "1" } },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(document.querySelector("astro-island")).toBe(live);
+      expect(live.getAttribute("props")).toBe('{"h":"1"}');
+      expect(details.hasAttribute("open")).toBe(true);
+    },
+  );
+
   it("unmounts the framework of an island the update removed", async () => {
     vi.useFakeTimers();
     document.body.innerHTML = `<main data-blok-uid="main"><astro-island component-url="/Counter.jsx"></astro-island></main>`;

@@ -102,6 +102,73 @@ describe("updateIsland", () => {
     expect(details.hasAttribute("open")).toBe(true);
   });
 
+  it("keeps an island an update added when only client state in its slot changed", () => {
+    const slot = `<div><astro-slot><details><summary>Q</summary></details></astro-slot></div>`;
+    document.body.innerHTML = `<main></main>`;
+    morph(`<main>${island('{"h":"Old"}', slot, "ssr")}</main>`);
+    // The island hydrated, then the user opened the disclosure.
+    const live = document.querySelector("astro-island")!;
+    live.removeAttribute("ssr");
+    const details = live.querySelector("details")!;
+    details.setAttribute("open", "");
+
+    morph(`<main>${island('{"h":"New"}', slot, "ssr")}</main>`);
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.getAttribute("props")).toBe('{"h":"New"}');
+    expect(details.hasAttribute("open")).toBe(true);
+  });
+
+  it("compares recorded slot attributes regardless of their order", () => {
+    const slot = `<div><astro-slot><div hidden class="x">Q</div></astro-slot></div>`;
+    document.body.innerHTML = `<main>${island('{"h":"Old"}', slot)}</main>`;
+    const live = document.querySelector("astro-island")!;
+    const div = live.querySelector("astro-slot > div")!;
+    // A script removed `hidden` before recording started, so the record lists it last.
+    const serverAttributes = new WeakMap<Element, Map<string, string>>([
+      [
+        div,
+        new Map([
+          ["class", "x"],
+          ["hidden", ""],
+        ]),
+      ],
+    ]);
+    div.removeAttribute("hidden");
+    const nextBody = document.implementation.createHTMLDocument().body;
+    nextBody.innerHTML = `<main>${island('{"h":"New"}', slot, "ssr")}</main>`;
+    recordRenderedIslands(nextBody);
+
+    morphStoryblokDom(document.body, nextBody, {
+      mergeClientAttributes: true,
+      onBeforeElUpdated: (fromEl, toEl) => updateIsland(fromEl, toEl, serverAttributes),
+    });
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.getAttribute("props")).toBe('{"h":"New"}');
+  });
+
+  it("compares slot attributes that setAttribute rejects", () => {
+    const slot = `<div><astro-slot><button @click="open = true">Q</button></astro-slot></div>`;
+    document.body.innerHTML = `<main>${island('{"h":"Old"}', slot)}</main>`;
+    const live = document.querySelector("astro-island")!;
+    const button = live.querySelector("button")!;
+    const serverAttributes = new WeakMap<Element, Map<string, string>>([
+      [button, new Map(Array.from(button.attributes, (a) => [a.name, a.value]))],
+    ]);
+    const nextBody = document.implementation.createHTMLDocument().body;
+    nextBody.innerHTML = `<main>${island('{"h":"New"}', slot, "ssr")}</main>`;
+    recordRenderedIslands(nextBody);
+
+    morphStoryblokDom(document.body, nextBody, {
+      mergeClientAttributes: true,
+      onBeforeElUpdated: (fromEl, toEl) => updateIsland(fromEl, toEl, serverAttributes),
+    });
+
+    expect(document.querySelector("astro-island")).toBe(live);
+    expect(live.getAttribute("props")).toBe('{"h":"New"}');
+  });
+
   it("replaces a hydrated island when it renders a different component", () => {
     document.body.innerHTML = `<main>${island("{}", counter("2", "A"))}</main>`;
     const live = document.querySelector("astro-island")!;

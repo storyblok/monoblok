@@ -1,4 +1,4 @@
-import type { LivePreviewHandler, Story } from "@storyblok/live-preview";
+import type { LivePreviewHandler, ServerAttributeSnapshot, Story } from "@storyblok/live-preview";
 import { createLivePreviewHandler } from "@storyblok/live-preview";
 import { getNewHTMLBody } from "./get-new-html-body";
 import { recordRenderedIslands, unmountDetachedIslands, updateIsland } from "./islands";
@@ -23,14 +23,7 @@ export function createPreviewHandler(
   options: { debounceMs?: number } = {},
 ): LivePreviewHandler<Story> {
   let islands: Element[] = [];
-  // Attributes page scripts changed after the inline script recorded them are
-  // client state. Without that record, the current DOM is the server render.
-  const stopRecording: unknown = Reflect.get(window, STOP_RECORDING_KEY);
-  if (typeof stopRecording === "function") {
-    stopRecording();
-  }
-  const snapshot: unknown = Reflect.get(window, SERVER_ATTRIBUTES_KEY);
-  const serverAttributes = snapshot instanceof WeakMap ? snapshot : undefined;
+  const serverAttributes = readServerAttributes();
   return createLivePreviewHandler({
     currentRoot: () => document.body,
     update: async ({ story, signal }) => {
@@ -62,6 +55,32 @@ export function createPreviewHandler(
       location.reload();
     },
   });
+}
+
+/**
+ * Attributes page scripts changed after the inline script recorded them are
+ * client state. The inline script records an element parsed after it only once
+ * one of its attributes changes, and doesn't run at all when a CSP blocks it, so
+ * every element without a record gets its current attributes: from here on,
+ * changes to them (an opened `<details>`) are client state too.
+ */
+function readServerAttributes(): ServerAttributeSnapshot {
+  const stopRecording: unknown = Reflect.get(window, STOP_RECORDING_KEY);
+  if (typeof stopRecording === "function") {
+    stopRecording();
+  }
+  const snapshot: unknown = Reflect.get(window, SERVER_ATTRIBUTES_KEY);
+  const serverAttributes =
+    snapshot instanceof WeakMap ? snapshot : new WeakMap<Element, ReadonlyMap<string, string>>();
+  for (const element of [document.body, ...Array.from(document.body.querySelectorAll("*"))]) {
+    if (!serverAttributes.has(element)) {
+      serverAttributes.set(
+        element,
+        new Map(Array.from(element.attributes, (attribute) => [attribute.name, attribute.value])),
+      );
+    }
+  }
+  return serverAttributes;
 }
 
 function dispatchStoryblokEvent<T>(name: string, detail?: T, cancelable = false): CustomEvent<T> {

@@ -16,14 +16,13 @@ const renderedAttributes = new WeakMap<Element, Map<string, string>>();
 /**
  * Records the attributes of every island in a new render, so a replacement
  * island is the server render, not the island merged with client attributes.
- * Call it before the morph.
+ * Also records its slots: the morph inserts an island the update adds as is,
+ * so the record travels with it. Call it before the morph.
  */
 export function recordRenderedIslands(root: Element): void {
   for (const island of Array.from(root.querySelectorAll(ISLAND))) {
-    renderedAttributes.set(
-      island,
-      new Map(Array.from(island.attributes, (attribute) => [attribute.name, attribute.value])),
-    );
+    renderedAttributes.set(island, readAttributes(island));
+    serverSlots.set(island, readSlots(island, ALL_SLOTS));
   }
 }
 
@@ -132,27 +131,31 @@ function readSlots(island: Element, selector: string, options?: ReadSlotsOptions
     .join("\n");
 }
 
-/** The slot's HTML with recorded server attributes and without nested islands' hydrated DOM. */
-function readServerHtml(
-  slot: Element,
-  serverAttributes: ServerAttributeSnapshot | undefined,
-): string {
-  const copy = slot.ownerDocument.importNode(slot, true);
-  if (serverAttributes) {
-    const elements = Array.from(slot.querySelectorAll("*"));
-    Array.from(copy.querySelectorAll("*")).forEach((element, index) => {
-      const recorded = elements[index] && serverAttributes.get(elements[index]);
-      if (recorded) {
-        for (const attribute of element.getAttributeNames()) {
-          element.removeAttribute(attribute);
-        }
-        recorded.forEach((value, attribute) => element.setAttribute(attribute, value));
-      }
-    });
-  }
-  for (const nested of Array.from(copy.querySelectorAll(ISLAND))) {
-    HYDRATION_ATTRIBUTES.forEach((attribute) => nested.removeAttribute(attribute));
-    nested.replaceChildren();
-  }
-  return copy.innerHTML;
+/**
+ * The slot's HTML with recorded server attributes, without nested islands'
+ * hydrated DOM. Attributes are sorted, so an attribute a script removed and
+ * the record restores compares equal wherever it was.
+ */
+function readServerHtml(node: Node, serverAttributes: ServerAttributeSnapshot | undefined): string {
+  const children = node instanceof HTMLTemplateElement ? node.content : node;
+  return Array.from(children.childNodes, (child) => {
+    if (child instanceof Element) {
+      const isIsland = child.localName === ISLAND;
+      const attributes = Array.from(serverAttributes?.get(child) ?? readAttributes(child))
+        .filter(([name]) => !(isIsland && HYDRATION_ATTRIBUTES.includes(name)))
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([name, value]) => ` ${name}=${JSON.stringify(value)}`)
+        .join("");
+      const html = isIsland ? "" : readServerHtml(child, serverAttributes);
+      return `<${child.localName}${attributes}>${html}</${child.localName}>`;
+    }
+    if (child instanceof Text) {
+      return child.data.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+    }
+    return child instanceof Comment ? `<!--${child.data}-->` : "";
+  }).join("");
+}
+
+function readAttributes(element: Element): Map<string, string> {
+  return new Map(Array.from(element.attributes, (attribute) => [attribute.name, attribute.value]));
 }

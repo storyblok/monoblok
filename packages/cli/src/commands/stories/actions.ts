@@ -11,14 +11,14 @@ import { getMapiClient } from "../../api";
 import { chunk, chunkByWeight } from "../../utils/array";
 import { handleAPIError } from "../../utils/error/api-error";
 
+type StoryFetchAction = "pull_stories" | "fetch_stories_for_push";
+
 /**
  * Fetches a single page of stories from Storyblok Management API
  * @param spaceId - The space ID
  * @param params - Optional query parameters for filtering stories
  * @returns Promise with an array of stories and response headers or undefined if error occurs
  */
-type StoryFetchAction = "pull_stories" | "fetch_stories_for_push";
-
 export const fetchStories = async (
   spaceId: string,
   params?: StoriesQueryParams,

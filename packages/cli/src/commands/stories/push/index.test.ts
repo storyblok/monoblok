@@ -218,6 +218,13 @@ const preconditions = {
     );
     return tokenRequests;
   },
+  failsToListStories(space = DEFAULT_SPACE) {
+    server.use(
+      http.get(`https://mapi.storyblok.com/v1/spaces/${space}/stories`, () =>
+        HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
+      ),
+    );
+  },
   canListStories(stories: MockStory[], space = DEFAULT_SPACE) {
     // The push command issues targeted list calls filtered by `by_slugs` or
     // `by_ids`. Honor both filters so the handler matches the real MAPI shape;
@@ -2159,6 +2166,21 @@ describe("stories push command", () => {
       );
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining("Updating stories: 0/0 succeeded, 0 failed."),
+      );
+    });
+
+    it("should name the failed lookup of existing stories", async () => {
+      const localStories = [makeMockStory({ slug: "story-a" })];
+      preconditions.canLoadStories(localStories);
+      preconditions.canLoadComponents([makeMockComponent({ name: "page" })]);
+      preconditions.failsToListStories();
+
+      await storiesCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE]);
+
+      expect(actions.createStory).not.toHaveBeenCalled();
+      expect(actions.updateStory).not.toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining("Failed to fetch existing stories for push"),
       );
     });
 

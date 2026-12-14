@@ -62,9 +62,9 @@ Telemetry reports an error by its class name (`TimeoutError` → `TIMEOUT_ERROR`
 classes a name that reads as a code. A command that exits non-zero to report a result, not a
 failure, calls `recordTelemetryFindings()`; any other non-zero exit counts as an error.
 
-The bulk commands listed in ADR-0038 §2 stop at the first error `isFatalCredentialError()` matches
-and send nothing more, and they report the stop once, e.g. with `CREDENTIAL_STOP_MESSAGE`. A new
-bulk command must do the same; otherwise one refused credential fails every item.
+Bulk commands stop at the first error `isFatalCredentialError()` matches and send nothing more, and
+they report the stop once, e.g. with `CREDENTIAL_STOP_MESSAGE` (why: ADR-0038). A new bulk command
+must do the same; otherwise one refused credential fails every item.
 
 ## Tests
 

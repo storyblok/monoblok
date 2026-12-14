@@ -562,7 +562,7 @@ function parseLimit(raw: string | undefined): number | undefined {
   }
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 1) {
-    throw usageError(`--limit takes a whole number of 1 or more, and got: ${raw}`);
+    throw usageError(`--limit expects a whole number of 1 or more, and got: ${raw}`);
   }
   return value;
 }
@@ -775,7 +775,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
           const limit = parseLimit(options.limit);
           const { operations } = connect(resource, options);
           if (!operations.list) {
-            throw new CrudError(`${noun.plural} can't be listed.`, { unexpected: true });
+            throw new CrudError("This resource can't be listed.", { unexpected: true });
           }
           const records = operations.list();
           async function* withoutSecrets() {
@@ -797,8 +797,9 @@ export function addCrudVerbs<T extends ResourceRecord>(
             }
           } finally {
             output.close();
+            // A failed page still shows the rows before it, as piped lines do.
+            await output.flush();
           }
-          await output.flush();
           if (output.written === 0 && getStdoutTarget() === "terminal") {
             announce(`No ${noun.plural} in this space.`);
           }

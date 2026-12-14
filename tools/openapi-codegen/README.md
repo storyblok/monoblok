@@ -34,6 +34,15 @@ pnpm nx run-many -t generate:openapi
 change to the generated code then touches the package, so a `feat` or `fix` commit releases it. CI
 fails when a committed hash is stale.
 
+## Generated client resources
+
+`generate({ sdk: "mapi", resources })` writes Management API client resources, such as
+`client.webhooks`, to `src/generated/resources/`. Each resource names its methods and maps them to
+the spec's operation ids; arguments, options, result types, and doc comments come from the spec.
+Generation fails when a mapped operation no longer exists, so a removed endpoint can't linger in the
+client. Resources that reshape requests or responses, such as stories or asset uploads, stay hand
+written in `src/resources/`.
+
 ## Update the spec pins
 
 ```sh

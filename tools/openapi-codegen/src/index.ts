@@ -29,6 +29,7 @@ import {
   renderResourceFields,
   type ResourceFieldsSource,
 } from "./resource-fields.ts";
+import { emitResources, type ResourceSpec } from "./resources.ts";
 import { resolveSpecPaths } from "./specs.ts";
 import { templateFor, TEMPLATES, type WrapperFile } from "./templates.ts";
 import { deduplicateGeneratedUnions, type KeepEntry, transformGeneratedFile } from "./transform.ts";
@@ -51,6 +52,11 @@ export interface GenerateConfig {
    * field by field. See `resource-fields.ts`.
    */
   resourceFields?: readonly ResourceFieldsSource[];
+  /**
+   * Management API client resources to generate into `<outDir>/resources/`.
+   * Needs `sdk: "mapi"`. See `resources.ts`.
+   */
+  resources?: readonly ResourceSpec[];
   /** Log emitted files and type names. */
   verbose?: boolean;
 }
@@ -131,6 +137,13 @@ export async function generate(config: GenerateConfig): Promise<void> {
     leafLocation,
     config.sdk,
   );
+
+  if (config.resources?.length) {
+    if (config.sdk !== "mapi") {
+      throw new Error('Generating resources needs `sdk: "mapi"`.');
+    }
+    emitResources(specPaths.mapi, "mapi", config.outDir, config.resources);
+  }
 
   if (config.zod) {
     await emitZodSchemas(
@@ -425,5 +438,5 @@ function buildSourcesFile(
   return `${header + lines.join("\n")}\n`;
 }
 
-export type { KnownType };
+export type { KnownType, ResourceSpec };
 export type { ResourceField, ResourceFieldType, ResourceFieldsSource } from "./resource-fields.ts";

@@ -133,13 +133,10 @@ describe("images-optimization", () => {
   });
 
   it.each([
-    ["blur", 0],
     ["blur", 150],
     ["brightness", -100],
     ["brightness", -35],
-    ["brightness", 0],
     ["brightness", 100],
-    ["quality", 0],
     ["quality", 100],
   ] as const)("includes the supported %s value %i in src and srcset", (filter, value) => {
     const src = "https://a.storyblok.com/f/279818/710x528/c53330ed26/tresjs-doge.jpg";
@@ -147,6 +144,27 @@ describe("images-optimization", () => {
     const transformation = `filters:${filter}(${value})`;
     expect(image.src).toBe(`${src}/m/${transformation}`);
     expect(image.attrs.srcset).toBe(`${src}/m/320x0/${transformation} 320w`);
+  });
+
+  it.each([
+    { label: "zero", value: 0 },
+    { label: "null", value: null },
+    { label: "NaN", value: Number.NaN },
+  ])("should skip $label numeric filters without warnings", ({ value }) => {
+    const src = "https://a.storyblok.com/f/279818/710x528/c53330ed26/tresjs-doge.jpg";
+    const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const image = optimizeImage(src, {
+        // @ts-expect-error CMS data may contain null even though filters are typed as numbers.
+        filters: { blur: value, brightness: value, quality: value },
+        srcset: [320],
+      });
+      expect(image.src).toBe(`${src}/m/`);
+      expect(image.attrs.srcset).toBe(`${src}/m/320x0/ 320w`);
+      expect(consoleWarnSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleWarnSpy.mockRestore();
+    }
   });
 
   it("should add blur filter if provided", async () => {

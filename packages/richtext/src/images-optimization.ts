@@ -90,13 +90,13 @@ export function optimizeImage(
       const { filters } = options || {};
       const { blur, brightness, fill, format, grayscale, quality, rotate } = filters || {};
 
-      if (blur !== undefined) {
+      if (blur) {
         validateAndPushFilterParam(blur, 0, 150, "blur", filterParams);
       }
-      if (quality !== undefined) {
+      if (quality) {
         validateAndPushFilterParam(quality, 0, 100, "quality", filterParams);
       }
-      if (brightness !== undefined) {
+      if (brightness) {
         validateAndPushFilterParam(brightness, -100, 100, "brightness", filterParams);
       }
       if (fill) {

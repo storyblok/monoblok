@@ -699,7 +699,7 @@ renders nested blocks. Migrate the block components one at a time, in any order.
   how to fetch content from the Content Delivery API in the @storyblok/api-client reference.
 - [@storyblok/richtext Package Reference](https://www.storyblok.com/docs/libraries/js/rich-text)—Find
   the supported rich text nodes and marks in the @storyblok/richtext reference.
-- [@storyblok/live-preview Package Reference](https://github.com/storyblok/monoblok/blob/main/packages/live-preview/docs/reference.md)—Learn
+- [@storyblok/live-preview Package Reference](https://www.storyblok.com/docs/libraries/js/live-preview)—Learn
   how live preview works in the @storyblok/live-preview reference.
 - [Repository playground](https://github.com/storyblok/monoblok/tree/main/packages/vue/playground)—Explore
   more examples in the Vue playground.

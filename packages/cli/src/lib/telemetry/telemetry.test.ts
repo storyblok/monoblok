@@ -11,6 +11,8 @@ import { detectAgent, detectProvider } from "std-env";
 import { APIError } from "../../utils/error/api-error";
 import { NotLoggedInError } from "../../utils/error/command-error";
 import { CrudError } from "../crud/errors";
+import { addCrudVerbs, createCrudCommand } from "../crud";
+import { webhooksResource } from "../../commands/webhooks/resource";
 import { FetchError } from "../../utils/fetch";
 import { redactClientError } from "../../utils/error/redact";
 import { createMapiClient } from "../../api";
@@ -109,6 +111,14 @@ function createProgram() {
   program.command("user").action(async () => {
     await createMapiClient({ personalAccessToken: "test-token" }).users.me();
   });
+  addCrudVerbs(
+    createCrudCommand(program, {
+      name: "webhooks",
+      description: "Manage your space's webhooks",
+      help: { docsUrl: "https://docs.test", examples: [] },
+    }),
+    webhooksResource,
+  );
   trackTelemetryInvocation(program);
   program.hook("preAction", (thisCommand) => startTelemetryRun(thisCommand));
   return program;
@@ -340,6 +350,7 @@ describe("telemetry", () => {
       0,
     ],
     ["storyblok help components", ["help", "components"], "storyblok components", 0],
+    ["storyblok webhooks help list", ["webhooks", "help", "list"], "storyblok webhooks list", 0],
     ["storyblok", [], "storyblok", 2],
     ["storyblok components", ["components"], "storyblok components", 2],
   ])(
@@ -357,6 +368,18 @@ describe("telemetry", () => {
       expect(isErrorSpan()).toBe(false);
     },
   );
+
+  it("should send help for an unknown command as a usage error", async () => {
+    preconditions.consentGiven();
+
+    await run(["webhooks", "help", "nope"], { exitCode: 2 });
+
+    expect(spanAttributes()).toMatchObject({
+      "storyblok.cli.command": "storyblok webhooks",
+      "storyblok.cli.outcome": "error",
+      "error.type": "USAGE_ERROR",
+    });
+  });
 
   it("should send nothing for storyblok --version, which isn't a run of any command", async () => {
     preconditions.consentGiven();

@@ -169,7 +169,8 @@ export function sendTelemetryOnExit(program: Command): void {
 
 function getOutcome(exitCode: number): { outcome: Outcome; errorType?: string } {
   const { canceled, error, hasFindings, helpDisplayed } = getRunState();
-  if (helpDisplayed) {
+  // Commander ends `help <unknown>` as help too, after the command reported a usage error.
+  if (helpDisplayed && error === undefined) {
     return { outcome: "help" };
   }
   if (canceled) {

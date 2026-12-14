@@ -1,10 +1,8 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings=ExperimentalWarning
 /**
- * Generates the block-data types for `@storyblok/react` from the pinned
- * OpenAPI overlay spec. Requests `Story` and `BlockContent` — the minimal
- * set needed to back `BlockContent`.
- *
- * Re-run after `pnpm --filter @storyblok/openapi-codegen pull[:update]`.
+ * Generates the block-data types for `@storyblok/react` from the OpenAPI
+ * specs. Requests `Story` and `BlockContent` — the minimal set needed to back
+ * `BlockContent`.
  */
 
 import { resolve } from "node:path";

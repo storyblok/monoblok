@@ -78,7 +78,11 @@
       "@opentelemetry/resources@<2.12.1": "^2.12.1",
       "@netlify/zip-it-and-ship-it>minimatch": "^11.0.12",
       "@netlify/zip-it-and-ship-it>yargs": "^18.2.1",
-      "@netlify/config>yargs": "^18.2.1"
+      "@netlify/config>yargs": "^18.2.1",
+      "@mapbox/node-pre-gyp>tar": "^8.1.7",
+      "pacote>tar": "^8.1.7",
+      "@npmcli/run-script>node-gyp": "^13.0.0",
+      "@hey-api/shared>open": "^11.0.4"
     }
   }
 }

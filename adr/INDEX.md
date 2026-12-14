@@ -79,5 +79,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0040.md`: CLI telemetry is opt-in, asked once, and never collects content.
 - `adr-0041.md`: The CLI keeps one OAuth login in a versioned `oauth.json`, renews it under a file
   lock, retries a rejected token once, and routes space requests to the space's region.
-- `adr-0041.md`: The CLI turns 401/403 refusals into remedies for the session's credential, and bulk
+- `adr-0042.md`: The CLI turns 401/403 refusals into remedies for the session's credential, and bulk
   commands stop on the first one.

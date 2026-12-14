@@ -2,6 +2,8 @@
 // output can't leak into other commands (ADR-0035).
 
 import { Command } from "commander";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import { getMapiClient } from "../../api";
 import { session } from "../../session";
@@ -11,7 +13,7 @@ import { getReporter } from "../reporter/reporter";
 import { recordTelemetryError } from "../telemetry/run";
 import { MalformedInputError, readRecords } from "../pipe/input";
 import type { InputRecord } from "../pipe/input";
-import { SECRET_CHANGED } from "../pipe";
+import { createResultOutput, isDeliberateStop, SECRET_CHANGED } from "../pipe";
 import type { Diff, ResultLine } from "../pipe";
 import {
   getStderrTarget,
@@ -35,7 +37,7 @@ import {
   SecretScrubber,
   stripSecrets,
 } from "./redact";
-import { announce, createResultWriter, runBatch } from "./run";
+import { announce, runBatch } from "./run";
 import type { BatchContext, BatchItem } from "./run";
 import {
   ambiguousName,
@@ -72,6 +74,8 @@ type CommonOptions = {
   space?: string;
   verbose?: boolean;
 };
+
+type ListOptions = CommonOptions & { limit?: string };
 
 type PayloadOptions = {
   set?: FlagValue | FlagValue[];
@@ -531,9 +535,36 @@ async function lookUp<T extends ResourceRecord>(
       }
     }
   }
-  const record = resolveTarget(target, await operations.listAll(), resource);
+  if (!operations.list) {
+    return undefined;
+  }
+  const record = resolveTarget(target, await listAll(operations), resource);
   const recordIdToGet = recordId(record);
   return get && recordIdToGet !== null ? get(recordIdToGet) : record;
+}
+
+/** Every record, for the verbs that look up names or diff against the server. */
+async function listAll<T extends ResourceRecord>(operations: CrudOperations<T>): Promise<T[]> {
+  if (!operations.list) {
+    throw new CrudError("This resource can't be listed.", { unexpected: true });
+  }
+  const records: T[] = [];
+  for await (const record of operations.list()) {
+    records.push(record);
+  }
+  return records;
+}
+
+/** `--limit`: a typo such as `--limit 0` would otherwise look like an empty space. */
+function parseLimit(raw: string | undefined): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw usageError(`--limit takes a whole number of 1 or more, and got: ${raw}`);
+  }
+  return value;
 }
 
 /**
@@ -729,25 +760,48 @@ export function addCrudVerbs<T extends ResourceRecord>(
 
   const builders: Record<CrudVerb, () => void> = {
     list: () => {
+      const { columns } = resource;
+      if (!columns) {
+        throw new Error(`A list of ${noun.plural} needs table columns.`);
+      }
       const command = addSpaceOption(
-        addVerbCommand(parent, "list", resource.help).description(
-          `List the space's ${noun.plural}`,
-        ),
+        addVerbCommand(parent, "list", resource.help)
+          .description(`List the space's ${noun.plural}`)
+          .option("--limit <n>", `stop after this many ${noun.plural}`),
       );
       command.action(
-        action(resource, async (_scrubber, _options: CommonOptions, cmd: Command) => {
-          const { operations } = connect(resource, optionsOf<CommonOptions>(cmd));
-          const records = await operations.listAll();
-          if (records.length === 0 && getStdoutTarget() === "terminal") {
+        action(resource, async (_scrubber, _options: ListOptions, cmd: Command) => {
+          const options = optionsOf<ListOptions>(cmd);
+          const limit = parseLimit(options.limit);
+          const { operations } = connect(resource, options);
+          if (!operations.list) {
+            throw new CrudError(`${noun.plural} can't be listed.`, { unexpected: true });
+          }
+          const records = operations.list();
+          async function* withoutSecrets() {
+            for await (const record of records) {
+              yield stripSecrets(record, resource.secretFields);
+            }
+          }
+          const output = createResultOutput({ columns, limit });
+          try {
+            await pipeline(Readable.from(withoutSecrets()), output.sink, {
+              signal: output.signal,
+            });
+          } catch (error) {
+            // `list --limit 5` and `list | head -5` got what they asked for. Once
+            // stopped, the stop decides, whichever error the teardown reports.
+            const reason = output.signal.aborted ? output.signal.reason : error;
+            if (!isDeliberateStop(error) && !isDeliberateStop(reason)) {
+              throw error;
+            }
+          } finally {
+            output.close();
+          }
+          await output.flush();
+          if (output.written === 0 && getStdoutTarget() === "terminal") {
             announce(`No ${noun.plural} in this space.`);
-            getReporter().finalize();
-            return;
           }
-          const writer = createResultWriter(resource.columns);
-          for (const record of records) {
-            await writer.write(stripSecrets(record, resource.secretFields));
-          }
-          await writer.end();
           getReporter().finalize();
         }),
       );
@@ -824,7 +878,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
 
             // A wrong space fails here once, not once per record.
             const needsList = options.ifNotExists || options.dryRun || items.length > 1;
-            const existing = needsList ? await context.operations.listAll() : [];
+            const existing = needsList ? await listAll(context.operations) : [];
             /** Taken names and their IDs, including those this run creates. A dry run has no IDs yet. */
             const takenNames = new Map<unknown, number | null>(
               existing.map((record) => [nameOf(resource, record), recordId(record)]),
@@ -926,7 +980,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
             const items = readsStdin ? await readItems(scrubber) : [{ value: undefined }];
             announceDryRun(options.dryRun);
 
-            const records = await context.operations.listAll();
+            const records = await listAll(context.operations);
 
             await runBatch({
               verb: "update",
@@ -1042,7 +1096,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
               noticeIgnoredStdin();
             }
             const items = readsStdin ? await readItems(scrubber) : [{ value: undefined }];
-            const records = await context.operations.listAll();
+            const records = await listAll(context.operations);
             const findRecord = (line: InputRecord | undefined): T | undefined =>
               line ? findForLine(resource, line, records) : findByTarget(target, records, resource);
 

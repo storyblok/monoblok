@@ -414,6 +414,24 @@ describe("webhooks command", () => {
       expect(stdoutText()).toMatch(/signed\b.*\byes\b/);
       expect(stdoutText()).toMatch(/unsigned\b.*\bno\b/);
     });
+
+    it("should stop after --limit webhooks, as a success", async () => {
+      const [first] = preconditions.hasWebhooks({}, {}, {});
+
+      await run("list", "--limit", "1", "--space", SPACE);
+
+      expect(stdoutLines().map((line) => line.id)).toEqual([first.id]);
+      expect(process.exitCode ?? 0).toBe(0);
+    });
+
+    it.each(["0", "abc"])("should exit 2 on --limit %s", async (limit) => {
+      await run("list", "--limit", limit, "--space", SPACE);
+
+      expect(process.exitCode).toBe(2);
+      expect(stderrErrors()[0].error).toBe(
+        `--limit takes a whole number of 1 or more, and got: ${limit}`,
+      );
+    });
   });
 
   describe("list (empty)", () => {

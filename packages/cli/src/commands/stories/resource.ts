@@ -71,8 +71,6 @@ export const storiesResource: CrudResource<Story> = {
   fields: storyFields,
   secretFields: [],
   targetDescription: "ID, uuid, or full slug",
-  // No `list`: `find` lists stories (ADR-0046).
-  columns: [],
   view: {
     fields: storyView,
     // A folder's content is a default the API fills in, not something to read.
@@ -121,7 +119,6 @@ export const storiesResource: CrudResource<Story> = {
     };
 
     return {
-      listAll: notAttached,
       get,
       create: notAttached,
       update: notAttached,

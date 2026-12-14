@@ -83,7 +83,8 @@
       "pacote>tar": "^8.1.7",
       "@npmcli/run-script>node-gyp": "^13.0.0",
       "@hey-api/shared>open": "^11.0.4",
-      "@vercel/analytics>@sveltejs/kit": "^3.5.0"
+      "@vercel/analytics>@sveltejs/kit": "^3.5.0",
+      "cssstyle>@asamuzakjp/css-color": "^7.1.3"
     }
   }
 }

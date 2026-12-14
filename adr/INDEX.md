@@ -9,8 +9,8 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   generated as `delete_`.
 - `0003-remove-change-detection-from-assets-push.md`: `assets push` uploads every asset without
   change detection.
-- `0004-openapi-specs-pulled-on-demand.md`: OpenAPI specs are fetched on demand; each consumer
-  commits its generated code.
+- `0004-openapi-specs-pulled-on-demand.md`: Superseded by ADR-0040. OpenAPI specs are fetched on
+  demand; each consumer commits its generated code.
 - `0005-components-selective-pull-dependency-semantics.md`: Which groups, tags, and presets a
   selective component pull and push includes.
 - `0006-datasource-per-dimension-entry-values.md`: Datasource dimension values are keyed by
@@ -75,3 +75,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0037.md`: Paginated resources get `pages()` and `iterate()`, both built on `list()`.
 - `adr-0039.md`: Bundle size fails on a package's file total, not on single files, so moving code
   between files passes.
+- `adr-0040.md`: Consumers generate their OpenAPI code from the public specs on build, pinned by URL
+  and sha256 and synced daily; only a hash of the generated code is committed.

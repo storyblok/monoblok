@@ -1,6 +1,6 @@
 # ADR-0004: OpenAPI Specs Pulled on Demand
 
-**Status:** Accepted  
+**Status:** Superseded by [ADR-0040](adr-0040.md)  
 **Date:** 2026-05-27
 
 ## Context

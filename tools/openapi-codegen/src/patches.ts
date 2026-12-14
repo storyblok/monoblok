@@ -3,10 +3,10 @@
  * generates types (via `parser.patch.schemas`). Each patch mutates the parsed
  * OpenAPI schema object in place.
  *
- * Use these only to correct upstream OpenAPI gaps we cannot fix in the private
- * `storyblok/openapi-wdx` spec directly. A patch here is a deliberate, reviewed
- * divergence from upstream: keep the list small, document why each exists, and
- * migrate the fix upstream when the contract is owned there.
+ * Use these only to correct gaps in the upstream specs, which we never edit
+ * directly. A patch here is a deliberate, reviewed divergence from upstream:
+ * keep the list small, document why each exists, and migrate the fix upstream
+ * when the contract is owned there.
  */
 
 import type { UserConfig } from "@hey-api/openapi-ts";
@@ -205,16 +205,104 @@ const strataErrorResponse = (description: string) => ({
 });
 
 /**
- * Declare "Search the Strata index" on the Management API.
+ * The Strata search schemas, as the Content Delivery API spec declares them. The
+ * Management API search returns the same shapes.
+ */
+const STRATA_SCHEMAS = {
+  StrataSearchHit: {
+    type: "object",
+    description: "One search result: a single piece of matching story content.",
+    properties: {
+      excerpt: { type: "string", description: "The matching snippet of story content." },
+      score: {
+        type: "number",
+        format: "float",
+        description: "How closely this result matches the search term. Higher means a closer match.",
+      },
+      story: {
+        type: "object",
+        description: "The story this result comes from.",
+        properties: {
+          id: { type: "integer", description: "Numeric ID of the story." },
+          slug: { type: "string", description: "The story's full slug." },
+          name: { type: "string", description: "The story's name." },
+        },
+        required: ["id", "slug", "name"],
+      },
+    },
+    required: ["excerpt", "score", "story"],
+  },
+  StrataSearchResults: {
+    type: "array",
+    description:
+      "Ranked results, best match first. Each entry is one matching piece of content. A story can appear more than once if it has multiple matches.",
+    items: { $ref: `${SCHEMA_REF_PREFIX}StrataSearchHit` },
+  },
+  StrataErrorResponse: {
+    type: "object",
+    description:
+      "Error shape of every Strata endpoint. Check `code` to detect the error type: the wording of `message` can change.",
+    properties: {
+      error: {
+        type: "object",
+        properties: {
+          message: { type: "string", description: "Human-readable description of the error." },
+          code: {
+            type: "string",
+            description: "A fixed error code for this failure.",
+            enum: [
+              "invalid_argument",
+              "not_found",
+              "feature_disabled",
+              "ai_disabled",
+              "forbidden",
+              "blocked",
+              "credits_exceeded",
+              "strata_space_limit_reached",
+              "already_running",
+              "not_running",
+              "rate_limited",
+              "bad_request",
+              "error",
+              "unauthorized",
+              "writes_disabled",
+              "api_limit_exceeded",
+              "org_inactive",
+              "insufficient_scope",
+              "invalid_json",
+              "invalid_request",
+            ],
+          },
+          details: {
+            type: ["object", "null"],
+            description: "Extra structured data about the error.",
+            additionalProperties: true,
+          },
+          timestamp: {
+            type: "string",
+            format: "date-time",
+            description: "When the error happened, in ISO 8601 format.",
+          },
+        },
+        required: ["message", "code", "details", "timestamp"],
+      },
+    },
+    required: ["error"],
+  },
+};
+
+/**
+ * Declare "Search the Strata index" on the Management API, with the schemas it
+ * returns.
  *
  * The endpoint is live, and the CLI's `stories find --mode semantic` depends on
- * it, but upstream leaves the operation out of the public spec while it keeps the
- * schemas it returns (`StrataSearchResults`, `StrataErrorResponse`). Without the
- * operation there is no typed client method. The parameters and responses follow
- * the API's observed contract. No-op once upstream declares the path itself.
+ * it, but the public Management API spec leaves out both the operation and its
+ * schemas. Without them there is no typed client method. The parameters and
+ * responses follow the API's observed contract. Upstream schemas and an upstream
+ * path take precedence; once upstream declares the path, this is a no-op.
  *
- * @todo(openapi-spec): Remove this patch, `STRATA_SEARCH_PATH` and
- * `strataErrorResponse` once the upstream Management API spec publishes
+ * @todo(openapi-spec): Remove this patch, `STRATA_SEARCH_PATH`, `STRATA_SCHEMAS`
+ * and `strataErrorResponse` once the upstream Management API spec publishes
  * `GET /v1/spaces/{space_id}/strata/search`, then regenerate every consumer.
  * `@storyblok/management-api-client`'s `strata.search()` calls the generated
  * `searchStrataIndex`: if upstream names the operation differently, update it.
@@ -223,14 +311,16 @@ function addStrataSearchOperation(spec: unknown): void {
   if (!isRecord(spec) || !isRecord(spec.paths) || !isRecord(spec.components)) {
     return;
   }
-  const { schemas } = spec.components;
-  if (
-    spec.paths[STRATA_SEARCH_PATH] ||
-    !isRecord(schemas) ||
-    !schemas.StrataSearchResults ||
-    !schemas.StrataErrorResponse
-  ) {
+  if (spec.paths[STRATA_SEARCH_PATH]) {
     return;
+  }
+  spec.components.schemas ??= {};
+  const { schemas } = spec.components;
+  if (!isRecord(schemas)) {
+    return;
+  }
+  for (const [name, schema] of Object.entries(STRATA_SCHEMAS)) {
+    schemas[name] ??= structuredClone(schema);
   }
   spec.paths[STRATA_SEARCH_PATH] = {
     parameters: [
@@ -325,12 +415,80 @@ function patchMapiInput(spec: unknown): void {
   addStrataSearchOperation(spec);
 }
 
+const ACCESS_TOKEN_PARAM = "token";
+
+function isAccessTokenParam(parameter: unknown): boolean {
+  return isRecord(parameter) && parameter.in === "query" && parameter.name === ACCESS_TOKEN_PARAM;
+}
+
+/**
+ * The CAPI spec declares `token` as a required query parameter on every
+ * operation next to the `ApiKeyAuth` scheme, through which the client already
+ * sends it.
+ */
+function removeAccessTokenParams(spec: unknown): void {
+  if (!isRecord(spec) || !isRecord(spec.paths)) {
+    return;
+  }
+  for (const pathItem of Object.values(spec.paths)) {
+    if (!isRecord(pathItem)) {
+      continue;
+    }
+    for (const node of [pathItem, ...Object.values(pathItem)]) {
+      if (isRecord(node) && Array.isArray(node.parameters)) {
+        node.parameters = node.parameters.filter((parameter) => !isAccessTokenParam(parameter));
+      }
+    }
+  }
+}
+
+const STORY_PATHS = ["/v2/cdn/stories", "/v2/cdn/stories/{id}"];
+const WITH_TAXONOMY_TERMS_PARAM = {
+  name: "with_taxonomy_terms",
+  in: "query",
+  required: false,
+  description: "Include each story's assigned taxonomy terms in `taxonomy_terms`.",
+  schema: { type: "string", enum: ["1"] },
+};
+
+/**
+ * The docs tell callers to request `taxonomy_terms` with `with_taxonomy_terms=1`,
+ * but the spec doesn't declare the parameter. No-op once upstream declares it.
+ */
+function addWithTaxonomyTermsParam(spec: unknown): void {
+  if (!isRecord(spec) || !isRecord(spec.paths)) {
+    return;
+  }
+  for (const path of STORY_PATHS) {
+    const pathItem = spec.paths[path];
+    const operation = isRecord(pathItem) ? pathItem.get : undefined;
+    if (!isRecord(operation) || !Array.isArray(operation.parameters)) {
+      continue;
+    }
+    const declared = operation.parameters.some(
+      (parameter) =>
+        isRecord(parameter) &&
+        parameter.in === "query" &&
+        parameter.name === WITH_TAXONOMY_TERMS_PARAM.name,
+    );
+    if (!declared) {
+      operation.parameters.push(structuredClone(WITH_TAXONOMY_TERMS_PARAM));
+    }
+  }
+}
+
+function patchCapiInput(spec: unknown): void {
+  removeAccessTokenParams(spec);
+  addWithTaxonomyTermsParam(spec);
+}
+
 /**
  * Whole-document patches per spec. The generator's parser config reads them from
  * here, and so does tooling that parses a spec on its own, so the two always see
  * the same schemas.
  */
 const INPUT_PATCHES: Partial<Record<SpecSource, (spec: unknown) => void>> = {
+  capi: patchCapiInput,
   mapi: patchMapiInput,
 };
 
@@ -375,9 +533,12 @@ const MAPI_PATCH = {
   schemas: SCHEMA_PATCHES.mapi,
 } satisfies SharedPatch;
 
+const CAPI_PARSER: Parser = { patch: { input: INPUT_PATCHES.capi } };
+
 const MAPI_PARSER: Parser = { patch: MAPI_PATCH };
 
 /** Parser config per spec, or `undefined` when a spec needs no patches. */
 export const SPEC_PARSERS: Partial<Record<SpecSource, Parser>> = {
+  capi: CAPI_PARSER,
   mapi: MAPI_PARSER,
 };

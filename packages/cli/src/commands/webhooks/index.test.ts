@@ -429,8 +429,18 @@ describe("webhooks command", () => {
 
       expect(process.exitCode).toBe(2);
       expect(stderrErrors()[0].error).toBe(
-        `--limit takes a whole number of 1 or more, and got: ${limit}`,
+        `--limit expects a whole number of 1 or more, and got: ${limit}`,
       );
+    });
+
+    it("should fail as the API does when the list request fails", async () => {
+      server.use(http.get(BASE, () => HttpResponse.json({ error: "Forbidden" }, { status: 403 })));
+
+      await run("list", "--space", SPACE);
+
+      expect(stdoutText()).toBe("");
+      expect(stderrErrors()).toEqual([expect.objectContaining({ status: 403 })]);
+      expect(process.exitCode).toBe(1);
     });
   });
 
@@ -1141,6 +1151,12 @@ describe("webhooks command", () => {
       await run("update", "deploy", "--space", SPACE);
 
       expect(api.writes).toEqual([{ method: "PATCH", id: webhook.id, body: { activated: false } }]);
+    });
+
+    it("should refuse at registration a list verb without table columns", () => {
+      expect(() =>
+        addCrudVerbs(new Command("x"), { ...webhooksResource, columns: undefined }),
+      ).toThrow();
     });
 
     it("should show the webhook as the target where the verbs join an existing command", () => {

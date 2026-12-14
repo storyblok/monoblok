@@ -52,20 +52,31 @@ function makeStory(overrides: Partial<FakeStory> = {}): FakeStory {
   };
 }
 
-/** A space's stories behind the Management API: a listing leaves out `content`. */
+/**
+ * A space's stories behind the Management API: a listing leaves out `content`,
+ * and a space that doesn't answer fails every request in it.
+ */
 const api = {
   stories: [] as FakeStory[],
   spaceStatus: 200,
   requests: [] as string[],
 };
 
+const spaceError = () =>
+  api.spaceStatus === 200
+    ? undefined
+    : HttpResponse.json({ error: "Nope" }, { status: api.spaceStatus });
+
 const server = setupServer(
-  http.get(BASE, () =>
-    api.spaceStatus === 200
-      ? HttpResponse.json({ space: { id: Number(SPACE), name: "QA" } })
-      : HttpResponse.json({ error: "Nope" }, { status: api.spaceStatus }),
+  http.get(
+    BASE,
+    () => spaceError() ?? HttpResponse.json({ space: { id: Number(SPACE), name: "QA" } }),
   ),
   http.get(`${BASE}/stories`, ({ request }) => {
+    const error = spaceError();
+    if (error) {
+      return error;
+    }
     const query = new URL(request.url).searchParams;
     const slug = query.get("with_slug");
     const uuids = query.get("by_uuids")?.split(",");
@@ -76,6 +87,10 @@ const server = setupServer(
     return HttpResponse.json({ stories });
   }),
   http.get(`${BASE}/stories/:id`, ({ params }) => {
+    const error = spaceError();
+    if (error) {
+      return error;
+    }
     const story = api.stories.find((candidate) => candidate.id === Number(params.id));
     return story
       ? HttpResponse.json({ story })
@@ -175,7 +190,6 @@ describe("stories get", () => {
 
     expect(stdoutJson()).toEqual(story);
     expect(api.requests).toEqual([
-      `/v1/spaces/${SPACE}`,
       `/v1/spaces/${SPACE}/stories?with_slug=blog%2Fhello`,
       `/v1/spaces/${SPACE}/stories/${story.id}`,
     ]);
@@ -191,11 +205,12 @@ describe("stories get", () => {
   });
 
   it("should print a story by uuid in uppercase", async () => {
-    const [story] = preconditions.hasStories({});
+    const [story] = preconditions.hasStories({ uuid: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" });
 
     await run("get", story.uuid.toUpperCase(), "--space", SPACE);
 
     expect(stdoutJson().id).toBe(story.id);
+    expect(api.requests).toContain(`/v1/spaces/${SPACE}/stories?by_uuids=${story.uuid}`);
   });
 
   it("should print a story by ID", async () => {
@@ -250,7 +265,7 @@ describe("stories get", () => {
     },
   );
 
-  it("should fail as the token, not as a missing story, when the space rejects it", async () => {
+  it("should fail as the token when the space rejects it", async () => {
     preconditions.spaceAnswers(403);
 
     await run("get", "blog/hello", "--space", SPACE);
@@ -262,7 +277,7 @@ describe("stories get", () => {
         status: 403,
       }),
     ]);
-    expect(api.requests).toEqual([`/v1/spaces/${SPACE}`]);
+    expect(api.requests).toEqual([`/v1/spaces/${SPACE}/stories?with_slug=blog%2Fhello`]);
   });
 
   it("should fail as the space when the space is missing", async () => {

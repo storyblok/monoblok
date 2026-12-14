@@ -3,6 +3,7 @@
 
 import { Command } from "commander";
 import { isDeepStrictEqual } from "node:util";
+import { getMapiClient } from "../../api";
 import { session } from "../../session";
 import { notLoggedInMessage, sessionCredential } from "../../utils/auth";
 import { EXIT_CODE_USAGE_ERROR, isPromptCancellation } from "../../utils/error";
@@ -99,6 +100,7 @@ type ResourceInfo = Pick<
 /** What every verb needs once the caller is logged in and has named a space. */
 type RunContext<T extends ResourceRecord> = {
   resource: CrudResource<T>;
+  spaceId: number;
   operations: CrudOperations<T>;
 };
 
@@ -134,7 +136,7 @@ function connect<T extends ResourceRecord>(
   if (!Number.isInteger(spaceId) || spaceId <= 0) {
     throw usageError("--space takes a numeric space ID.");
   }
-  return { resource, operations: lookUpOnce(resource.connect({ spaceId })) };
+  return { resource, spaceId, operations: lookUpOnce(resource.connect({ spaceId })) };
 }
 
 const CANCELED = "Canceled. Nothing was written.";
@@ -470,10 +472,14 @@ function removeRecord<T extends ResourceRecord>(records: T[], record: T): void {
   }
 }
 
-/** A 404 from the space itself: the space is missing, or the token can't see it. */
-async function checkSpace(operations: CrudOperations): Promise<void> {
+/**
+ * After a lookup found nothing: a space that is missing, or that the token
+ * can't see, fails as itself instead of as a record the space lacks. Only then,
+ * so a lookup that succeeds makes no extra request.
+ */
+async function checkSpace(spaceId: number): Promise<void> {
   try {
-    await operations.checkSpace?.();
+    await getMapiClient().spaces.get({ path: { space_id: spaceId }, throwOnError: true });
   } catch (maybeError) {
     if (isGone(maybeError)) {
       throw new CrudError("No space has this ID, or the access token cannot see it.", {
@@ -481,7 +487,6 @@ async function checkSpace(operations: CrudOperations): Promise<void> {
         cause: maybeError,
       });
     }
-    throw maybeError;
   }
 }
 
@@ -493,13 +498,26 @@ async function findTarget<T extends ResourceRecord>(
   context: RunContext<T>,
   target: string,
 ): Promise<T> {
-  const { resource, operations } = context;
-  if (operations.find) {
-    const record = await operations.find(target);
-    if (!record) {
-      throw targetNotFound(resource);
+  try {
+    const record = await lookUp(context, target);
+    if (record) {
+      return record;
     }
-    return record;
+  } catch (maybeError) {
+    if (!isGone(maybeError)) {
+      throw maybeError;
+    }
+  }
+  await checkSpace(context.spaceId);
+  throw targetNotFound(context.resource);
+}
+
+async function lookUp<T extends ResourceRecord>(
+  { resource, operations }: RunContext<T>,
+  target: string,
+): Promise<T | undefined> {
+  if (operations.find) {
+    return operations.find(target);
   }
   const { get } = operations;
   const id = targetId(target);
@@ -745,7 +763,6 @@ export function addCrudVerbs<T extends ResourceRecord>(
           resource,
           async (_scrubber, target: string, _options: CommonOptions, cmd: Command) => {
             const context = connect(resource, optionsOf<CommonOptions>(cmd));
-            await checkSpace(context.operations);
             const record = stripSecrets(await findTarget(context, target), resource.secretFields);
             if (getStdoutTarget() === "terminal") {
               const { view } = resource;

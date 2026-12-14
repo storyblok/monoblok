@@ -38,10 +38,9 @@ function publishStatus(published: boolean, unpublishedChanges: boolean | null): 
 }
 
 /**
- * Fields a person reads first; the piped JSON has the whole story. With
- * per-language publishing, `translated_stories` holds an entry only for a
- * published translation: unpublishing one removes its entry, so an unpublished
- * language gets no status line.
+ * Fields a person reads first; the piped JSON has the whole story. Languages
+ * missing from `translated_stories` get no status line: with per-language
+ * publishing, unpublishing a translation removes its entry.
  */
 function storyView(story: Story): Record<string, unknown> {
   const translations = Object.fromEntries(
@@ -127,9 +126,6 @@ export const storiesResource: CrudResource<Story> = {
       create: notAttached,
       update: notAttached,
       delete: notAttached,
-      checkSpace: async () => {
-        await client.spaces.get({ path, throwOnError: true });
-      },
       find: async (target) => {
         if (UUID.test(target)) {
           // The API matches uuids case-sensitively and keeps them in lowercase.

@@ -56,7 +56,7 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
   /** What `get` shows on a terminal. Defaults to every field. */
   view?: {
     fields: (record: ListedRecord<T>) => Record<string, unknown>;
-    /** Fields too large for the list, each shown in full below it as indented JSON. */
+    /** Fields too large for the `get` terminal view, each shown in full below it as indented JSON. */
     body?: (record: ListedRecord<T>) => Record<string, unknown>;
   };
   connect: (scope: CrudScope) => CrudOperations<T>;
@@ -97,11 +97,6 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
    * none. For a resource too large to list.
    */
   find?: (target: string) => Promise<T | undefined>;
-  /**
-   * Reads the space before the first lookup, so a missing space or a rejected
-   * token fails as itself, not as a record the space lacks.
-   */
-  checkSpace?: () => Promise<void>;
   /**
    * Values a field accepts, for dry-run validation and for `allowed_values`
    * next to a 422 on that field. Called at most once per run.

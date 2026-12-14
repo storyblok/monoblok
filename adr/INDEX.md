@@ -76,5 +76,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0038.md`: The CLI ships its OAuth client credentials as public; PKCE protects the login.
 - `adr-0039.md`: Bundle size fails on a package's file total, not on single files, so moving code
   between files passes.
-- `adr-0040.md`: The CLI keeps one OAuth login in a versioned `oauth.json`, renews it under a file
+- `adr-0040.md`: CLI telemetry is opt-in, asked once, and never collects content.
+- `adr-0041.md`: The CLI keeps one OAuth login in a versioned `oauth.json`, renews it under a file
   lock, retries a rejected token once, and routes space requests to the space's region.

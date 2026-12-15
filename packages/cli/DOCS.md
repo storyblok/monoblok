@@ -42,5 +42,6 @@ that release too, or pass `--allow-pending-releases` to leave its content as it 
 <!-- target: src/content/docs/docs/tooling/cli/migrations/rollback.mdx (paragraph after the description) -->
 
 A rollback of a run made with `--releases` also restores the content of those releases. The command
-skips a release deployed or deleted since the run, and a story a release no longer holds.
-<Badge text="4.33.0" variant="success" />
+skips a release deployed or deleted since the run, and a story a release no longer holds. Deploying
+a release replaces the content of the stories it holds, so the command doesn't overwrite that
+content with the content from before the run. <Badge text="4.33.0" variant="success" />

@@ -1880,7 +1880,7 @@ describe("migrations run command for content migrations", () => {
 
       expect(space.writes).toEqual([]);
       expect(info).toHaveBeenCalledWith(
-        '0001-rename-card-title: would change 1 story (1 block), and 1 story (1 block) in release "Summer campaign" (7).',
+        '0001-rename-card-title: would change 1 story (1 block) and 1 story (1 block) in release "Summer campaign" (7).',
       );
       expect(list).toHaveBeenCalledWith([
         "home: 1 block",
@@ -1900,7 +1900,7 @@ describe("migrations run command for content migrations", () => {
       const output = error.mock.calls.flat().join("\n");
       expect(output).toContain("Spring campaign (8)");
       expect(output).not.toContain("Summer campaign (7)");
-      expect(output).toContain("pass --releases");
+      expect(output).toContain("add it to --releases");
     });
 
     it("should run with the releases it doesn't select when --allow-pending-releases is passed", async () => {
@@ -2029,6 +2029,9 @@ describe("migrations run command for content migrations", () => {
 
       expect(process.exitCode).toBeUndefined();
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("Summer campaign (7)"));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("Pass --releases to migrate its content too."),
+      );
     });
   });
 
@@ -2372,12 +2375,33 @@ describe("migrations run command with migration functions and --releases", () =>
     expect(process.exitCode).not.toBe(2);
   });
 
-  it("should not restore the release's version once the release is deployed", async () => {
+  it("should restore neither the release's version nor the main content the release replaced once it is deployed", async () => {
     await apply("--releases", "all");
     const file = rollbackFile();
     space.writes.length = 0;
     space.deploysRelease(7);
     space.hasReleases({ ...summer, released: true });
+
+    await migrationsCommand.parseAsync([
+      "node",
+      "test",
+      "rollback",
+      String(file),
+      "--space",
+      DEFAULT_SPACE,
+    ]);
+
+    expect(space.writes).toEqual([]);
+    expect(space.story(1)?.content).toEqual(pageWith({ ...releaseCard, migrated: true }));
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("should restore the stories of a release deleted since the run, but not its versions of them", async () => {
+    await apply("--releases", "all");
+    const file = rollbackFile();
+    space.writes.length = 0;
+    space.removesFromRelease(7, 1);
+    space.hasReleases();
 
     await migrationsCommand.parseAsync([
       "node",

@@ -48,7 +48,10 @@ This will rollback the specified migration file:
 | `-p, --path <path>`        | Custom path to read migration files from                         | `.storyblok/migrations` |
 
 A run made with `--releases` also restores the content of those releases. The command skips a
-release that was deployed or deleted since the run, and a story the release no longer holds.
+release that was deployed or deleted since the run, and a story the release no longer holds. A
+deployed release replaced the content of the stories it held, so the command doesn't restore those
+stories either: a recorded run reports their blocks as changed since the run, and a rollback file
+skips them and exits with an error.
 
 ## Examples
 

@@ -169,9 +169,8 @@ function changeSummary(
       return changed.length > 0 ? [`${storiesAndBlocks(changed)} in ${releaseLabel(release)}`] : [];
     }),
   ];
-  return parts.length <= 1
-    ? parts.join("")
-    : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  if (parts.length <= 2) return parts.join(" and ");
+  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
 }
 
 /**

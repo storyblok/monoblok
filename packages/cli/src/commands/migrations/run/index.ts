@@ -30,6 +30,7 @@ import { pipeline } from "node:stream";
 import { type FailedStoryReport, listFailedStories } from "./failed-stories";
 import {
   discoverContentMigrations,
+  capitalize,
   guardPendingReleases,
   migrationsDirectory,
   parseReleaseSelection,
@@ -293,10 +294,6 @@ async function runMigrationFunctionsOnVersion(
   }
 
   return { fetchResults, migrationResults, updateResults, fatalError };
-}
-
-function capitalize(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
 function addCounts<T extends Record<string, number>>(into: T, counts: T): void {

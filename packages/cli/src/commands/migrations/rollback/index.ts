@@ -27,7 +27,7 @@ const rollbackCmd = migrationsCommand
   .option("--force", "overwrite blocks with fields changed since a recorded run")
   .option(
     "--allow-pending-releases",
-    "run although releases are pending; their content is not restored",
+    "roll back although releases are pending that the run didn't migrate; their content is not restored",
   );
 
 rollbackCmd.action(async (run: string | undefined, _options: unknown, command: Command) => {
@@ -90,7 +90,7 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       migrationFile,
     });
 
-    const { pending } = await guardPendingReleases(space, {
+    const { pending, deployed } = await guardPendingReleases(space, {
       command: "rollback",
       allow: allowPendingReleases,
       covered: rollbackData.stories.flatMap(({ releaseId }) =>
@@ -102,34 +102,67 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       total: rollbackData.stories.length,
       succeeded: 0,
       failed: 0,
-      /** Release versions of stories whose release was deployed or no longer holds them. */
+      /** Versions of stories that a release deployed or deleted since the run left nothing to restore in. */
       skipped: 0,
     };
+    const knownReleases = [...(pending ?? []), ...(deployed ?? [])];
+    /** Stories whose main content a release deployed since the run replaced, by story id. */
+    const replacedByRelease = new Map(
+      rollbackData.stories.flatMap(({ storyId, releaseId }) => {
+        const release = deployed?.find(({ id }) => id === releaseId);
+        return release ? [[storyId, release] as const] : [];
+      }),
+    );
+    const replacedStories: string[] = [];
+
+    /**
+     * Why a line of the file is left as it is. Deploying a release made its
+     * content the story's, so restoring the story would discard it, and a
+     * write to a story a release doesn't hold adds it to the release.
+     */
+    async function skipReason(story: (typeof rollbackData.stories)[number]) {
+      const { storyId, releaseId } = story;
+      if (releaseId === undefined) {
+        const release = replacedByRelease.get(storyId);
+        return (
+          release &&
+          `${releaseLabel(release)} replaced its content when it was deployed since the run, so restoring it would discard what the release deployed`
+        );
+      }
+      if (deployed?.some(({ id }) => id === releaseId)) {
+        return "the release was deployed since the run";
+      }
+      if (!pending?.some(({ id }) => id === releaseId)) {
+        return "the release no longer exists";
+      }
+      const current = await fetchStory(space, storyId, { release: releaseId });
+      return current && releaseHolds(current, releaseId)
+        ? undefined
+        : "the release no longer holds it";
+    }
 
     // Restore each story to its original state
     for (const story of rollbackData.stories) {
       const { releaseId } = story;
-      const release = pending?.find(({ id }) => id === releaseId) ?? releaseId;
+      const release = knownReleases.find(({ id }) => id === releaseId) ?? releaseId;
       const inRelease = release === undefined ? "" : ` in ${releaseLabel(release)}`;
       const storyName = `${chalk.hex(colorPalette.PRIMARY)(story.name || story.storyId)}${inRelease}`;
+      let skip: string | undefined;
+      try {
+        skip = await skipReason(story);
+      } catch (maybeError) {
+        rollbackSummary.failed += 1;
+        ui.warn(`Failed to restore story ${storyName}: ${toError(maybeError).message}`);
+        continue;
+      }
+      if (skip) {
+        rollbackSummary.skipped += 1;
+        if (releaseId === undefined) replacedStories.push(story.name || String(story.storyId));
+        ui.warn(`Skipped story ${storyName}: ${skip}.`);
+        continue;
+      }
       const spinner = ui.createSpinner(`Restoring story ${storyName}...`);
       try {
-        if (releaseId !== undefined) {
-          // Deploying a release made its content the story's, and a write to a
-          // story the release doesn't hold adds it to the release.
-          const current =
-            typeof release === "number"
-              ? undefined
-              : await fetchStory(space, story.storyId, { release: releaseId });
-          if (!current || !releaseHolds(current, releaseId)) {
-            rollbackSummary.skipped += 1;
-            spinner.failed(
-              `Skipped story ${storyName}: ${pending?.some(({ id }) => id === releaseId) ? "the release no longer holds it" : "the release is no longer pending"}`,
-            );
-            continue;
-          }
-        }
-
         const payload: {
           story: StoryUpdate;
           force_update?: string;
@@ -189,8 +222,16 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       results: rollbackSummary,
     });
     ui.info(
-      `Rolled back ${plural(rollbackSummary.succeeded, "story", "stories")} of ${chalk.bold(migrationFile)}${rollbackSummary.skipped > 0 ? `; ${plural(rollbackSummary.skipped, "story", "stories")} in releases skipped` : ""}${rollbackSummary.failed > 0 ? `; ${plural(rollbackSummary.failed, "story", "stories")} failed` : ""}.`,
+      `Rolled back ${plural(rollbackSummary.succeeded, "story", "stories")} of ${chalk.bold(migrationFile)}${rollbackSummary.skipped > 0 ? `; ${plural(rollbackSummary.skipped, "story", "stories")} skipped` : ""}${rollbackSummary.failed > 0 ? `; ${plural(rollbackSummary.failed, "story", "stories")} failed` : ""}.`,
     );
+    if (replacedStories.length > 0) {
+      handleError(
+        new CommandError(
+          `${plural(replacedStories.length, "story wasn't", "stories weren't")} rolled back, because a release deployed since the run replaced ${replacedStories.length === 1 ? "its" : "their"} content: ${replacedStories.join(", ")}. Restore ${replacedStories.length === 1 ? "it" : "them"} in Storyblok if the deployed content should be discarded.`,
+        ),
+        verbose,
+      );
+    }
     if (rollbackSummary.failed > 0) {
       handleError(
         new CommandError(

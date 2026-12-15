@@ -482,7 +482,21 @@ describe("migrations rollback command for content migration runs", () => {
       expect(space.writes.filter((write) => write.release !== undefined)).toEqual([]);
       expect(space.releaseContent(7, 1)).toBeUndefined();
       expect(warn).toHaveBeenCalledWith(
-        "Release 7 is no longer pending, so the run's changes to its content were not rolled back. Story ids: 1",
+        'Release "Summer campaign" (7) was deployed since the run, so its content, with the run\'s changes, is now the main content of the stories it held. Blocks the run changed there show as changed since the run; --force would replace what the release deployed. Story ids: 1',
+      );
+    });
+
+    it("should leave a release deleted since the run alone and say so", async () => {
+      const warn = vi.spyOn(getUI(), "warn");
+      space.removesFromRelease(7, 1);
+      space.hasReleases();
+
+      await run("rollback");
+
+      expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
+      expect(space.writes.filter((write) => write.release !== undefined)).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(
+        "Release 7 no longer exists, so the run's changes to its content were not rolled back. Story ids: 1",
       );
     });
 

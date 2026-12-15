@@ -10,6 +10,7 @@ import { getUI } from "../../../lib/ui";
 import {
   contentJournal,
   DraftNotPublishedError,
+  capitalize,
   guardPendingReleases,
   plural,
   releaseHolds,
@@ -103,12 +104,12 @@ export async function rollbackContentMigrationRun({
   if (plan.run.undoneAt) {
     ui.info(`Run ${chalk.bold(id)} was already rolled back at ${plan.run.undoneAt}.`);
   }
-  const { pending } = await guardPendingReleases(space, {
+  const { pending, deployed } = await guardPendingReleases(space, {
     command: "rollback",
     allow: allowPendingReleases,
     covered: plan.run.releases,
   });
-  const releaseStories = restorableReleaseStories(plan.releaseStories, pending);
+  const releaseStories = restorableReleaseStories(plan.releaseStories, pending, deployed);
   const pendingReleases = pending ?? [];
   /** Release versions are named by their release too, so each version has a slug of its own. */
   const versionOf = (story: Story, release: number | undefined): StoryForMigration => {
@@ -372,10 +373,6 @@ function findRelease(releases: readonly PendingRelease[], id: number): PendingRe
   return releases.find((release) => release.id === id) ?? id;
 }
 
-function capitalize(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-}
-
 /**
  * The release versions of stories a rollback can restore: those of releases
  * still pending. Deploying a release made its content the story's, and a
@@ -384,6 +381,7 @@ function capitalize(text: string): string {
 function restorableReleaseStories(
   releaseStories: readonly { story: number; release: number }[],
   pending: readonly PendingRelease[] | undefined,
+  deployed: readonly PendingRelease[] = [],
 ): { story: number; release: number }[] {
   const skipped = new Map<number, number[]>();
   const restorable = releaseStories.filter(({ story, release }) => {
@@ -391,13 +389,19 @@ function restorableReleaseStories(
     skipped.set(release, [...(skipped.get(release) ?? []), story]);
     return false;
   });
-  for (const [release, stories] of skipped) {
+  for (const [id, stories] of skipped) {
+    const ids = `Story ids: ${stories.join(", ")}`;
+    const release = deployed.find((entry) => entry.id === id);
+    if (release) {
+      getUI().warn(
+        `${capitalize(releaseLabel(release))} was deployed since the run, so its content, with the run's changes, is now the main content of the stories it held. Blocks the run changed there show as changed since the run; --force would replace what the release deployed. ${ids}`,
+      );
+      continue;
+    }
     const reason = pending
-      ? `Release ${release} is no longer pending`
-      : `Whether release ${release} is still pending could not be checked`;
-    getUI().warn(
-      `${reason}, so the run's changes to its content were not rolled back. Story ids: ${stories.join(", ")}`,
-    );
+      ? `Release ${id} no longer exists`
+      : `Whether release ${id} is still pending could not be checked`;
+    getUI().warn(`${reason}, so the run's changes to its content were not rolled back. ${ids}`);
   }
   return restorable;
 }

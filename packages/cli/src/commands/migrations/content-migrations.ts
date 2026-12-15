@@ -312,6 +312,10 @@ export function toMigrationCommandError(error: unknown): Error {
   return error instanceof MigrationError ? new CommandError(error.message) : toError(error);
 }
 
+export function capitalize(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
 export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -374,7 +378,8 @@ const RELEASE_CONSEQUENCES = {
   run: {
     subject: "This run doesn't change",
     object: "the stories it writes",
-    remedy: (it: string) => `pass --releases to migrate ${it} content too`,
+    remedy: ({ its, them, selecting }: { its: string; them: string; selecting: boolean }) =>
+      selecting ? `add ${them} to --releases` : `pass --releases to migrate ${its} content too`,
   },
   rollback: {
     subject: "This rollback doesn't restore",
@@ -398,6 +403,8 @@ export type PendingReleasesGuard = {
   selected: PendingRelease[];
   /** Every pending release; absent when they couldn't be checked. */
   pending?: PendingRelease[];
+  /** Every deployed release, whose content replaced the content of the stories it held. */
+  deployed?: PendingRelease[];
 };
 
 /**
@@ -425,6 +432,7 @@ export async function guardPendingReleases(
   }
 
   const pendingReleases = releases.filter((release) => !release.released);
+  const deployed = releases.filter((release) => release.released);
   const selected = options.select ? selectReleases(space, pendingReleases, options.select) : [];
   const covered = new Set([...(options.covered ?? []), ...selected.map((release) => release.id)]);
   const check = checkPendingReleases(
@@ -435,7 +443,7 @@ export async function guardPendingReleases(
     getUI().info(`Space ${space} has no pending releases, so only the main content is migrated.`);
   }
   if (check.pending.length === 0) {
-    return { selected, pending: pendingReleases };
+    return { selected, pending: pendingReleases, deployed };
   }
 
   const names = check.pending.map((release) => `  - ${release.name} (${release.id})`).join("\n");
@@ -445,19 +453,27 @@ export async function guardPendingReleases(
       ? `the content of ${one ? "this release" : "these releases"}`
       : "release content";
   const consequence = `${subject} ${releaseContent}, and deploying ${one ? "the release" : "a release"} overwrites ${object}`;
+  const remedyText = remedy?.({
+    its: one ? "its" : "their",
+    them: one ? "it" : "them",
+    selecting: options.select !== undefined,
+  });
   if (!check.proceed) {
     const remedies = [
       `Deploy or delete ${one ? "it" : "them"} first`,
-      ...(remedy ? [remedy(one ? "its" : "their")] : []),
+      ...(remedyText ? [remedyText] : []),
     ];
     throw new CommandError(
       `Space ${space} has ${plural(check.pending.length, "pending release", "pending releases")}. ${consequence}:\n${names}\n${remedies.join(", ")}, or pass --allow-pending-releases to run anyway.`,
     );
   }
+  // A dry run is where a run is tried out, so it names the way to cover the releases.
+  const hint =
+    remedyText && options.warnOnly && !options.allow ? `\n${capitalize(remedyText)}.` : "";
   getUI().warn(
-    `Space ${space} has ${chalk.bold(plural(check.pending.length, "pending release", "pending releases"))}. ${consequence}:\n${names}`,
+    `Space ${space} has ${chalk.bold(plural(check.pending.length, "pending release", "pending releases"))}. ${consequence}:\n${names}${hint}`,
   );
-  return { selected, pending: pendingReleases };
+  return { selected, pending: pendingReleases, deployed };
 }
 
 /**

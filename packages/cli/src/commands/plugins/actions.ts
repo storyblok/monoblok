@@ -252,12 +252,17 @@ export async function setFieldPluginSpaces(
   try {
     await writeFieldPluginSpaces(fieldType, spaceIds);
   } catch (maybeError) {
-    // The plugin was just read, so a 404 (or the partner endpoint's 401) means
-    // the caller can see it but doesn't own it.
+    // The plugin was just read, so a 404 means the caller can see it but
+    // doesn't own it. The partner endpoint refuses a non-partner with a 401,
+    // the org endpoint a member without the admin role with a 403.
     const { status } = toCrudError(maybeError);
-    if (status === 404 || (status === 401 && fieldType.belongs_to_partner)) {
+    if (
+      status === 404 ||
+      (status === 401 && fieldType.belongs_to_partner) ||
+      (status === 403 && fieldType.belongs_to_org)
+    ) {
       throw new CrudError(
-        "Only the field plugin's owner can change its spaces: its user, organization, or partner.",
+        "Only the field plugin's owner can change its spaces: its user, an admin of its organization, or its partner.",
         { cause: maybeError },
       );
     }

@@ -656,6 +656,14 @@ describe("plugins command", () => {
       expect(stdoutLines()[0]._pending).toEqual(["grant_access"]);
     });
 
+    it("should not ask again for access to a hosted plugin it skips", async () => {
+      preconditions.hasInstalled(CUSTOM_PLUGIN);
+
+      await run("install", "my-plugin", "--if-not-exists", "--space", SPACE);
+
+      expect(stdoutLines()[0]).not.toHaveProperty("_pending");
+    });
+
     it("should write nothing in a dry run", async () => {
       await run("install", "tasks", "--dry-run", "--space", SPACE);
 
@@ -713,6 +721,27 @@ describe("plugins command", () => {
 
       expect(process.exitCode).toBeUndefined();
       expect(writesTo("/org_field_types/503")).toHaveLength(1);
+    });
+
+    it("should say that only an admin can assign an organization's field plugin", async () => {
+      preconditions.hasFieldPlugins({
+        id: 503,
+        name: "org-picker",
+        space_ids: [],
+        owner: "org",
+        mine: false,
+      });
+      // What the API answers an organization member without the admin role.
+      server.use(
+        http.put(`${MAPI}/org_field_types/:id`, () =>
+          HttpResponse.json({ error: "Forbidden" }, { status: 403 }),
+        ),
+      );
+
+      await run("install", "org-picker", "--type", "field", "--space", SPACE);
+
+      expect(process.exitCode).toBe(1);
+      expect(stderrErrors()[0].error).toMatch(/owner/);
     });
 
     it("should say that only the owner can assign a field plugin the caller can't change", async () => {

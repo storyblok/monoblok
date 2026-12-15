@@ -144,8 +144,16 @@ function describeTerms(terms: PluginTerms[]): string {
   );
 }
 
-/** What is left to do in Storyblok after the install, on a terminal as a notice too. */
-function pendingSteps(plugin: InstallablePlugin, missingTerms: PluginTerms[]): PendingStep[] {
+/**
+ * What is left to do in Storyblok after the install, on a terminal as a notice
+ * too. Whether a hosted plugin was granted access is unknown, so only a fresh
+ * install asks for it.
+ */
+function pendingSteps(
+  plugin: InstallablePlugin,
+  missingTerms: PluginTerms[],
+  freshInstall: boolean,
+): PendingStep[] {
   const steps: PendingStep[] = [];
   if (missingTerms.length > 0) {
     steps.push("accept_terms");
@@ -153,7 +161,7 @@ function pendingSteps(plugin: InstallablePlugin, missingTerms: PluginTerms[]): P
       `"${sanitize(plugin.slug)}" works once the space accepts its terms: ${describeTerms(missingTerms)}. Pass --accept-terms, or accept them in Storyblok.`,
     );
   }
-  if (plugin.embedded_app_url) {
+  if (freshInstall && plugin.embedded_app_url) {
     steps.push("grant_access");
     announce(
       `"${sanitize(plugin.slug)}" asks for access to the space: open it in Storyblok to grant it.`,
@@ -375,7 +383,7 @@ function addInstallVerb(parent: Command): void {
             await installSpacePlugin(spaceId, plugin.id);
           }
           installedIds.add(plugin.id);
-          const pending = pendingSteps(plugin, await settleTerms(plugin));
+          const pending = pendingSteps(plugin, await settleTerms(plugin), !installed);
           return {
             id: plugin.id,
             name: plugin.slug,

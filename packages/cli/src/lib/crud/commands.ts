@@ -473,9 +473,9 @@ function removeRecord<T extends ResourceRecord>(records: T[], record: T): void {
 }
 
 /**
- * After a lookup found nothing: a space that is missing, or that the token
- * can't see, fails as itself instead of as a record the space lacks. Only then,
- * so a lookup that succeeds makes no extra request.
+ * After a lookup found nothing: a missing space or a rejected token is
+ * reported as such, not as a missing story. Skipped after a successful
+ * lookup, so it adds no request there.
  */
 async function checkSpace(spaceId: number): Promise<void> {
   try {

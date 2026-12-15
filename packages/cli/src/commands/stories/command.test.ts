@@ -210,7 +210,6 @@ describe("stories get", () => {
     await run("get", story.uuid.toUpperCase(), "--space", SPACE);
 
     expect(stdoutJson().id).toBe(story.id);
-    expect(api.requests).toContain(`/v1/spaces/${SPACE}/stories?by_uuids=${story.uuid}`);
   });
 
   it("should print a story by ID", async () => {

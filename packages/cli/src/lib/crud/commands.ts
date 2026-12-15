@@ -13,7 +13,7 @@ import { getReporter } from "../reporter/reporter";
 import { recordTelemetryError } from "../telemetry/run";
 import { MalformedInputError, readRecords } from "../pipe/input";
 import type { InputRecord } from "../pipe/input";
-import { createResultOutput, isDeliberateStop, SECRET_CHANGED } from "../pipe";
+import { createResultOutput, deliberateStop, parseLimit, SECRET_CHANGED } from "../pipe";
 import type { Diff, ResultLine } from "../pipe";
 import {
   getStderrTarget,
@@ -543,28 +543,20 @@ async function lookUp<T extends ResourceRecord>(
   return get && recordIdToGet !== null ? get(recordIdToGet) : record;
 }
 
-/** Every record, for the verbs that look up names or diff against the server. */
-async function listAll<T extends ResourceRecord>(operations: CrudOperations<T>): Promise<T[]> {
+function listRecords<T extends ResourceRecord>(operations: CrudOperations<T>): AsyncIterable<T> {
   if (!operations.list) {
     throw new CrudError("This resource can't be listed.", { unexpected: true });
   }
+  return operations.list();
+}
+
+/** Every record, for the verbs that look up names or diff against the server. */
+async function listAll<T extends ResourceRecord>(operations: CrudOperations<T>): Promise<T[]> {
   const records: T[] = [];
-  for await (const record of operations.list()) {
+  for await (const record of listRecords(operations)) {
     records.push(record);
   }
   return records;
-}
-
-/** `--limit`: a typo such as `--limit 0` would otherwise look like an empty space. */
-function parseLimit(raw: string | undefined): number | undefined {
-  if (raw === undefined) {
-    return undefined;
-  }
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
-    throw usageError(`--limit expects a whole number of 1 or more, and got: ${raw}`);
-  }
-  return value;
 }
 
 /**
@@ -772,12 +764,8 @@ export function addCrudVerbs<T extends ResourceRecord>(
       command.action(
         action(resource, async (_scrubber, _options: ListOptions, cmd: Command) => {
           const options = optionsOf<ListOptions>(cmd);
-          const limit = parseLimit(options.limit);
-          const { operations } = connect(resource, options);
-          if (!operations.list) {
-            throw new CrudError("This resource can't be listed.", { unexpected: true });
-          }
-          const records = operations.list();
+          const limit = parseLimit(options.limit, usageError);
+          const records = listRecords(connect(resource, options).operations);
           async function* withoutSecrets() {
             for await (const record of records) {
               yield stripSecrets(record, resource.secretFields);
@@ -789,10 +777,8 @@ export function addCrudVerbs<T extends ResourceRecord>(
               signal: output.signal,
             });
           } catch (error) {
-            // `list --limit 5` and `list | head -5` got what they asked for. Once
-            // stopped, the stop decides, whichever error the teardown reports.
-            const reason = output.signal.aborted ? output.signal.reason : error;
-            if (!isDeliberateStop(error) && !isDeliberateStop(reason)) {
+            // `list --limit 5` and `list | head -5` got what they asked for.
+            if (!deliberateStop(error, output.signal)) {
               throw error;
             }
           } finally {

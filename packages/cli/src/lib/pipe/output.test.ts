@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UI } from "../ui";
 import type { LineWriter } from "./output";
+import { parseLimit } from "./output";
 
 /**
  * The EPIPE guard and the "stdout has closed" flag are module state, installed
@@ -310,5 +311,23 @@ describe("createTableOutput", () => {
     await output.flush();
 
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe("parseLimit", () => {
+  const toError = (message: string) => new RangeError(message);
+
+  it("should read a positive whole number", () => {
+    expect(parseLimit("5", toError)).toBe(5);
+  });
+
+  it("should be absent when the flag was not passed", () => {
+    expect(parseLimit(undefined, toError)).toBeUndefined();
+  });
+
+  // A run that stopped at the first line would otherwise look like a search
+  // that matched almost nothing. `Number()` alone would accept the last three.
+  it.each(["0", "-1", "abc", "1.5", "", "1e1", "0x3", " 3"])("should reject %o", (raw) => {
+    expect(() => parseLimit(raw, toError)).toThrow(RangeError);
   });
 });

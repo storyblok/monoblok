@@ -89,7 +89,8 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   /**
    * Every record of the space, a page at a time as the caller reads. Backs the
    * `list` verb, and, read in full once per run, name targets, staleness checks
-   * and the name pre-check. Leave `list` out of `verbs` for a resource without it.
+   * and the name pre-check. Leave `list` out of `verbs` for a resource without
+   * it. Without it, a resource gets only `get` and a single `create`.
    */
   list?: () => AsyncIterable<T>;
   /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */

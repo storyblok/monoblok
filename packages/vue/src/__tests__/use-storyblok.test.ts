@@ -56,7 +56,7 @@ describe("useStoryblok", () => {
       global: { plugins: [[StoryblokVue, { ...pluginOptions, client }]] },
     });
     await flushPromises();
-    return { wrapper, title: () => title };
+    return { client, wrapper, title: () => title };
   };
 
   it("should update the story's content when the Visual Editor sends a change", async () => {
@@ -76,6 +76,18 @@ describe("useStoryblok", () => {
       resolveRelations: ["teaser.related", "page.author"],
       resolveLinks: "url",
     });
+  });
+
+  it("should accept resolve_relations as an array, as in version 11", async () => {
+    const { client } = await mountStory({ resolve_relations: ["teaser.related", "page.author"] });
+
+    expect(client.stories.get).toHaveBeenCalledWith(
+      "home",
+      expect.objectContaining({
+        query: expect.objectContaining({ resolve_relations: "teaser.related,page.author" }),
+      }),
+    );
+    expect(editor.options).toMatchObject({ resolveRelations: ["teaser.related", "page.author"] });
   });
 
   it("should stop listening when the component unmounts", async () => {

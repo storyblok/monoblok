@@ -249,6 +249,8 @@ Call `useStoryblok()` in a component’s `setup`, inside a `<Suspense>` componen
 `ClientError` when the request fails, so a `<Suspense>` boundary or an error handler such as
 `onErrorCaptured()` receives it. It also throws when the plugin has no `client`.
 
+`resolve_relations` accepts a comma-separated string or an array of strings.
+
 `useStoryblok()` passes `resolve_relations` and `resolve_links` on to the Visual Editor connection,
 so live updates resolve the same relations and links as the first request. Use `bridgeOptions` only
 when live updates must resolve something different.

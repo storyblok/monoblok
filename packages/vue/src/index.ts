@@ -120,10 +120,9 @@ export const useStoryblokBridge = <TStory extends Story = Story>(
   }, options);
 };
 
-const toRelations = (value: string | undefined): string[] | undefined =>
-  value
-    ?.split(",")
-    .map((relation) => relation.trim())
+const toRelations = (value: string | readonly string[] | undefined): string[] | undefined =>
+  (typeof value === "string" ? value.split(",") : value)
+    ?.map((relation) => relation.trim())
     .filter(Boolean);
 
 /**
@@ -148,7 +147,8 @@ export const useStoryblok = async <
 >(
   slug: string,
   query: Omit<StoryblokStoryQuery, "resolve_relations" | "resolve_links"> & {
-    resolve_relations?: TResolveRelations;
+    /** A comma-separated string or an array, such as `"article.author"` or `["article.author"]`. */
+    resolve_relations?: TResolveRelations | readonly NonNullable<TResolveRelations>[];
     resolve_links?: TResolveLinks;
   } = {},
   bridgeOptions: LivePreviewOptions = {},
@@ -158,9 +158,11 @@ export const useStoryblok = async <
   const client = useStoryblokClient();
   let story: ShallowRef<StoryblokStory<TResolveRelations, TResolveLinks>> | undefined;
 
+  // The API takes a comma-separated string, and the live preview an array.
+  const relations = toRelations(query.resolve_relations);
   const options: LivePreviewOptions = {
     ...bridgeOptions,
-    resolveRelations: bridgeOptions.resolveRelations ?? toRelations(query.resolve_relations),
+    resolveRelations: bridgeOptions.resolveRelations ?? relations,
     // The bridge's options don't accept the API's `"link"` value, so that one
     // falls back to the bridge's default.
     resolveLinks:
@@ -183,7 +185,10 @@ export const useStoryblok = async <
   });
   onUnmounted(() => stopBridge?.());
 
-  const { data } = await client.stories.get(slug, { query, throwOnError: true });
+  const { data } = await client.stories.get(slug, {
+    query: { ...query, resolve_relations: relations?.join(",") },
+    throwOnError: true,
+  });
   story = shallowRef(data.story);
   return story;
 };

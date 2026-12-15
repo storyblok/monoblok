@@ -28,7 +28,7 @@ const rollbackCmd = migrationsCommand
   .option("--force", "overwrite blocks with fields changed since a recorded run")
   .option(
     "--allow-pending-releases",
-    "roll back although releases are pending that the run didn't migrate; their content is not restored",
+    "roll back although releases are pending that the run didn't migrate, or that now hold stories the run changed; their content is not restored",
   );
 
 rollbackCmd.action(async (run: string | undefined, _options: unknown, command: Command) => {

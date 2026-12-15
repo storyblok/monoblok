@@ -41,7 +41,30 @@ that release too, or pass `--allow-pending-releases` to leave its content as it 
 
 <!-- target: src/content/docs/docs/tooling/cli/migrations/rollback.mdx (paragraph after the description) -->
 
-A rollback of a run made with `--releases` also restores the content of those releases. The command
-skips a release deployed or deleted since the run, and a story a release no longer holds. Deploying
-a release replaces the content of the stories it holds, so the command doesn't overwrite that
-content with the content from before the run. <Badge text="4.33.0" variant="success" />
+A rollback of a run made with `--releases` also rolls back the content of those releases, whether
+you roll back a content migration run or a rollback file. The command never publishes release
+content. What it does depends on what became of each release since the run:
+
+- **Pending:** The command restores the release's version of each story in the release. It skips a
+  story the release no longer holds, since writing it would add the story back to the release.
+- **Deployed:** Deploying replaced the content of each story the release held with the release's
+  version. The command restores the main content (draft) of those stories from what the release held
+  before the run, not from their main content before the run, and warns about it. It leaves stories
+  whose release version the run didn't change as the release deployed them. The command doesn't
+  publish the restored stories, so their published version keeps the deployed content until you
+  publish them. If more than one deployed release held the same story, the command doesn't roll that
+  story back and warns with the story IDs.
+- **Deleted:** The command doesn't restore the release's versions and warns with the story IDs. It
+  restores the main content as usual.
+- **Unknown:** If the release check fails, the command doesn't restore the release's versions and
+  warns.
+
+The command refuses to roll back (exit code 2) when a covered release that is still pending now
+holds a story whose main content the run changed but that the release didn't hold at the run. An
+editor may have added the story to the release with the migrated content, which deploying the
+release would bring back. The message names the release and the story slugs. Pass
+`--allow-pending-releases` to roll back anyway; the command then warns.
+
+Pending releases the run didn't cover also make the command refuse unless you pass
+`--allow-pending-releases`. A release the run selected counts as covered even if the run changed
+nothing in it. <Badge text="4.33.0" variant="success" />

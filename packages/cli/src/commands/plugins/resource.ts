@@ -95,31 +95,31 @@ export function pluginName(line: PluginLine): string {
 /** The plugin whose `public_config` the API writes: Content locking. */
 const LOCKING_SLUG = "locking";
 
-/**
- * What uninstalling a plugin deletes besides the plugin itself, as the
- * backend's uninstall does it. Tasks and the backup schedule stay.
- */
-const UNINSTALL_RESETS: Record<string, string> = {
-  sharedspace: "the space's parent space",
-  locales: "the Dimensions folders",
-  "advanced-paths": "the real paths of all folders",
+/** What uninstalling a plugin changes in the space besides removing it, as the backend does it. */
+const UNINSTALL_EFFECTS: Record<string, string> = {
+  sharedspace: "unlinks the space from its parent space",
+  locales: "clears the Dimensions folder setup (folders and stories stay)",
+  "advanced-paths": "deletes the real paths of all folders",
+  backups: "stops the scheduled backups (the schedule is kept)",
 };
 
 /** The backend finds Algolia by name, not slug. */
 const ALGOLIA_NAME = "Algolia";
-const ALGOLIA_RESETS = "the Algolia instance and its settings";
+const ALGOLIA_EFFECT = "deletes the Algolia connection settings";
 
-/** The confirmation prompt's warning: what goes away with the plugin. */
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** The confirmation prompt's warning: what changes with the plugin gone. */
 export function uninstallEffects(plugin: PluginLine): string {
   if (plugin.type === "field") {
-    return "Fields that use it can't load it in this space anymore.";
+    return "Developers can't pick it for the space's blocks anymore; fields that use it keep loading it.";
   }
-  const resets = [
-    plugin.name === ALGOLIA_NAME ? ALGOLIA_RESETS : UNINSTALL_RESETS[plugin.slug],
-    "its settings",
-    "its field plugins' assignment to the space",
-  ].filter(Boolean);
-  return `This deletes ${resets.join(", ")}.`;
+  const effects = [
+    plugin.name === ALGOLIA_NAME ? ALGOLIA_EFFECT : UNINSTALL_EFFECTS[plugin.slug],
+    "deletes the plugin's settings",
+    "unassigns its field plugins from the space",
+  ].filter((effect) => effect !== undefined);
+  return `This ${listFormat.format(effects)}.`;
 }
 
 export const PLUGINS_DOCS_URL = "https://www.storyblok.com/docs/tooling/cli/plugins";
@@ -149,7 +149,7 @@ export const PLUGINS_HELP: VerbHelp = {
     list: [
       LIST_EXAMPLE,
       {
-        description: "List the plugins a space can install, with their slugs",
+        description: "List the public and lab plugins a space can install, with their slugs",
         command: "storyblok plugins list --available --space 12345",
       },
       {
@@ -171,7 +171,7 @@ export const PLUGINS_HELP: VerbHelp = {
       INSTALL_EXAMPLE,
       {
         description: "Install a lab plugin and accept its terms",
-        command: "storyblok plugins install ai-translation --accept-terms --space 12345",
+        command: "storyblok plugins install ai_translation --accept-terms --space 12345",
       },
       {
         description: "Install the plugins of one space in another",
@@ -229,6 +229,13 @@ const spacePluginBodies = requestBodies<SpacePluginUpdate>()(
   NOUN,
 );
 
+/** The API drops a null setting, so `{}` clears one. */
+function clearingNullSettings(body: SpacePluginUpdate): SpacePluginUpdate {
+  return Object.fromEntries(
+    Object.entries(body).map(([key, value]) => [key, value ?? {}]),
+  ) as SpacePluginUpdate;
+}
+
 /**
  * The API answers a change it doesn't accept with a 401, which reads as a
  * rejected login, so the CLI refuses it first.
@@ -273,7 +280,11 @@ export const spacePluginsResource: CrudResource<SpacePluginRecord> = {
           installed.find((plugin) => plugin.id === appId),
           payload,
         );
-        const updated = await updateSpacePlugin(spaceId, appId, spacePluginBodies.update(payload));
+        const updated = await updateSpacePlugin(
+          spaceId,
+          appId,
+          clearingNullSettings(spacePluginBodies.update(payload)),
+        );
         return toSpacePluginRecord(updated);
       },
       delete: () => unsupported("delete"),

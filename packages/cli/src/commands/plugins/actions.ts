@@ -5,7 +5,10 @@ import type {
 } from "@storyblok/management-api-client";
 import { getMapiClient } from "../../api";
 import { isGone } from "../../lib/crud/commands";
-import { toCrudError } from "../../lib/crud/errors";
+import { CrudError, toCrudError } from "../../lib/crud/errors";
+
+/** Terms a space accepts once, for every plugin that has them. */
+export type PluginTerms = { id?: number; key?: string; name?: string; url?: string };
 
 /** What installing a space plugin needs to know about it. */
 export type InstallablePlugin = {
@@ -13,7 +16,7 @@ export type InstallablePlugin = {
   slug: string;
   name: string;
   plan_level: number | null;
-  terms: { key?: string; name?: string; url?: string }[];
+  terms: PluginTerms[];
   /** A plugin hosted outside Storyblok asks for access to the space when first opened. */
   embedded_app_url?: string | null;
   /** Lab plugins are offered per space and missing from the catalog. */
@@ -47,13 +50,17 @@ async function orUndefinedIfGone<T>(request: () => Promise<T>): Promise<T | unde
   }
 }
 
-/** Org and partner endpoints refuse a user who is in neither: nothing to list then. */
+/**
+ * Org and partner endpoints refuse a user outside an org or partner, or
+ * without the org admin role: nothing to list then. The partner endpoint
+ * refuses with a 401, for a login the space's plugin list just accepted.
+ */
 async function orEmptyIfRefused<T>(request: () => Promise<T[]>): Promise<T[]> {
   try {
     return await request();
   } catch (maybeError) {
     const { status } = toCrudError(maybeError);
-    if (status === 403 || status === 404) {
+    if (status === 401 || status === 403 || status === 404) {
       return [];
     }
     throw maybeError;
@@ -168,28 +175,18 @@ export async function findInstallablePlugin(
 }
 
 /** Field plugin names are unique across Storyblok, so a name finds one. */
-async function findFieldTypeIdByName(name: string): Promise<number | undefined> {
-  const { data } = await getMapiClient().fieldTypes.list({
-    query: { search: name, paginated: 1, per_page: PER_PAGE },
-    throwOnError: true,
-  });
-  return data.field_types.find((fieldType) => fieldType.name === name)?.id;
-}
-
-export async function getFieldPlugin(id: number): Promise<FieldType | undefined> {
+async function getFieldPlugin(idOrName: number | string): Promise<FieldType | undefined> {
   return orUndefinedIfGone(async () => {
-    const { data } = await getMapiClient().fieldTypes.get(id, { throwOnError: true });
+    const { data } = await getMapiClient().fieldTypes.get(idOrName, { throwOnError: true });
     return data.field_type;
   });
 }
 
 export async function findFieldPlugin({ id, name }: PluginRef): Promise<FieldType | undefined> {
-  const byId = id === undefined ? undefined : await getFieldPlugin(id);
-  if (byId || name === undefined) {
-    return byId;
-  }
-  const idByName = await findFieldTypeIdByName(name);
-  return idByName === undefined ? undefined : getFieldPlugin(idByName);
+  return (
+    (id === undefined ? undefined : await getFieldPlugin(id)) ??
+    (name === undefined ? undefined : await getFieldPlugin(name))
+  );
 }
 
 /**
@@ -232,15 +229,7 @@ export async function listOwnedFieldPlugins(): Promise<FieldType[]> {
   return fieldTypes;
 }
 
-/**
- * Replaces the spaces a field plugin is assigned to: the API has no call to
- * add or remove one space. `fieldType` must be freshly read, so a space
- * assigned since is kept.
- */
-export async function setFieldPluginSpaces(
-  fieldType: FieldType,
-  spaceIds: number[],
-): Promise<void> {
+async function writeFieldPluginSpaces(fieldType: FieldType, spaceIds: number[]): Promise<void> {
   const client = getMapiClient();
   const body = { field_type: { space_ids: spaceIds } };
   if (fieldType.belongs_to_partner) {
@@ -250,6 +239,39 @@ export async function setFieldPluginSpaces(
   } else {
     await client.fieldTypes.update(fieldType.id, { body, throwOnError: true });
   }
+}
+
+/**
+ * Replaces the field plugin's spaces: the API can't add or remove one. A
+ * space assigned after `fieldType` was read is dropped.
+ */
+export async function setFieldPluginSpaces(
+  fieldType: FieldType,
+  spaceIds: number[],
+): Promise<void> {
+  try {
+    await writeFieldPluginSpaces(fieldType, spaceIds);
+  } catch (maybeError) {
+    // The plugin was just read, so a 404 (or the partner endpoint's 401) means
+    // the caller can see it but doesn't own it.
+    const { status } = toCrudError(maybeError);
+    if (status === 404 || (status === 401 && fieldType.belongs_to_partner)) {
+      throw new CrudError(
+        "Only the field plugin's owner can change its spaces: its user, organization, or partner.",
+        { cause: maybeError },
+      );
+    }
+    throw maybeError;
+  }
+}
+
+/** The IDs of the terms the space has accepted, whoever accepted them. */
+export async function listAcceptedTermIds(spaceId: number): Promise<number[]> {
+  const { data } = await getMapiClient().spaces.get({
+    path: { space_id: spaceId },
+    throwOnError: true,
+  });
+  return data.space.disclaimer_ids ?? [];
 }
 
 export async function acceptTerms(spaceId: number, keys: string[]): Promise<void> {

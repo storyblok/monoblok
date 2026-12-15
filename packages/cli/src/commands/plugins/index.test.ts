@@ -41,7 +41,7 @@ interface FakeApp {
   plan_level: number | null;
   enable_space_settings: boolean;
   embedded_app_url: string | null;
-  terms: { key: string; name: string; url: string }[];
+  terms: { id: number; key: string; name: string; url: string }[];
 }
 
 interface FakeFieldType {
@@ -51,6 +51,8 @@ interface FakeFieldType {
   owner: "user" | "org" | "partner";
   /** Owned by the caller, so `only_mine` lists it. */
   mine: boolean;
+  /** Visible to the caller, who can't change its spaces: someone else's. */
+  readOnly?: true;
 }
 
 interface Write {
@@ -88,12 +90,12 @@ const CUSTOM_PLUGIN: FakeApp = {
 };
 const AI_TRANSLATION: FakeApp = {
   id: 9,
-  slug: "ai-translation",
+  slug: "ai_translation",
   name: "AI translation",
   plan_level: null,
   enable_space_settings: false,
   embedded_app_url: null,
-  terms: [{ key: "ai_translation", name: "AI terms", url: "https://example.com/ai-terms" }],
+  terms: [{ id: 41, key: "ai_terms", name: "AI terms", url: "https://example.com/ai-terms" }],
 };
 
 /** A space's plugins and the caller's field plugins behind the Management API. */
@@ -102,6 +104,8 @@ const api = {
   lab: [AI_TRANSLATION],
   installed: new Map<number, Record<string, unknown>>(),
   fieldTypes: [] as FakeFieldType[],
+  /** The IDs of the terms the space accepted, by whichever user. */
+  acceptedTermIds: [] as number[],
   writes: [] as Write[],
 };
 
@@ -137,6 +141,9 @@ const fullFieldType = (fieldType: FakeFieldType) => ({
   user: null,
 });
 
+const isRecordValue = (value: unknown) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 const notFound = () =>
   HttpResponse.json({ error: "This record could not be found" }, { status: 404 });
 
@@ -151,7 +158,7 @@ function updateFieldType(owner: FakeFieldType["owner"], endpoint: string) {
       const fieldType = api.fieldTypes.find(
         (candidate) => candidate.id === Number(params.id) && candidate.owner === owner,
       );
-      if (!fieldType) {
+      if (!fieldType || fieldType.readOnly) {
         return notFound();
       }
       fieldType.space_ids = body.field_type.space_ids;
@@ -195,8 +202,10 @@ const server = setupServer(
       if (!installed) {
         return notFound();
       }
-      // What the API answers when it drops every key of the body.
-      if (!installed.enable_space_settings) {
+      // What the API answers when it drops every key of the body: it drops
+      // settings unless the plugin has some, and drops null settings.
+      const kept = Object.values(body.app_provision).filter(isRecordValue);
+      if (!installed.enable_space_settings || kept.length === 0) {
         return HttpResponse.json(
           { error: "You are not authorized to access this App." },
           { status: 401 },
@@ -227,25 +236,48 @@ const server = setupServer(
       allowed_apps: api.lab.map(({ id, name, slug, terms }) => ({ id, name, slug, terms })),
     }),
   ),
-  http.post(`${MAPI}/disclaimers`, async ({ request }) => {
-    const body = await request.json();
-    api.writes.push({ method: "POST", path: "/disclaimers", body });
-    return HttpResponse.json({ disclaimer: body });
-  }),
+  http.get(`${MAPI}/spaces/:space`, ({ params }) =>
+    wrongSpace(params.space)
+      ? notFound()
+      : HttpResponse.json({ space: { id: SPACE_ID, disclaimer_ids: api.acceptedTermIds } }),
+  ),
+  http.post<never, { space_id: number; disclaimer: string }>(
+    `${MAPI}/disclaimers`,
+    async ({ request }) => {
+      const body = await request.json();
+      api.writes.push({ method: "POST", path: "/disclaimers", body });
+      const term = api.lab.flatMap((app) => app.terms).find(({ key }) => key === body.disclaimer);
+      if (!term) {
+        return notFound();
+      }
+      // The API refuses terms another user accepted for the space before.
+      if (api.acceptedTermIds.includes(term.id)) {
+        return HttpResponse.json(
+          { error: { disclaimer_id: ["has already been taken"] } },
+          { status: 422 },
+        );
+      }
+      api.acceptedTermIds.push(term.id);
+      return HttpResponse.json({ disclaimer: term });
+    },
+  ),
   http.get(`${MAPI}/field_types`, ({ request }) => {
     const query = new URL(request.url).searchParams;
     const search = query.get("search");
+    // Searching leaves out the organization's field plugins.
     const matches = api.fieldTypes.filter(
       (fieldType) =>
         (!query.has("only_mine") || fieldType.mine) &&
-        (search === null || fieldType.name.includes(search)),
+        (search === null || (fieldType.owner !== "org" && fieldType.name.includes(search))),
     );
     return HttpResponse.json({
       field_types: matches.map(({ id, name }) => ({ id, name, approved_version: null })),
     });
   }),
   http.get(`${MAPI}/field_types/:id`, ({ params }) => {
-    const fieldType = api.fieldTypes.find((candidate) => String(candidate.id) === params.id);
+    const fieldType = api.fieldTypes.find(
+      (candidate) => String(candidate.id) === params.id || candidate.name === params.id,
+    );
     return fieldType ? HttpResponse.json({ field_type: fullFieldType(fieldType) }) : notFound();
   }),
   http.get(`${MAPI}/org_field_types`, () =>
@@ -257,7 +289,7 @@ const server = setupServer(
   ),
   // The caller is no partner.
   http.get(`${MAPI}/partner_field_types`, () =>
-    HttpResponse.json({ error: "Forbidden" }, { status: 403 }),
+    HttpResponse.json({ error: "Unauthorized" }, { status: 401 }),
   ),
   updateFieldType("user", "field_types"),
   updateFieldType("org", "org_field_types"),
@@ -284,6 +316,10 @@ const preconditions = {
   },
   hasFieldPlugins(...fieldTypes: FakeFieldType[]) {
     api.fieldTypes.push(...fieldTypes);
+  },
+  /** Someone accepted the terms for the space before, in Storyblok or in an earlier run. */
+  spaceAcceptedTerms(app: FakeApp) {
+    api.acceptedTermIds.push(...app.terms.map(({ id }) => id));
   },
   stdinIsATerminal() {
     setTTY(process.stdin, true);
@@ -361,6 +397,7 @@ describe("plugins command", () => {
     resetReporter();
     api.installed.clear();
     api.fieldTypes = [];
+    api.acceptedTermIds = [];
     api.writes = [];
     stdoutWrites.length = 0;
     process.exitCode = undefined;
@@ -422,7 +459,7 @@ describe("plugins command", () => {
       expect(stdoutLines().map((line) => [line.slug, line.lab])).toEqual([
         ["sharedspace", undefined],
         ["my-plugin", undefined],
-        ["ai-translation", true],
+        ["ai_translation", true],
       ]);
     });
 
@@ -456,7 +493,7 @@ describe("plugins command", () => {
   });
 
   describe("get", () => {
-    it("should print an installed plugin by slug, with its settings and grant", async () => {
+    it("should print an installed plugin by slug, with its settings", async () => {
       preconditions.hasInstalled(CUSTOM_PLUGIN, { region: "eu" });
 
       await run("get", "my-plugin", "--space", SPACE);
@@ -466,9 +503,9 @@ describe("plugins command", () => {
           id: CUSTOM_PLUGIN.id,
           slug: "my-plugin",
           space_level_settings: { region: "eu" },
-          granted: false,
         }),
       ]);
+      expect(stdoutLines()[0]).not.toHaveProperty("granted");
       expect(stdoutWrites.join("")).not.toContain(VENDOR_SESSION);
     });
 
@@ -538,12 +575,12 @@ describe("plugins command", () => {
     });
 
     it("should install a lab plugin and leave its terms to the caller", async () => {
-      await run("install", "ai-translation", "--space", SPACE);
+      await run("install", "ai_translation", "--space", SPACE);
 
       expect(stdoutLines()).toEqual([
         {
           id: AI_TRANSLATION.id,
-          name: "ai-translation",
+          name: "ai_translation",
           action: "install",
           _pending: ["accept_terms"],
         },
@@ -552,16 +589,65 @@ describe("plugins command", () => {
     });
 
     it("should accept a plugin's terms with --accept-terms", async () => {
-      await run("install", "ai-translation", "--accept-terms", "--space", SPACE);
+      preconditions.stderrIsATerminal();
+
+      await run("install", "ai_translation", "--accept-terms", "--space", SPACE);
 
       expect(writesTo("/disclaimers")).toEqual([
         {
           method: "POST",
           path: "/disclaimers",
-          body: { space_id: SPACE_ID, disclaimer: "ai_translation" },
+          body: { space_id: SPACE_ID, disclaimer: "ai_terms" },
         },
       ]);
       expect(stdoutLines()[0]).not.toHaveProperty("_pending");
+      expect(stderrText()).toMatch(/AI terms \(https:\/\/example\.com\/ai-terms\)/);
+    });
+
+    it("should name the terms a dry run would accept, without accepting them", async () => {
+      preconditions.stderrIsATerminal();
+
+      await run("install", "ai_translation", "--accept-terms", "--dry-run", "--space", SPACE);
+
+      expect(api.writes).toEqual([]);
+      expect(stderrText()).toMatch(/would accept.*AI terms/i);
+    });
+
+    it("should leave terms the space accepted before alone", async () => {
+      preconditions.spaceAcceptedTerms(AI_TRANSLATION);
+
+      await run("install", "ai_translation", "--accept-terms", "--space", SPACE);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(writesTo("/disclaimers")).toEqual([]);
+      expect(stdoutLines()).toEqual([
+        { id: AI_TRANSLATION.id, name: "ai_translation", action: "install" },
+      ]);
+    });
+
+    it("should not ask for terms the space accepted before", async () => {
+      preconditions.spaceAcceptedTerms(AI_TRANSLATION);
+
+      await run("install", "ai_translation", "--space", SPACE);
+
+      expect(stdoutLines()[0]).not.toHaveProperty("_pending");
+    });
+
+    it("should say which steps are left for a plugin it skips", async () => {
+      preconditions.hasInstalled(AI_TRANSLATION);
+
+      await run("install", "ai_translation", "--if-not-exists", "--space", SPACE);
+
+      expect(stdoutLines()).toEqual([
+        {
+          id: AI_TRANSLATION.id,
+          name: "ai_translation",
+          action: "skip",
+          _skipped: true,
+          _reason: "exists",
+          _pending: ["accept_terms"],
+        },
+      ]);
     });
 
     it("should say that a hosted plugin asks for access when first opened", async () => {
@@ -612,6 +698,37 @@ describe("plugins command", () => {
       await run("install", "503", "--type", "field", "--space", SPACE);
 
       expect(writesTo("/org_field_types/503")).toHaveLength(1);
+    });
+
+    it("should find an organization's field plugin by name", async () => {
+      preconditions.hasFieldPlugins({
+        id: 503,
+        name: "org-picker",
+        space_ids: [],
+        owner: "org",
+        mine: false,
+      });
+
+      await run("install", "org-picker", "--type", "field", "--space", SPACE);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(writesTo("/org_field_types/503")).toHaveLength(1);
+    });
+
+    it("should say that only the owner can assign a field plugin the caller can't change", async () => {
+      preconditions.hasFieldPlugins({
+        id: 504,
+        name: "public-picker",
+        space_ids: [],
+        owner: "user",
+        mine: false,
+        readOnly: true,
+      });
+
+      await run("install", "public-picker", "--type", "field", "--space", SPACE);
+
+      expect(process.exitCode).toBe(1);
+      expect(stderrErrors()[0].error).toMatch(/owner/);
     });
 
     it("should install the plugins another space's list printed", async () => {
@@ -665,6 +782,21 @@ describe("plugins command", () => {
       ]);
       expect(stdoutLines()).toEqual([
         { id: CUSTOM_PLUGIN.id, name: "my-plugin", action: "update" },
+      ]);
+    });
+
+    it("should clear the space-level settings with --unset", async () => {
+      preconditions.hasInstalled(CUSTOM_PLUGIN, { region: "eu" });
+
+      await run("update", "my-plugin", "--unset", "space_level_settings", "--space", SPACE);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(writesTo(`/app_provisions/${CUSTOM_PLUGIN.id}`)).toEqual([
+        {
+          method: "PATCH",
+          path: `/app_provisions/${CUSTOM_PLUGIN.id}`,
+          body: { app_provision: { space_level_settings: {} } },
+        },
       ]);
     });
 
@@ -729,6 +861,31 @@ describe("plugins command", () => {
 
       expect(process.exitCode).toBe(1);
       expect(stderrErrors()[0].error).toMatch(/No plugin installed/);
+    });
+
+    it("should not skip a field plugin the caller can't change with --if-exists", async () => {
+      preconditions.hasFieldPlugins({
+        id: 504,
+        name: "public-picker",
+        space_ids: [SPACE_ID],
+        owner: "user",
+        mine: false,
+        readOnly: true,
+      });
+
+      await run(
+        "uninstall",
+        "public-picker",
+        "--type",
+        "field",
+        "--yes",
+        "--if-exists",
+        "--space",
+        SPACE,
+      );
+
+      expect(process.exitCode).toBe(1);
+      expect(stderrErrors()[0].error).toMatch(/owner/);
     });
 
     it("should skip a plugin the space hasn't installed with --if-exists", async () => {

@@ -35,6 +35,7 @@ import {
   findFieldPlugin,
   findInstallablePlugin,
   installSpacePlugin,
+  listAcceptedTermIds,
   listInstallablePlugins,
   listOwnedFieldPlugins,
   listSpacePlugins,
@@ -42,7 +43,7 @@ import {
   setFieldPluginSpaces,
   uninstallSpacePlugin,
 } from "./actions";
-import type { InstallablePlugin, PluginRef } from "./actions";
+import type { InstallablePlugin, PluginRef, PluginTerms } from "./actions";
 import {
   isPluginType,
   NOUN,
@@ -137,18 +138,19 @@ function toInstallableLine(plugin: InstallablePlugin): SpacePluginLine {
   return { type: "space", id, slug, name, plan_level, ...(lab && { lab }) };
 }
 
-function termKeys(plugin: InstallablePlugin): string[] {
-  return plugin.terms.flatMap(({ key }) => (key ? [key] : []));
+function describeTerms(terms: PluginTerms[]): string {
+  return sanitize(
+    terms.map(({ name, url }) => [name, url && `(${url})`].join(" ").trim()).join(", "),
+  );
 }
 
 /** What is left to do in Storyblok after the install, on a terminal as a notice too. */
-function pendingSteps(plugin: InstallablePlugin, termsAccepted: boolean): PendingStep[] {
+function pendingSteps(plugin: InstallablePlugin, missingTerms: PluginTerms[]): PendingStep[] {
   const steps: PendingStep[] = [];
-  if (termKeys(plugin).length > 0 && !termsAccepted) {
+  if (missingTerms.length > 0) {
     steps.push("accept_terms");
-    const terms = plugin.terms.map(({ name, url }) => [name, url && `(${url})`].join(" ").trim());
     announce(
-      `"${sanitize(plugin.slug)}" works once the space accepts its terms: ${sanitize(terms.join(", "))}. Pass --accept-terms, or accept them in Storyblok.`,
+      `"${sanitize(plugin.slug)}" works once the space accepts its terms: ${describeTerms(missingTerms)}. Pass --accept-terms, or accept them in Storyblok.`,
     );
   }
   if (plugin.embedded_app_url) {
@@ -190,7 +192,10 @@ function addListVerb(parent: Command): void {
     addTypeOption(
       addVerbCommand(parent, "list", PLUGINS_HELP)
         .description("List the space's plugins")
-        .option("--available", "list the plugins the space can install instead"),
+        .option(
+          "--available",
+          "list the plugins the space can install instead: public and lab space plugins, and field plugins you can assign",
+        ),
       "list only plugins of this type",
     ),
   );
@@ -257,8 +262,8 @@ function addGetVerb(parent: Command): void {
         if (!plugin) {
           throw notInstalled();
         }
-        const { app_provision, granted } = await getSpacePlugin(spaceId, plugin.id);
-        await printRecord({ ...toSpacePluginRecord(app_provision), granted });
+        const { app_provision } = await getSpacePlugin(spaceId, plugin.id);
+        await printRecord(toSpacePluginRecord(app_provision));
       } else {
         const fieldType = await findFieldPlugin(ref);
         if (!fieldType?.space_ids.includes(spaceId)) {
@@ -289,7 +294,7 @@ function addInstallVerb(parent: Command): void {
         `the plugin's type (default: ${DEFAULT_TYPE}); piped records may set their own`,
       )
         .option("--if-not-exists", "skip a plugin the space has, so reruns pass")
-        .option("--accept-terms", "accept the terms of a plugin that has some, for the space"),
+        .option("--accept-terms", "accept the plugin's terms for the space, if it has any"),
       "print what would be installed, without installing",
     ),
   );
@@ -317,46 +322,66 @@ function addInstallVerb(parent: Command): void {
 
         // A wrong space fails here once, not once per plugin.
         const installedIds = new Set((await listSpacePlugins(spaceId)).map(({ app_id }) => app_id));
+        let acceptedTermIds: Set<number> | undefined;
+
+        /** Accepts the plugin's terms the space lacks with --accept-terms; returns those still missing. */
+        const settleTerms = async (plugin: InstallablePlugin): Promise<PluginTerms[]> => {
+          if (plugin.terms.length === 0) {
+            return [];
+          }
+          acceptedTermIds ??= new Set(await listAcceptedTermIds(spaceId));
+          const accepted = acceptedTermIds;
+          const missing = plugin.terms.filter(({ id }) => id === undefined || !accepted.has(id));
+          if (!withTerms || missing.length === 0) {
+            return missing;
+          }
+          if (dryRun) {
+            announce(
+              `Would accept the terms of "${sanitize(plugin.slug)}" for the space: ${describeTerms(missing)}.`,
+            );
+            return [];
+          }
+          await acceptTerms(
+            spaceId,
+            missing.flatMap(({ key }) => (key ? [key] : [])),
+          );
+          for (const { id } of missing) {
+            if (id !== undefined) {
+              accepted.add(id);
+            }
+          }
+          announce(
+            `Accepted the terms of "${sanitize(plugin.slug)}" for the space: ${describeTerms(missing)}.`,
+          );
+          return [];
+        };
 
         const installSpace = async (ref: PluginRef, batch: BatchContext): Promise<ResultLine> => {
           const plugin = await findInstallablePlugin(spaceId, ref);
           if (!plugin) {
             throw new CrudError(
-              "No plugin matches the given ID or slug. Run `storyblok plugins list --available` for the plugins the space can install, and pass --type field for a field plugin.",
+              "No plugin matches the given ID or slug. Run `storyblok plugins list --available` for the public and lab plugins the space can install, and pass --type field for a field plugin.",
             );
           }
           batch.id = plugin.id;
           batch.name = plugin.slug;
-          const acceptsTerms = withTerms && termKeys(plugin).length > 0;
-          if (installedIds.has(plugin.id)) {
-            if (!ifNotExists) {
-              throw new CrudError(
-                "The plugin is installed in the space. Pass --if-not-exists to skip installed plugins.",
-              );
-            }
-            if (acceptsTerms && !dryRun) {
-              await acceptTerms(spaceId, termKeys(plugin));
-            }
-            return {
-              id: plugin.id,
-              name: plugin.slug,
-              action: "skip",
-              _skipped: true,
-              _reason: "exists",
-            };
+          const installed = installedIds.has(plugin.id);
+          if (installed && !ifNotExists) {
+            throw new CrudError(
+              "The plugin is already installed in the space. Pass --if-not-exists to skip installed plugins.",
+            );
           }
-          if (!dryRun) {
+          if (!installed && !dryRun) {
             await installSpacePlugin(spaceId, plugin.id);
-            if (acceptsTerms) {
-              await acceptTerms(spaceId, termKeys(plugin));
-            }
           }
           installedIds.add(plugin.id);
-          const pending = pendingSteps(plugin, withTerms);
+          const pending = pendingSteps(plugin, await settleTerms(plugin));
           return {
             id: plugin.id,
             name: plugin.slug,
-            action: "install",
+            ...(installed
+              ? { action: "skip", _skipped: true, _reason: "exists" }
+              : { action: "install" }),
             ...(pending.length > 0 && { _pending: pending }),
           };
         };
@@ -371,7 +396,7 @@ function addInstallVerb(parent: Command): void {
           if (fieldType.space_ids.includes(spaceId)) {
             if (!ifNotExists) {
               throw new CrudError(
-                "The field plugin is assigned to the space. Pass --if-not-exists to skip assigned plugins.",
+                "The field plugin is already assigned to the space. Pass --if-not-exists to skip assigned plugins.",
               );
             }
             return {
@@ -530,7 +555,7 @@ function addUninstallVerb(parent: Command): void {
                 throw maybeError;
               }
             }
-            // A later line for the same plugin finds it gone, in a dry run too.
+            // A later line for the same space plugin finds it gone, in a dry run too.
             if (match.type === "space") {
               installed.splice(installed.indexOf(match.plugin), 1);
             }

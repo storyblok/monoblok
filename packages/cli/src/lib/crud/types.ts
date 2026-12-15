@@ -59,7 +59,7 @@ export interface HelpExample {
   command: string;
 }
 
-/** Help for one verb: its docs page is `<docsUrl>/<verb>`. */
+/** Help for a command's verbs: each verb's docs page is `<docsUrl>/<verb>`. */
 export interface VerbHelp {
   docsUrl: string;
   examples: Partial<Record<string, readonly HelpExample[]>>;

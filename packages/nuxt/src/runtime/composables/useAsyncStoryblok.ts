@@ -67,8 +67,13 @@ export interface UseAsyncStoryblokResult<
   TResolveRelations extends string | undefined = undefined,
   TResolveLinks extends StoryblokResolveLinks = undefined,
 > {
+  /** The story, read-only. `undefined` when not loaded. */
   story: ComputedRef<StoryblokStory<TResolveRelations, TResolveLinks> | undefined>;
-  /** The story. In Nuxt 3: null when not loaded. In Nuxt 4: undefined when not loaded. */
+  /**
+   * The same story as `story`, under the name `useAsyncData` uses. Prefer `story`
+   * to read it, and assign to `data` to replace it.
+   * In Nuxt 3: null when not loaded. In Nuxt 4: undefined when not loaded.
+   */
   data: Ref<StoryblokStory<TResolveRelations, TResolveLinks> | null | undefined>;
   pending: Ref<boolean>;
   /** In Nuxt 3: null when no error. In Nuxt 4: undefined when no error. */

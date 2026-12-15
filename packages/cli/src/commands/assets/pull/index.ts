@@ -32,6 +32,7 @@ import {
   type Scope,
 } from "../scope";
 import { collectReferencedAssetIds, readLocalStoryContents } from "../referenced";
+import { regionOfSpace } from "../../../lib/oauth/space-region";
 
 /**
  * Pull source: assets referenced by local stories (default), everything, the
@@ -99,7 +100,9 @@ pullCmd.action(async (options, command) => {
     return;
   }
 
-  const { region } = state;
+  // The asset token belongs to the space, so its Content Delivery API requests go to the
+  // space's region, which an OAuth login does not have to match.
+  const region = regionOfSpace(space, state.region);
   const target = (options.target as PullTarget) ?? "with-referenced";
   const params = options.query ? Object.fromEntries(new URLSearchParams(options.query)) : {};
   const summary = createSummary();

@@ -6,20 +6,32 @@ import { handleError } from "../../utils";
 import { loginWithEmailAndPassword, loginWithOtp, loginWithToken } from "./actions";
 import { session } from "../../session";
 import { type CLISpinner, getUI, stderrPromptContext } from "../../lib/ui";
+import type { GrantIntrospection } from "../../lib/oauth/grant";
+import { performOAuthLogin } from "../../lib/oauth/login-flow";
+import { toPrintable } from "../../lib/oauth/printable";
 
 /**
- * Performs interactive login flow with email/password or token
+ * Result of an interactive login. OAuth logins carry no token here (the access
+ * token lives in the OAuth credential store); token and email logins carry the
+ * access token they stored.
+ */
+export type InteractiveLoginResult =
+  | { authType: "oauth"; region: RegionCode }
+  | { authType: "pat"; token: string; region: RegionCode };
+
+/**
+ * Performs interactive login flow with OAuth, email/password, or token
  * @param options - Options for the login flow
  * @param options.verbose - Whether to show verbose error output
  * @param options.preSelectedRegion - Pre-selected region to skip region selection
  * @param options.showWelcomeMessage - Whether to show welcome message after login
- * @returns Object with token and region, or null if cancelled/failed
+ * @returns The login result, or null if cancelled/failed
  */
 export async function performInteractiveLogin(options?: {
   verbose?: boolean;
   preSelectedRegion?: RegionCode;
   showWelcomeMessage?: boolean;
-}): Promise<{ token: string; region: RegionCode } | null> {
+}): Promise<InteractiveLoginResult | null> {
   const { verbose = false, preSelectedRegion, showWelcomeMessage = true } = options || {};
   const ui = getUI();
   let activeSpinner: CLISpinner | null = null;
@@ -35,9 +47,14 @@ export async function performInteractiveLogin(options?: {
             short: "Email",
           },
           {
-            name: "With Token (Personal Access Token – works also for SSO accounts)",
+            name: "With Token (Personal Access Token)",
             value: "login-with-token",
             short: "Token",
+          },
+          {
+            name: "With OAuth (opens your browser, also for SSO accounts)",
+            value: "login-with-oauth",
+            short: "OAuth",
           },
         ],
       },
@@ -47,11 +64,16 @@ export async function performInteractiveLogin(options?: {
     let userToken: string;
     let userRegion: RegionCode;
 
+    if (strategy === "login-with-oauth") {
+      const region = preSelectedRegion || (await selectOAuthRegion());
+      const result = await performOAuthLoginStrategy({ region, verbose });
+      return result ? { authType: "oauth", region } : null;
+    }
+
     if (strategy === "login-with-token") {
       ui.info(
         [
           "🔑 You can use a Personal Access Token to log in.",
-          "This works for all accounts, including SSO accounts.",
           `Generate one in your Storyblok account settings: ${chalk.underline.blue("https://app.storyblok.com/#/me/account?tab=token")}`,
         ].join("\n"),
       );
@@ -94,7 +116,7 @@ export async function performInteractiveLogin(options?: {
             true,
           );
         }
-        return { token: userToken, region: userRegion };
+        return { authType: "pat", token: userToken, region: userRegion };
       }
     } else {
       const userEmail = await input(
@@ -161,7 +183,7 @@ export async function performInteractiveLogin(options?: {
             true,
           );
         }
-        return { token: userToken, region: userRegion };
+        return { authType: "pat", token: userToken, region: userRegion };
       }
     }
 
@@ -169,6 +191,72 @@ export async function performInteractiveLogin(options?: {
   } catch (error) {
     activeSpinner?.failed();
     ui.br();
+    handleError(error as Error, verbose);
+    return null;
+  }
+}
+
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+
+const OAUTH_REGIONS = Object.values(regions).filter((region) => region !== regions.CN);
+
+const selectOAuthRegion = (): Promise<RegionCode> =>
+  select(
+    {
+      message: `Select the region for your OAuth login. New spaces are created there, and requests not tied to a space go there. One login covers spaces in ${listFormat.format(OAUTH_REGIONS.map((region) => regionNames[region]))}.`,
+      choices: OAUTH_REGIONS.map((region) => ({ name: regionNames[region], value: region })),
+      default: regions.EU,
+    },
+    stderrPromptContext,
+  );
+
+export async function resolveOAuthLoginRegion(region?: RegionCode): Promise<RegionCode> {
+  if (region) {
+    return region;
+  }
+  if (process.stdin.isTTY && process.stderr.isTTY) {
+    return selectOAuthRegion();
+  }
+  getUI().info(
+    `No region given, so logging in to ${regionNames[regions.EU]} (${regions.EU}). Pass \`--region\` to log in to another region.`,
+  );
+  return regions.EU;
+}
+
+/**
+ * Runs the OAuth Authorization Code login flow and reports the granted permissions and spaces.
+ * @returns the login result, or null when the flow was cancelled or failed.
+ */
+export async function performOAuthLoginStrategy(options: {
+  region: RegionCode;
+  verbose?: boolean;
+}): Promise<GrantIntrospection | null> {
+  const { region, verbose = false } = options;
+  const ui = getUI();
+  if (process.env.CI) {
+    ui.info(
+      `In CI, log in with a personal access token instead: \`storyblok login --token <token> --region ${region}\`.`,
+    );
+  }
+  try {
+    const result = await performOAuthLogin(region);
+    const spaceList = result.spaces.length
+      ? result.spaces.map((space) => toPrintable(`${space.id} (${space.region})`)).join(", ")
+      : "all (the login is not restricted to spaces)";
+    ui.ok(
+      `Successfully logged in with OAuth in region ${chalk.hex(colorPalette.PRIMARY)(`${regionNames[region]} (${region})`)}.\n` +
+        `Granted permissions: ${toPrintable(result.scopes.join(", "))}\n` +
+        `Authorized spaces: ${spaceList}`,
+      true,
+    );
+    if (!result.scopes.includes("offline_access")) {
+      ui.warn(
+        'The authorization did not include "Stay connected", so this OAuth login ends in about 15 minutes. ' +
+          `To stay logged in, run \`storyblok logout\`, then \`storyblok login --oauth --region ${region}\`, and keep "Stay connected" selected.`,
+      );
+    }
+    return result;
+  } catch (error) {
     handleError(error as Error, verbose);
     return null;
   }

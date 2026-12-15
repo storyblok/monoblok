@@ -487,6 +487,7 @@ async function checkSpace(spaceId: number): Promise<void> {
         cause: maybeError,
       });
     }
+    throw maybeError;
   }
 }
 

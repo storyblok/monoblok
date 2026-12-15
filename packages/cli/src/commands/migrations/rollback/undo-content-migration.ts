@@ -19,9 +19,10 @@ import {
   storyVersionLabel,
   toStoryForMigration,
 } from "../content-migrations";
-import type { PendingRelease } from "../content-migrations";
+import type { NamedRelease } from "../content-migrations";
 import type { Story } from "../../stories/constants";
 import { listRollbackFiles } from "./actions";
+import { resolveCoveredReleases, restoreTargets } from "./releases";
 import { warnAboutSchemaGaps } from "./schema-gaps";
 
 const LISTED_ROLLBACK_FILES = 5;
@@ -104,14 +105,25 @@ export async function rollbackContentMigrationRun({
   if (plan.run.undoneAt) {
     ui.info(`Run ${chalk.bold(id)} was already rolled back at ${plan.run.undoneAt}.`);
   }
-  const { pending, deployed } = await guardPendingReleases(space, {
+  const coverage = plan.run.releases ?? [];
+  const { pending } = await guardPendingReleases(space, {
     command: "rollback",
     allow: allowPendingReleases,
-    covered: plan.run.releases,
+    covered: coverage.map((release) => release.id),
   });
-  const releaseStories = restorableReleaseStories(plan.releaseStories, pending, deployed);
   const pendingReleases = pending ?? [];
-  /** Release versions are named by their release too, so each version has a slug of its own. */
+  const releases = await resolveCoveredReleases(space, {
+    coverage,
+    pending,
+    changed: new Set(plan.stories),
+    knowsHeldStories: true,
+    allow: allowPendingReleases,
+  });
+  const restorable = restoreTargets(plan.inverse, (entry) => entry, releases).map(
+    ({ version: { release: _, ...entry }, release }): StoryInverse =>
+      release === undefined ? entry : { ...entry, release },
+  );
+  /** A slug per version, since the tallies below count story versions by slug. */
   const versionOf = (story: Story, release: number | undefined): StoryForMigration => {
     const version = toStoryForMigration(story, release);
     return { ...version, slug: storyVersionLabel(version, pendingReleases) };
@@ -130,10 +142,7 @@ export async function rollbackContentMigrationRun({
   const unsettled = new Set<string>();
   let failed = 0;
   const lock = createPipelineBackpressureLock();
-  const versions: { story: number; release?: number }[] = [
-    ...plan.stories.map((story) => ({ story })),
-    ...releaseStories,
-  ];
+  const versions = restorable.map(({ story, release }) => ({ story, release }));
   const reads = await Promise.all(
     versions.map(async ({ story: storyId, release }) => {
       await lock.acquire();
@@ -190,7 +199,7 @@ export async function rollbackContentMigrationRun({
     );
   }
 
-  const outcome = undoStories({ inverse: plan.inverse, stories, force });
+  const outcome = undoStories({ inverse: restorable, stories, force });
 
   const unrestorableUids = new Map(
     outcome.unrestorable.map((story) => [story.slug, new Set(story.blocks.map(({ uid }) => uid))]),
@@ -234,11 +243,11 @@ export async function rollbackContentMigrationRun({
   const restored = new Set<string>();
   const republished = new Set<string>();
   /** Restored drafts whose publish failed, so the live version still holds the run's content. */
-  const stillLive = new Map<number, { slug: string; draft: unknown }>();
+  const stillLive = new Map<string, { slug: string; draft: unknown }>();
   const failedWrites = new Set<string>();
   const currentInverse = (): StoryInverse[] =>
     plan.inverse.map(({ pendingRepublish, ...entry }): StoryInverse => {
-      const live = stillLive.get(entry.story);
+      const live = stillLive.get(storyVersionKey(entry));
       if (live) return { ...entry, pendingRepublish: { draft: live.draft } };
       return pendingRepublish && unsettled.has(storyVersionKey(entry))
         ? { ...entry, pendingRepublish }
@@ -259,7 +268,10 @@ export async function rollbackContentMigrationRun({
     } catch (maybeError) {
       if (maybeError instanceof DraftNotPublishedError) {
         if (!write.publishOnly) restored.add(write.story.slug);
-        stillLive.set(write.story.id, { slug: write.story.slug, draft: write.content });
+        stillLive.set(storyVersionKey({ story: write.story.id, release: write.story.release }), {
+          slug: write.story.slug,
+          draft: write.content,
+        });
         // Recorded right away: a rollback that stops before the end would
         // otherwise find the draft restored and never publish it.
         await journal.record(
@@ -369,41 +381,8 @@ export async function rollbackContentMigrationRun({
   }
 }
 
-function findRelease(releases: readonly PendingRelease[], id: number): PendingRelease | number {
+function findRelease(releases: readonly NamedRelease[], id: number): NamedRelease | number {
   return releases.find((release) => release.id === id) ?? id;
-}
-
-/**
- * The release versions of stories a rollback can restore: those of releases
- * still pending. Deploying a release made its content the story's, and a
- * write with the id of a release that isn't pending fails.
- */
-function restorableReleaseStories(
-  releaseStories: readonly { story: number; release: number }[],
-  pending: readonly PendingRelease[] | undefined,
-  deployed: readonly PendingRelease[] = [],
-): { story: number; release: number }[] {
-  const skipped = new Map<number, number[]>();
-  const restorable = releaseStories.filter(({ story, release }) => {
-    if (pending?.some(({ id }) => id === release)) return true;
-    skipped.set(release, [...(skipped.get(release) ?? []), story]);
-    return false;
-  });
-  for (const [id, stories] of skipped) {
-    const ids = `Story ids: ${stories.join(", ")}`;
-    const release = deployed.find((entry) => entry.id === id);
-    if (release) {
-      getUI().warn(
-        `${capitalize(releaseLabel(release))} was deployed since the run, so its content, with the run's changes, is now the main content of the stories it held. Blocks the run changed there show as changed since the run; --force would replace what the release deployed. ${ids}`,
-      );
-      continue;
-    }
-    const reason = pending
-      ? `Release ${id} no longer exists`
-      : `Whether release ${id} is still pending could not be checked`;
-    getUI().warn(`${reason}, so the run's changes to its content were not rolled back. ${ids}`);
-  }
-  return restorable;
 }
 
 function describeBlocks(blocks: ConflictingBlock[]): string {

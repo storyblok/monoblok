@@ -2,7 +2,7 @@ import type { Command } from "commander";
 import chalk from "chalk";
 import { basename } from "pathe";
 import { loadMigrations } from "@storyblok/schema";
-import type { LoadedMigration, PublishMode } from "@storyblok/schema";
+import type { LoadedMigration, PublishMode, ReleaseCoverage } from "@storyblok/schema";
 import { getUI } from "../../../lib/ui";
 import { getLogger } from "../../../lib/logger/logger";
 import { FileTransport } from "../../../lib/logger/logger-transport-file";
@@ -23,6 +23,7 @@ import { buildStoryScopeParams } from "../../stories/query-params";
 import type { StoryScopeParams } from "../../stories/query-params";
 import { createStoriesStream } from "./streams/stories-stream";
 import { readMigrationFiles } from "./actions";
+import { saveRollbackReleases } from "../rollback/actions";
 import { MigrationStream } from "./streams/migrations-transform";
 import { isLegacyMigrationFilename, migrationTargetsComponent } from "../migration-filename";
 import { UpdateStream } from "./streams/update-stream";
@@ -36,7 +37,7 @@ import {
   parseReleaseSelection,
   plural,
   releaseLabel,
-  type PendingRelease,
+  type NamedRelease,
   type ReleaseSelection,
   toMigrationCommandError,
   warnAboutMisnamedMigrations,
@@ -115,6 +116,8 @@ type MigrationFunctionsOptions = {
 type StageCounts = { total: number; succeeded: number; failed: number };
 
 type VersionResults = {
+  /** The stories the listed version belongs to. */
+  listed: number[];
   fetchResults: StageCounts;
   migrationResults: StageCounts & { skipped: number };
   updateResults: StageCounts;
@@ -127,7 +130,7 @@ type VersionResults = {
  */
 async function runMigrationFunctionsOnVersion(
   options: MigrationFunctionsOptions & {
-    release: PendingRelease | undefined;
+    release: NamedRelease | undefined;
     timestamp: number;
     failedStories: FailedStoryReport[];
   },
@@ -153,11 +156,11 @@ async function runMigrationFunctionsOnVersion(
   const updateProgress = ui.createProgressBar({ title: title("Updating Stories...") });
 
   const failedBefore = failedStories.length;
-  const releaseId = release?.id;
   let listedStories = 0;
   let fetchedStories = 0;
   let fetchFailedStories = 0;
   let notInRelease = 0;
+  const listed: number[] = [];
 
   const storiesStream = await createStoriesStream({
     spaceId: space,
@@ -165,7 +168,8 @@ async function runMigrationFunctionsOnVersion(
       componentName,
       ...scope,
     },
-    release: releaseId,
+    release: release?.id,
+    onListed: (storyId) => listed.push(storyId),
     onTotal: (total) => {
       listedStories = total;
       storiesProgress.setTotal(total);
@@ -188,7 +192,7 @@ async function runMigrationFunctionsOnVersion(
         id: storyId,
         name,
         full_slug,
-        release: releaseId,
+        release,
         step: "fetch",
         error: error.message,
       });
@@ -214,7 +218,7 @@ async function runMigrationFunctionsOnVersion(
         id: storyId,
         name,
         full_slug,
-        release: releaseId,
+        release,
         step: "migrate",
         migration: migrationName,
         error: error.message,
@@ -234,7 +238,7 @@ async function runMigrationFunctionsOnVersion(
         id: storyId,
         name,
         full_slug,
-        release: releaseId,
+        release,
         step: "update",
         error: error.message,
       });
@@ -293,7 +297,7 @@ async function runMigrationFunctionsOnVersion(
     ui.info(`${prefix}${updateStream.getSummary()}`);
   }
 
-  return { fetchResults, migrationResults, updateResults, fatalError };
+  return { listed, fetchResults, migrationResults, updateResults, fatalError };
 }
 
 function addCounts<T extends Record<string, number>>(into: T, counts: T): void {
@@ -303,7 +307,7 @@ function addCounts<T extends Record<string, number>>(into: T, counts: T): void {
 }
 
 async function runMigrationFunctions(
-  options: MigrationFunctionsOptions & { releases: readonly PendingRelease[] },
+  options: MigrationFunctionsOptions & { releases: readonly NamedRelease[] },
 ): Promise<{ stopped: boolean }> {
   const { migrationFiles, releases, verbose } = options;
   const ui = getUI();
@@ -330,6 +334,7 @@ async function runMigrationFunctions(
   const migrationResults = { total: 0, succeeded: 0, skipped: 0, failed: 0 };
   const updateResults = { total: 0, succeeded: 0, failed: 0 };
   let fatalError: Error | null = null;
+  const coverage: ReleaseCoverage[] = [];
   for (const release of [undefined, ...releases]) {
     const results = await runMigrationFunctionsOnVersion({
       ...options,
@@ -337,6 +342,7 @@ async function runMigrationFunctions(
       timestamp,
       failedStories,
     });
+    if (release) coverage.push({ id: release.id, stories: results.listed });
     addCounts(fetchResults, results.fetchResults);
     addCounts(migrationResults, results.migrationResults);
     addCounts(updateResults, results.updateResults);
@@ -344,6 +350,17 @@ async function runMigrationFunctions(
       fatalError = results.fatalError;
       break;
     }
+  }
+  // A rollback checks what became of these releases, so a run that stopped
+  // records the ones it got to.
+  if (!options.dryRun && coverage.length > 0) {
+    await saveRollbackReleases({
+      space: options.space,
+      path: options.path,
+      migrationTimestamp: timestamp,
+      migrationNames: migrationFiles.map((file) => file.name),
+      releases: coverage,
+    });
   }
 
   // The error block below names the failure that stopped the run.
@@ -419,7 +436,7 @@ const runCmd = migrationsCommand
   )
   .option(
     "--releases <releases>",
-    'migrate the content of pending releases too: "all", or a comma-separated list of release ids',
+    'migrate the content of pending releases too: "all", or a comma-separated list of release IDs',
   )
   .option(
     "--allow-pending-releases",
@@ -547,7 +564,7 @@ runCmd.action(async (name: string | undefined, options: MigrationsRunOptions, co
     });
     if (releases.length > 0) {
       ui.info(
-        `Migrating the content of ${plural(releases.length, "pending release", "pending releases")} too:\n${releases
+        `${dryRun ? "Checking" : "Migrating"} the content of ${plural(releases.length, "pending release", "pending releases")} too:\n${releases
           .map((release) => `  - ${release.name} (${release.id})`)
           .join("\n")}`,
       );

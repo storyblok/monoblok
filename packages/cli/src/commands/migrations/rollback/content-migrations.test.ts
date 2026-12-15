@@ -472,24 +472,23 @@ describe("migrations rollback command for content migration runs", () => {
       expect(output).not.toContain("Summer campaign (7)");
     });
 
-    it("should leave a release deployed since the run alone and say so", async () => {
+    it("should roll back a deployed release's stories to the content the release held before the run", async () => {
       const warn = vi.spyOn(getUI(), "warn");
       space.deploysRelease(7);
-      space.hasReleases({ ...summer, released: true });
 
       await run("rollback");
 
-      expect(space.writes.filter((write) => write.release !== undefined)).toEqual([]);
-      expect(space.releaseContent(7, 1)).toBeUndefined();
+      expect(process.exitCode).toBeUndefined();
+      expect(space.story(1)?.content).toEqual(pageWith(releaseCard));
+      expect(space.writes).toEqual([{ id: 1, content: pageWith(releaseCard), publish: false }]);
       expect(warn).toHaveBeenCalledWith(
-        'Release "Summer campaign" (7) was deployed since the run, so its content, with the run\'s changes, is now the main content of the stories it held. Blocks the run changed there show as changed since the run; --force would replace what the release deployed. Story ids: 1',
+        'Release "Summer campaign" (7) was deployed since the run and replaced the content of the stories it held, so their content is rolled back to what the release held before the run. Their published version keeps the deployed content until they are published.',
       );
     });
 
     it("should leave a release deleted since the run alone and say so", async () => {
       const warn = vi.spyOn(getUI(), "warn");
-      space.removesFromRelease(7, 1);
-      space.hasReleases();
+      space.deletesRelease(7);
 
       await run("rollback");
 
@@ -511,6 +510,73 @@ describe("migrations rollback command for content migration runs", () => {
       expect(warn).toHaveBeenCalledWith(
         'Release "Summer campaign" (7) no longer holds 1 story the run changed in it, so there is nothing to roll back there: home',
       );
+    });
+  });
+
+  describe("a run with --releases, once the release changed", () => {
+    const summer = { id: 7, name: "Summer campaign", released: false };
+    const releaseCard = { _uid: "card-1", component: "card", title: "Summer" };
+    const pageWith = (...body: unknown[]) => ({ _uid: "root", component: "page", body });
+
+    beforeEach(() => {
+      space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
+      space.hasReleases(summer);
+    });
+
+    it("should leave a story alone whose release version the run didn't change once the release is deployed", async () => {
+      space.hasStories(
+        storyWithCard(),
+        storyWithCard({ id: 2, slug: "about", full_slug: "about" }),
+      );
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      space.hasReleaseVersion(7, 2, pageWith());
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.writes.length = 0;
+
+      await run("rollback");
+
+      expect(space.story(1)?.content).toEqual(pageWith(releaseCard));
+      expect(space.story(2)?.content).toEqual(pageWith());
+      expect(space.writes.map((write) => write.id)).toEqual([1]);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it("should roll back a block only the release version held once the release is deployed", async () => {
+      space.hasStories(storyWithCard({ content: pageWith() }));
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+
+      await run("rollback");
+
+      expect(space.story(1)?.content).toEqual(pageWith(releaseCard));
+      expect(journalEntries().at(-1)).toHaveProperty("undoneAt");
+    });
+
+    it("should refuse while a covered release holds a story the run changed that it didn't hold at the run", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(
+        storyWithCard(),
+        storyWithCard({ id: 2, slug: "about", full_slug: "about" }),
+      );
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.hasReleaseVersion(7, 2, space.story(2)?.content ?? {});
+      space.writes.length = 0;
+
+      await run("rollback");
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      expect(error.mock.calls.flat().join("\n")).toContain(
+        'Release "Summer campaign" (7) now holds stories the run changed that it didn\'t hold at the run: about.',
+      );
+
+      process.exitCode = undefined;
+      await run("rollback", "--allow-pending-releases");
+
+      expect(cardOf(space.story(2))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
     });
   });
 

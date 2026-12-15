@@ -19,7 +19,7 @@ export type MigrationStoriesParams = StoriesQueryParams & {
   componentName?: string;
 };
 
-/** A story's version in a pending release, which `release_id` reads and writes. */
+/** A story as streamed for migration; `release` is set for a pending release's version. */
 export type StoryInRelease = Story & { release?: number };
 
 /**
@@ -108,6 +108,7 @@ class StoriesStream extends Transform {
     private onError?: (failedStory: FailedStory) => void,
     private release?: number,
     private onNotInRelease?: () => void,
+    private onListed?: (storyId: number) => void,
   ) {
     super({
       objectMode: true,
@@ -121,6 +122,7 @@ class StoriesStream extends Transform {
     _encoding: string,
     callback: (error?: Error | null, data?: any) => void,
   ) {
+    this.onListed?.(chunk.id);
     try {
       await this.semaphore.acquire();
       const story = await fetchStory(this.spaceId, chunk.id.toString(), {
@@ -173,6 +175,7 @@ export const createStoriesStream = async ({
   onError,
   release,
   onNotInRelease,
+  onListed,
 }: {
   spaceId: string;
   params: MigrationStoriesParams;
@@ -183,10 +186,19 @@ export const createStoriesStream = async ({
   release?: number;
   /** A listed story the release no longer holds, which is left out. */
   onNotInRelease?: () => void;
+  /** Each story the list names, before it is read. */
+  onListed?: (storyId: number) => void;
 }): Promise<Readable> => {
   const iterator = storiesIterator(spaceId, params, onTotal, release);
   const listStoriesStream = Readable.from(iterator);
-  const storiesStream = new StoriesStream(spaceId, onProgress, onError, release, onNotInRelease);
+  const storiesStream = new StoriesStream(
+    spaceId,
+    onProgress,
+    onError,
+    release,
+    onNotInRelease,
+    onListed,
+  );
   return pipeline(listStoriesStream, storiesStream, (err) => {
     if (err) {
       getLogger().error(err.message, {

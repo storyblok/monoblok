@@ -13,6 +13,7 @@ import {
   toMigrationCommandError,
 } from "../content-migrations";
 import { rollbackContentMigrationRun } from "./undo-content-migration";
+import { resolveCoveredReleases, restoreTargets } from "./releases";
 import { fetchStory, updateStory } from "../../stories/actions";
 import { getUI } from "../../../lib/ui";
 import { getLogger } from "../../../lib/logger/logger";
@@ -90,76 +91,65 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       migrationFile,
     });
 
-    const { pending, deployed } = await guardPendingReleases(space, {
+    const coverage =
+      rollbackData.releases ??
+      [...new Set(rollbackData.stories.flatMap(({ releaseId }) => releaseId ?? []))].map((id) => ({
+        id,
+        stories: rollbackData.stories.flatMap((line) =>
+          line.releaseId === id ? [line.storyId] : [],
+        ),
+      }));
+    const { pending } = await guardPendingReleases(space, {
       command: "rollback",
       allow: allowPendingReleases,
-      covered: rollbackData.stories.flatMap(({ releaseId }) =>
-        releaseId === undefined ? [] : [releaseId],
-      ),
+      covered: coverage.map(({ id }) => id),
     });
+    const releases = await resolveCoveredReleases(space, {
+      coverage,
+      pending,
+      changed: new Set(
+        rollbackData.stories.flatMap(({ storyId, releaseId }) =>
+          releaseId === undefined ? [storyId] : [],
+        ),
+      ),
+      knowsHeldStories: rollbackData.releases !== undefined,
+      allow: Boolean(allowPendingReleases),
+    });
+    const targets = restoreTargets(
+      rollbackData.stories,
+      ({ storyId, releaseId }) => ({ story: storyId, release: releaseId }),
+      releases,
+    );
 
     const rollbackSummary = {
-      total: rollbackData.stories.length,
+      total: targets.length,
       succeeded: 0,
       failed: 0,
-      /** Versions of stories that a release deployed or deleted since the run left nothing to restore in. */
-      skipped: 0,
+      /** Story versions with nothing to restore, left out with a warning. */
+      skipped: rollbackData.stories.length - targets.length,
     };
-    const knownReleases = [...(pending ?? []), ...(deployed ?? [])];
-    /** Stories whose main content a release deployed since the run replaced, by story id. */
-    const replacedByRelease = new Map(
-      rollbackData.stories.flatMap(({ storyId, releaseId }) => {
-        const release = deployed?.find(({ id }) => id === releaseId);
-        return release ? [[storyId, release] as const] : [];
-      }),
-    );
-    const replacedStories: string[] = [];
-
-    /**
-     * Why a line of the file is left as it is. Deploying a release made its
-     * content the story's, so restoring the story would discard it, and a
-     * write to a story a release doesn't hold adds it to the release.
-     */
-    async function skipReason(story: (typeof rollbackData.stories)[number]) {
-      const { storyId, releaseId } = story;
-      if (releaseId === undefined) {
-        const release = replacedByRelease.get(storyId);
-        return (
-          release &&
-          `${releaseLabel(release)} replaced its content when it was deployed since the run, so restoring it would discard what the release deployed`
-        );
-      }
-      if (deployed?.some(({ id }) => id === releaseId)) {
-        return "the release was deployed since the run";
-      }
-      if (!pending?.some(({ id }) => id === releaseId)) {
-        return "the release no longer exists";
-      }
-      const current = await fetchStory(space, storyId, { release: releaseId });
-      return current && releaseHolds(current, releaseId)
-        ? undefined
-        : "the release no longer holds it";
-    }
 
     // Restore each story to its original state
-    for (const story of rollbackData.stories) {
-      const { releaseId } = story;
-      const release = knownReleases.find(({ id }) => id === releaseId) ?? releaseId;
+    for (const { version: story, release: releaseId } of targets) {
+      const release = pending?.find(({ id }) => id === releaseId) ?? releaseId;
       const inRelease = release === undefined ? "" : ` in ${releaseLabel(release)}`;
       const storyName = `${chalk.hex(colorPalette.PRIMARY)(story.name || story.storyId)}${inRelease}`;
-      let skip: string | undefined;
-      try {
-        skip = await skipReason(story);
-      } catch (maybeError) {
-        rollbackSummary.failed += 1;
-        ui.warn(`Failed to restore story ${storyName}: ${toError(maybeError).message}`);
-        continue;
-      }
-      if (skip) {
-        rollbackSummary.skipped += 1;
-        if (releaseId === undefined) replacedStories.push(story.name || String(story.storyId));
-        ui.warn(`Skipped story ${storyName}: ${skip}.`);
-        continue;
+      if (releaseId !== undefined) {
+        // A write to a story the release no longer holds would add it back.
+        let held: boolean;
+        try {
+          const current = await fetchStory(space, story.storyId, { release: releaseId });
+          held = current !== undefined && releaseHolds(current, releaseId);
+        } catch (maybeError) {
+          rollbackSummary.failed += 1;
+          ui.warn(`Failed to restore story ${storyName}: ${toError(maybeError).message}`);
+          continue;
+        }
+        if (!held) {
+          rollbackSummary.skipped += 1;
+          ui.warn(`Skipped story ${storyName}: the release no longer holds it.`);
+          continue;
+        }
       }
       const spinner = ui.createSpinner(`Restoring story ${storyName}...`);
       try {
@@ -180,7 +170,7 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
         // Only restore publication status if it was saved in the rollback data
         // For backwards compatibility, we check if the published status exists in the rollback data
         if (
-          releaseId === undefined &&
+          story.releaseId === undefined &&
           story.published !== undefined &&
           story.unpublished_changes !== undefined
         ) {
@@ -224,14 +214,6 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
     ui.info(
       `Rolled back ${plural(rollbackSummary.succeeded, "story", "stories")} of ${chalk.bold(migrationFile)}${rollbackSummary.skipped > 0 ? `; ${plural(rollbackSummary.skipped, "story", "stories")} skipped` : ""}${rollbackSummary.failed > 0 ? `; ${plural(rollbackSummary.failed, "story", "stories")} failed` : ""}.`,
     );
-    if (replacedStories.length > 0) {
-      handleError(
-        new CommandError(
-          `${plural(replacedStories.length, "story wasn't", "stories weren't")} rolled back, because a release deployed since the run replaced ${replacedStories.length === 1 ? "its" : "their"} content: ${replacedStories.join(", ")}. Restore ${replacedStories.length === 1 ? "it" : "them"} in Storyblok if the deployed content should be discarded.`,
-        ),
-        verbose,
-      );
-    }
     if (rollbackSummary.failed > 0) {
       handleError(
         new CommandError(

@@ -10,6 +10,7 @@ import type {
   PublishMode,
   SchemaLike,
   StoryForMigration,
+  ReleaseCoverage,
   StoryInverse,
 } from "@storyblok/schema";
 import { CommandError, fetchAllPages, isRecord, toError } from "../../../utils";
@@ -29,13 +30,14 @@ import {
   DraftNotPublishedError,
   plural,
   isPartialRun,
+  listStoriesInRelease,
   releaseHolds,
   releaseLabel,
   storyAccess,
   storyVersionLabel,
   toStoryForMigration,
 } from "../content-migrations";
-import type { PendingRelease, StoryAccess } from "../content-migrations";
+import type { NamedRelease, StoryAccess } from "../content-migrations";
 import { withoutStaleOps } from "./stale-ops";
 import type { LiveFields } from "./stale-ops";
 
@@ -86,33 +88,6 @@ async function findCandidateStories(
 /** A story's main version, or the version a pending release holds of it. */
 type StoryVersion = { story: number; release?: number };
 
-/**
- * The ids of the stories in `scope` that hold content in `release`. The API
- * matches `contain_component` against the main content only, so the content of
- * each one decides whether a migration targets it.
- */
-async function listReleaseStories(
-  space: string,
-  release: number,
-  scope: StoryScopeParams,
-): Promise<StoryVersion[]> {
-  const client = getMapiClient();
-  try {
-    const stories = await fetchAllPages(
-      (page) =>
-        client.stories.list({
-          path: { space_id: Number(space) },
-          query: { ...scope, in_release: release, per_page: PER_PAGE, page, story_only: true },
-          throwOnError: true,
-        }),
-      (data) => data.stories ?? [],
-    );
-    return stories.map((story) => ({ story: story.id, release }));
-  } catch (error) {
-    handleAPIError("pull_stories", error);
-  }
-}
-
 function containsBlock(value: unknown, blocks: ReadonlySet<string>): boolean {
   if (Array.isArray(value)) return value.some((item) => containsBlock(item, blocks));
   if (!isRecord(value)) return false;
@@ -159,7 +134,7 @@ function storiesAndBlocks(inverse: readonly StoryInverse[]): string {
 /** What a run changed: in the main content, then in each release. */
 function changeSummary(
   inverse: readonly StoryInverse[],
-  releases: readonly PendingRelease[],
+  releases: readonly NamedRelease[],
 ): string {
   const main = inverse.filter((entry) => entry.release === undefined);
   const parts = [
@@ -178,7 +153,7 @@ function changeSummary(
  * with what the run's earlier migrations changed, so a later migration sees an
  * earlier one's output.
  */
-function storyCache(space: string, access: StoryAccess, releases: readonly PendingRelease[]) {
+function storyCache(space: string, access: StoryAccess, releases: readonly NamedRelease[]) {
   const known = new Map<string, StoryForMigration>();
   /** Story versions an earlier migration changed. */
   const changed = new Set<string>();
@@ -246,8 +221,7 @@ function storyCache(space: string, access: StoryAccess, releases: readonly Pendi
     },
     /**
      * The release versions among `versions` that hold one of `blocks`. One that
-     * couldn't be read is kept, so the
-     * run counts it as unread.
+     * couldn't be read is kept, so the run counts it as unread.
      */
     async holding(
       versions: StoryVersion[],
@@ -590,7 +564,7 @@ export type ApplyContentMigrationsOptions = {
   /** The space's blocks, from {@link fetchSpaceBlocks}. */
   components: readonly Component[];
   /** The pending releases whose version of the stories the run migrates too. */
-  releases?: readonly PendingRelease[];
+  releases?: readonly NamedRelease[];
 };
 
 /**
@@ -627,7 +601,7 @@ export async function applyContentMigrations({
   const cache = storyCache(space, access, releases);
   const label = (story: { slug: string; release?: number }) => storyVersionLabel(story, releases);
   /** The stories each release holds, listed once the first migration needs them. */
-  let releaseStories: StoryVersion[] | undefined;
+  let coverage: ReleaseCoverage[] | undefined;
   const writes = storyWrites();
   /** Migrations that changed at least one story, in the order they ran. */
   const applied: {
@@ -662,9 +636,15 @@ export async function applyContentMigrations({
     const mainCandidates = (await findCandidateStories(space, migration.targets, scope)).map(
       (story) => ({ story }),
     );
-    releaseStories ??= (
-      await Promise.all(releases.map((release) => listReleaseStories(space, release.id, scope)))
-    ).flat();
+    coverage ??= await Promise.all(
+      releases.map(async (release) => ({
+        id: release.id,
+        stories: (await listStoriesInRelease(space, release.id, scope)).map(({ id }) => id),
+      })),
+    );
+    const releaseStories = coverage.flatMap(({ id: release, stories: ids }) =>
+      ids.map((story) => ({ story, release })),
+    );
     const inReleases = await cache.holding(releaseStories, migration.targets);
     const candidates = [...mainCandidates, ...inReleases.candidates];
     const { stories, unread, allRead } = await cache.storiesFor(candidates);
@@ -688,7 +668,7 @@ export async function applyContentMigrations({
       publish,
       appliedAt,
       isTranslatable,
-      ...(releases.length > 0 ? { releases: releases.map((release) => release.id) } : {}),
+      ...(coverage.length > 0 ? { releases: coverage } : {}),
     });
 
     for (const refusal of outcome.refusals) {

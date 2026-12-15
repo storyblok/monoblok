@@ -61,6 +61,22 @@ export function createRemoteSpace(server: SetupServerApi) {
   const stories = new Map<number, RemoteStory>();
   /** Each pending release's version of the stories it holds, by release id. */
   const releaseContents = new Map<number, Map<number, Record<string, unknown>>>();
+  /** Every release the space has, deployed ones included; the API lists pending ones only. */
+  let releaseRecords: { id: number; name: string; released: boolean }[] = [];
+  const asApiRelease = (release: { id: number; name: string; released: boolean }) => ({
+    uuid: `release-${release.id}`,
+    branches_to_deploy: [],
+    created_at: "2026-01-01T00:00:00.000Z",
+    ...release,
+  });
+  server.use(
+    http.get(`${MAPI}/releases/:id`, ({ params }) => {
+      const release = releaseRecords.find(({ id }) => id === Number(params.id));
+      return release
+        ? HttpResponse.json({ release: asApiRelease(release) })
+        : HttpResponse.json({ error: "Not Found" }, { status: 404 });
+    }),
+  );
   const releasesHolding = (id: number) =>
     [...releaseContents].filter(([, held]) => held.has(id)).map(([release]) => release);
   const writes: StoryWrite[] = [];
@@ -122,6 +138,13 @@ export function createRemoteSpace(server: SetupServerApi) {
           stories.set(id, { ...story, content, published: true, unpublished_changes: false });
       }
       releaseContents.delete(release);
+      releaseRecords = releaseRecords.map((record) =>
+        record.id === release ? { ...record, released: true } : record,
+      );
+    },
+    deletesRelease(release: number) {
+      releaseContents.delete(release);
+      releaseRecords = releaseRecords.filter((record) => record.id !== release);
     },
     removesFromRelease(release: number, id: number) {
       releaseContents.get(release)?.delete(id);
@@ -218,15 +241,11 @@ export function createRemoteSpace(server: SetupServerApi) {
       );
     },
     hasReleases(...releases: { id: number; name: string; released: boolean }[]) {
+      releaseRecords = releases;
       server.use(
         http.get(`${MAPI}/releases`, () =>
           HttpResponse.json({
-            releases: releases.map((release) => ({
-              uuid: `release-${release.id}`,
-              branches_to_deploy: [],
-              created_at: "2026-01-01T00:00:00.000Z",
-              ...release,
-            })),
+            releases: releaseRecords.filter((release) => !release.released).map(asApiRelease),
           }),
         ),
       );

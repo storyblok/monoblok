@@ -21,12 +21,13 @@ import {
 import type { Journal, MigrationFile, MigrationRun, StoryForMigration } from "@storyblok/schema";
 import { getMapiClient } from "../../api";
 import { getUI } from "../../lib/ui";
-import { CommandError, toError } from "../../utils";
+import { CommandError, fetchAllPages, toError } from "../../utils";
 import { APIError, handleAPIError } from "../../utils/error/api-error";
 import { fileExists, importModule, resolvePath, saveToFile } from "../../utils/filesystem";
 import { displayPath } from "../schema/utils";
 import { fetchStory, updateStory } from "../stories/actions";
 import type { Story } from "../stories/constants";
+import type { StoryScopeParams } from "../stories/query-params";
 
 /**
  * `js` writes a migration function for `migrations run`, `typed` a `defineMigration` file.
@@ -203,10 +204,9 @@ export function toStoryForMigration(story: Story, release?: number): StoryForMig
   };
 }
 
-/** A pending release, as the commands name it. */
-export type PendingRelease = { id: number; name: string };
+export type NamedRelease = { id: number; name: string };
 
-export function releaseLabel(release: PendingRelease | number): string {
+export function releaseLabel(release: NamedRelease | number): string {
   return typeof release === "number"
     ? `release ${release}`
     : `release "${release.name}" (${release.id})`;
@@ -215,7 +215,7 @@ export function releaseLabel(release: PendingRelease | number): string {
 /** A story's slug, followed by the release when the version is a release's. */
 export function storyVersionLabel(
   story: { slug: string; release?: number },
-  releases: readonly PendingRelease[],
+  releases: readonly NamedRelease[],
 ): string {
   if (story.release === undefined) return story.slug;
   const release = releases.find(({ id }) => id === story.release);
@@ -332,18 +332,66 @@ async function fetchReleases(space: string) {
   }
 }
 
-/** The pending releases `--releases` selects: every one, or the ones with these ids. */
+/** The pending releases `--releases` selects: every one, or the ones with these IDs. */
 export type ReleaseSelection = "all" | number[];
+
+/**
+ * What became of a release since a run: still `pending`, `deployed`, `gone`
+ * once deleted, or `unknown` when the lookup failed. The release list names
+ * pending releases only, so any other release is looked up on its own.
+ */
+export type ReleaseState =
+  | { state: "pending" | "deployed"; release: NamedRelease }
+  | { state: "gone" }
+  | { state: "unknown"; error: Error };
+
+export async function fetchReleaseState(
+  space: string,
+  id: number,
+  pending: readonly NamedRelease[],
+): Promise<ReleaseState> {
+  const known = pending.find((release) => release.id === id);
+  if (known) return { state: "pending", release: known };
+  const { data, error, response } = await getMapiClient().get<{
+    release?: { id: number; name: string; released: boolean };
+  }>(`/v1/spaces/${space}/releases/${id}`);
+  if (response?.status === 404) return { state: "gone" };
+  const release = data?.release;
+  if (!release) return { state: "unknown", error: toError(error ?? "The API returned no release") };
+  return { state: release.released ? "deployed" : "pending", release };
+}
+
+/** The stories in `scope` that hold content in `release`. */
+export async function listStoriesInRelease(
+  space: string,
+  release: number,
+  scope: StoryScopeParams = {},
+): Promise<{ id: number; slug: string }[]> {
+  try {
+    const stories = await fetchAllPages(
+      (page) =>
+        getMapiClient().stories.list({
+          path: { space_id: Number(space) },
+          query: { ...scope, in_release: release, per_page: 100, page, story_only: true },
+          throwOnError: true,
+        }),
+      (data) => data.stories ?? [],
+    );
+    return stories.map((story) => ({ id: story.id, slug: story.full_slug ?? story.slug }));
+  } catch (error) {
+    handleAPIError("pull_stories", error);
+  }
+}
 
 const RELEASE_ID = /^\d+$/;
 
-/** Parses `--releases`: `all`, or a comma-separated list of release ids. */
+/** Parses `--releases`: `all`, or a comma-separated list of release IDs. */
 export function parseReleaseSelection(value: string): ReleaseSelection {
   if (value.trim() === "all") return "all";
   const ids = value.split(",").map((id) => id.trim());
-  if (ids.length === 0 || !ids.every((id) => RELEASE_ID.test(id))) {
+  if (!ids.every((id) => RELEASE_ID.test(id))) {
     throw new CommandError(
-      `Invalid --releases "${value}". Use "all" or a comma-separated list of release ids, for example --releases 123,456.`,
+      `Invalid --releases "${value}". Use "all" or a comma-separated list of release IDs, for example --releases 123,456.`,
     );
   }
   return [...new Set(ids.map(Number))];
@@ -351,9 +399,9 @@ export function parseReleaseSelection(value: string): ReleaseSelection {
 
 function selectReleases(
   space: string,
-  pending: readonly PendingRelease[],
+  pending: readonly NamedRelease[],
   selection: ReleaseSelection,
-): PendingRelease[] {
+): NamedRelease[] {
   if (selection === "all") return [...pending];
   const unknown = selection.filter((id) => !pending.some((release) => release.id === id));
   if (unknown.length > 0) {
@@ -367,13 +415,6 @@ function selectReleases(
   return pending.filter((release) => selection.includes(release.id));
 }
 
-/**
- * Content in a release is stored apart from the story, so a run cannot change
- * it, and deploying the release later replaces the story the run wrote.
- * Refuses unless `allow` is set; `warnOnly` reports without refusing, for a run
- * that writes nothing. When the run may proceed anyway, a failed release check
- * is a warning rather than a reason to stop.
- */
 const RELEASE_CONSEQUENCES = {
   run: {
     subject: "This run doesn't change",
@@ -400,16 +441,17 @@ export type GuardPendingReleasesOptions = {
 
 export type PendingReleasesGuard = {
   /** The pending releases `select` names. */
-  selected: PendingRelease[];
+  selected: NamedRelease[];
   /** Every pending release; absent when they couldn't be checked. */
-  pending?: PendingRelease[];
-  /** Every deployed release, whose content replaced the content of the stories it held. */
-  deployed?: PendingRelease[];
+  pending?: NamedRelease[];
 };
 
 /**
  * Refuses, or warns about, pending releases whose content the command leaves
- * as it is.
+ * as it is, since deploying one later replaces the stories it wrote. Refuses
+ * unless `allow` is set; `warnOnly` reports without refusing, for a run that
+ * writes nothing. A failed release check is a warning when the command may
+ * proceed anyway and selects no release.
  */
 export async function guardPendingReleases(
   space: string,
@@ -432,7 +474,6 @@ export async function guardPendingReleases(
   }
 
   const pendingReleases = releases.filter((release) => !release.released);
-  const deployed = releases.filter((release) => release.released);
   const selected = options.select ? selectReleases(space, pendingReleases, options.select) : [];
   const covered = new Set([...(options.covered ?? []), ...selected.map((release) => release.id)]);
   const check = checkPendingReleases(
@@ -443,7 +484,7 @@ export async function guardPendingReleases(
     getUI().info(`Space ${space} has no pending releases, so only the main content is migrated.`);
   }
   if (check.pending.length === 0) {
-    return { selected, pending: pendingReleases, deployed };
+    return { selected, pending: pendingReleases };
   }
 
   const names = check.pending.map((release) => `  - ${release.name} (${release.id})`).join("\n");
@@ -467,13 +508,13 @@ export async function guardPendingReleases(
       `Space ${space} has ${plural(check.pending.length, "pending release", "pending releases")}. ${consequence}:\n${names}\n${remedies.join(", ")}, or pass --allow-pending-releases to run anyway.`,
     );
   }
-  // A dry run is where a run is tried out, so it names the way to cover the releases.
+  // A dry run doesn't refuse, so it names the remedy the refusal would give.
   const hint =
     remedyText && options.warnOnly && !options.allow ? `\n${capitalize(remedyText)}.` : "";
   getUI().warn(
     `Space ${space} has ${chalk.bold(plural(check.pending.length, "pending release", "pending releases"))}. ${consequence}:\n${names}${hint}`,
   );
-  return { selected, pending: pendingReleases, deployed };
+  return { selected, pending: pendingReleases };
 }
 
 /**

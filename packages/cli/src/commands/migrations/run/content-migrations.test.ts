@@ -1865,7 +1865,11 @@ describe("migrations run command for content migrations", () => {
       await apply("--releases", "all");
 
       expect(journalEntries()).toEqual([
-        expect.objectContaining({ migration: "0001-rename-card-title", releases: [7], stories: 2 }),
+        expect.objectContaining({
+          migration: "0001-rename-card-title",
+          releases: [{ id: 7, stories: [1] }],
+          stories: 2,
+        }),
       ]);
     });
 
@@ -2375,44 +2379,101 @@ describe("migrations run command with migration functions and --releases", () =>
     expect(process.exitCode).not.toBe(2);
   });
 
-  it("should restore neither the release's version nor the main content the release replaced once it is deployed", async () => {
-    await apply("--releases", "all");
-    const file = rollbackFile();
-    space.writes.length = 0;
-    space.deploysRelease(7);
-    space.hasReleases({ ...summer, released: true });
+  it("should name the release of a story version the migration function failed on", async () => {
+    const list = vi.spyOn(getUI(), "list");
+    space.hasMigrationFunction("card.js", (block) => {
+      if (block.title === "Summer") throw new Error("no summer");
+      return { ...block, migrated: true };
+    });
 
-    await migrationsCommand.parseAsync([
+    await apply("--releases", "all");
+
+    expect(list.mock.calls.flat(2).join("\n")).toContain(
+      'Home (id 1) in release "Summer campaign" (7)',
+    );
+  });
+
+  const rollBack = (...args: string[]) =>
+    migrationsCommand.parseAsync([
       "node",
       "test",
       "rollback",
-      String(file),
+      String(rollbackFile()),
+      ...args,
       "--space",
       DEFAULT_SPACE,
     ]);
 
-    expect(space.writes).toEqual([]);
-    expect(space.story(1)?.content).toEqual(pageWith({ ...releaseCard, migrated: true }));
-    expect(process.exitCode).toBe(2);
+  it("should roll a deployed release's stories back to the content the release held before the run", async () => {
+    await apply("--releases", "all");
+    space.writes.length = 0;
+    space.deploysRelease(7);
+
+    await rollBack();
+
+    expect(space.writes).toEqual([{ id: 1, content: pageWith(releaseCard), publish: false }]);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("should leave a story alone whose release version the run didn't change once the release is deployed", async () => {
+    space.hasStories(storyWithCard({ id: 3, slug: "contact", full_slug: "contact" }));
+    space.hasReleaseVersion(7, 3, pageWith());
+    await apply("--releases", "all");
+    space.writes.length = 0;
+    space.deploysRelease(7);
+
+    await rollBack();
+
+    expect(space.writes.map((write) => write.id)).not.toContain(3);
+    expect(space.story(3)?.content).toEqual(pageWith());
   });
 
   it("should restore the stories of a release deleted since the run, but not its versions of them", async () => {
     await apply("--releases", "all");
-    const file = rollbackFile();
     space.writes.length = 0;
-    space.removesFromRelease(7, 1);
-    space.hasReleases();
+    space.deletesRelease(7);
 
-    await migrationsCommand.parseAsync([
-      "node",
-      "test",
-      "rollback",
-      String(file),
-      "--space",
-      DEFAULT_SPACE,
-    ]);
+    await rollBack();
 
     expect(space.writes.map((write) => write.release)).toEqual([undefined]);
     expect(space.releaseContent(7, 1)).toBeUndefined();
+  });
+
+  it("should not refuse because of a selected release the run changed nothing in", async () => {
+    space.hasReleases(summer, { id: 8, name: "Spring campaign", released: false });
+    space.hasReleaseVersion(8, 2, pageWith());
+    await apply("--releases", "all");
+
+    await rollBack();
+
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("should refuse while a covered release holds a story the run changed that it didn't hold at the run", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    space.hasStories(storyWithCard({ id: 3, slug: "contact", full_slug: "contact" }));
+    await apply("--releases", "all");
+    space.hasReleaseVersion(7, 3, space.story(3)?.content ?? {});
+    space.writes.length = 0;
+
+    await rollBack();
+
+    expect(space.writes).toEqual([]);
+    expect(error.mock.calls.flat().join("\n")).toContain(
+      'Release "Summer campaign" (7) now holds stories the run changed that it didn\'t hold at the run: contact.',
+    );
+  });
+
+  it("should write release lines an older version of the CLI can't mistake for the main content", async () => {
+    await apply("--releases", "all");
+
+    const lines = Object.entries(vol.toJSON())
+      .find(([file]) => file.endsWith(".jsonl"))?.[1]
+      ?.split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+    expect(lines).toContainEqual(expect.objectContaining({ storyId: 1 }));
+    expect(lines?.filter((line) => line.storyId !== undefined)).toHaveLength(1);
   });
 });

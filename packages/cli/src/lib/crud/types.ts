@@ -1,3 +1,4 @@
+import type { ResultLine } from "../pipe";
 import type { TableColumn } from "../ui";
 import type { PathType, Payload, ResourceFields } from "./fields";
 
@@ -11,6 +12,9 @@ export type Noun = {
   singular: string;
   plural: string;
 };
+
+/** Why `planDelete` keeps a record. */
+export type DeleteSkipReason = Extract<ResultLine["_reason"], "referenced">;
 
 export type CrudVerb = "list" | "get" | "create" | "update" | "delete";
 
@@ -77,6 +81,8 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * the first one present winning. Each is passed to `find` as its `key`.
    */
   lineKeys?: readonly (keyof T & string)[];
+  /** How the `delete` prompt names a record, such as `webhook "deploy" (ID 1)`, the default. */
+  label?: (record: T) => string;
   /** Flags the resource adds per verb. */
   options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
   /** What `get` shows on a terminal. Defaults to every field. */
@@ -140,6 +146,13 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
    * when that isn't an edit since the line was read.
    */
   staleReason?: (current: T) => string | undefined;
+  /**
+   * What deleting `record` removes, for a resource with `find`: the record and
+   * the records it takes with it, such as a folder's subtree, each reported on
+   * its own line. Or a reason to skip it. Throws to fail the record. Called in a
+   * dry run too. Without it, a delete removes only the record.
+   */
+  planDelete?: (record: T) => Promise<{ records: T[] } | { skip: DeleteSkipReason }>;
   /**
    * Checks the fields a write would send, before the write; `current` is the record an update
    * changes. Throws to fail the record.

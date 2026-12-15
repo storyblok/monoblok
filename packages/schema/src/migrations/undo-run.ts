@@ -222,7 +222,7 @@ export function undoStories(input: UndoStoriesInput): UndoOutcome {
       });
     }
     if (result.applied === 0) {
-      if (entry.pendingRepublish) {
+      if (entry.pendingRepublish && entry.release === undefined) {
         retryRepublish(outcome, story, entry.pendingRepublish.draft);
       }
       continue;

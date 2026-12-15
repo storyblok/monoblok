@@ -6,6 +6,7 @@ import type { CompiledMigration } from "./define-migration";
 import {
   type MigrationRun,
   type PublishState,
+  type ReleaseCoverage,
   runId,
   type StoryInverse,
   storyVersionKey,
@@ -53,8 +54,8 @@ export type ApplyMigrationInput = {
    */
   isTranslatable?: IsTranslatable;
   appliedAt?: Date;
-  /** The pending releases whose content the run migrates besides the main content. */
-  releases?: number[];
+  /** The pending releases the run covers, recorded as {@link MigrationRun.releases}. */
+  releases?: ReleaseCoverage[];
 };
 
 export type MigrationWrite = {

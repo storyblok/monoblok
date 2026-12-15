@@ -647,10 +647,16 @@ describe("applyMigration on release versions", () => {
       id: "0001-rename",
       space: "12345",
       stories: [main],
-      releases: [7, 8],
+      releases: [
+        { id: 7, stories: [1] },
+        { id: 8, stories: [] },
+      ],
     });
 
-    expect(outcome.run.releases).toEqual([7, 8]);
+    expect(outcome.run.releases).toEqual([
+      { id: 7, stories: [1] },
+      { id: 8, stories: [] },
+    ]);
   });
 
   it("should name the release of a version it refused", () => {

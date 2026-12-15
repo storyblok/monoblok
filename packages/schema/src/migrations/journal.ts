@@ -53,7 +53,14 @@ export interface MigrationRun {
    * The pending releases whose content the run migrated besides the main
    * content, whether or not it changed stories in them.
    */
-  releases?: number[];
+  releases?: ReleaseCoverage[];
+}
+
+/** A pending release a run migrated, and the stories it held then. */
+export interface ReleaseCoverage {
+  id: number;
+  /** The stories in the run's scope the release held, whether or not the run changed them. */
+  stories: number[];
 }
 
 /** A story's publish state as the run found it, before writing. */

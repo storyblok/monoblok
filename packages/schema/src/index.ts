@@ -131,7 +131,13 @@ export { validateMigration } from "./migrations/validate-migration";
 export type { MigrationIssue, ValidateMigrationOptions } from "./migrations/validate-migration";
 
 export { runId, storyVersionKey } from "./migrations/journal";
-export type { Journal, MigrationRun, PublishState, StoryInverse } from "./migrations/journal";
+export type {
+  Journal,
+  MigrationRun,
+  PublishState,
+  ReleaseCoverage,
+  StoryInverse,
+} from "./migrations/journal";
 
 export { applyMigration, settleRun } from "./migrations/apply-migration";
 export type {

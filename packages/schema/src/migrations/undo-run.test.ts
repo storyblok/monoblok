@@ -781,3 +781,20 @@ describe("undo of release versions", () => {
     expect(outcome.unread).toEqual([1]);
   });
 });
+
+describe("undoStories of a release version marked for a republish", () => {
+  it("should never publish it, since only the main version is published", () => {
+    const outcome = undoStories({
+      inverse: [
+        {
+          ...entry(1, [renameBack], true),
+          release: 7,
+          pendingRepublish: { draft: { _uid: "r", component: "page", body: [] } },
+        },
+      ],
+      stories: [home([], { release: 7, published: true, unpublished_changes: true })],
+    });
+
+    expect(outcome.writes).toEqual([]);
+  });
+});

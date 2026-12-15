@@ -56,6 +56,16 @@ const language = (code: string, name: string): FakeLanguage => ({
   ai_translation_code: null,
 });
 
+/** The API clears a fallback to a language the space no longer has. */
+function clearRemovedFallbacks(space: FakeSpace): void {
+  const codes = new Set(space.languages.map(({ code }) => code));
+  for (const entry of space.languages) {
+    if (entry.fallback_lang && !codes.has(entry.fallback_lang)) {
+      entry.fallback_lang = null;
+    }
+  }
+}
+
 function spaceOf(id: string): FakeSpace | undefined {
   return api.spaces.get(id);
 }
@@ -90,6 +100,7 @@ const server = setupServer(
         }
       }
       Object.assign(space, body);
+      clearRemovedFallbacks(space);
       return HttpResponse.json({ space: structuredClone(space) });
     },
   ),
@@ -115,6 +126,15 @@ const preconditions = {
     api.afterRead = (space, reads) => {
       if (reads === 1) {
         space.languages.push(added);
+      }
+    };
+  },
+  /** Someone else renames a language right after the run's first read of the space. */
+  someoneRenamesALanguageAfterTheFirstRead(code: string, name: string) {
+    api.afterRead = (space, reads) => {
+      const changed = space.languages.find((entry) => entry.code === code);
+      if (reads === 1 && changed) {
+        changed.name = name;
       }
     };
   },
@@ -370,13 +390,20 @@ describe("languages command", () => {
       expect(stdoutLines()).toEqual([{ code: "de-at", action: "update" }]);
     });
 
-    it("should refuse to rename a code to one the space has", async () => {
-      preconditions.spaceHasLanguages(language("de", "German"), language("fr", "French"));
+    it("should refuse to change a code, without writing", async () => {
+      preconditions.spaceHasLanguages(language("de", "German"));
 
-      await run("update", "fr", "--set", "code=de", "--space", SPACE);
+      await run("update", "de", "--set", "code=de-de", "--space", SPACE);
 
       expect(api.puts).toEqual([]);
+      expect(languagesOf(SPACE)).toEqual(["de"]);
       expect(process.exitCode).toBe(1);
+      expect(stderrErrors()).toEqual([
+        expect.objectContaining({
+          error: expect.stringContaining("A language's code can't be changed"),
+          code: "de",
+        }),
+      ]);
     });
 
     it("should skip a language the change leaves as it is", async () => {
@@ -416,24 +443,53 @@ describe("languages command", () => {
       expect(api.puts).toEqual([]);
       expect(process.exitCode).toBeUndefined();
       expect(stdoutLines()).toEqual([
-        { code: null, action: "skip", _skipped: true, _reason: "not_found" },
+        { code: "fr", action: "skip", _skipped: true, _reason: "not_found" },
       ]);
+    });
+
+    it("should delete every language piped in, including ones that fell back to a deleted one", async () => {
+      preconditions.spaceHasLanguages(
+        language("de", "German"),
+        { ...language("de-at", "Austrian German"), fallback_lang: "de" },
+        language("fr", "French"),
+      );
+      await run("list", "--space", SPACE);
+      preconditions.stdinCarries(stdoutWrites.splice(0).join(""));
+
+      await run("delete", "--yes", "--space", SPACE, "-");
+
+      expect(languagesOf(SPACE)).toEqual([]);
+      expect(process.exitCode).toBeUndefined();
     });
   });
 
   describe("a change by someone else during the run", () => {
-    it("should fail the write with a clear error, without writing", async () => {
+    it("should keep a change to another language", async () => {
       preconditions.spaceHasLanguages(language("de", "German"));
       preconditions.someoneAddsALanguageAfterTheFirstRead(language("fr", "French"));
 
       await run("update", "de", "--set", "name=Deutsch", "--space", SPACE);
 
+      expect(spaceOf(SPACE)?.languages).toEqual([
+        language("de", "Deutsch"),
+        language("fr", "French"),
+      ]);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it("should fail the write when the same language changed, without writing", async () => {
+      preconditions.spaceHasLanguages(language("de", "German"));
+      preconditions.someoneRenamesALanguageAfterTheFirstRead("de", "Deutsch");
+
+      await run("update", "de", "--set", "fallback_lang=en", "--space", SPACE);
+
       expect(api.puts).toEqual([]);
-      expect(languagesOf(SPACE)).toEqual(["de", "fr"]);
+      expect(spaceOf(SPACE)?.languages).toEqual([language("de", "Deutsch")]);
       expect(process.exitCode).toBe(1);
       expect(stderrErrors()).toEqual([
         expect.objectContaining({
-          error: expect.stringContaining("The space's languages changed during this run"),
+          error:
+            "The language changed or was removed since this run read it. Run the command again.",
         }),
       ]);
     });

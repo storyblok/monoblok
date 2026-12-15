@@ -1,8 +1,9 @@
 // Operations for entries of an array on a parent record, such as a space's
 // languages. The entries have no `id` and no endpoints of their own: every
 // write reads the parent, changes one entry, and writes the whole array back.
-// The API has no conditional write, so a write first compares the array with
-// the run's copy and refuses when someone else changed it since.
+// The API has no conditional write: a write starts from a fresh read and fails
+// when its own entry changed since the run read it. Changes to other entries
+// are kept, but a change between the read and the write is lost.
 
 import { isDeepStrictEqual } from "node:util";
 import { CrudError } from "./errors";
@@ -40,15 +41,17 @@ export function embeddedCollection<T extends ResourceRecord, E>({
   /** The array as this run last read or wrote it. */
   let known: readonly T[] | undefined;
 
-  async function readUnchanged(): Promise<T[]> {
-    const current = await read();
-    if (known && !isDeepStrictEqual(current, known)) {
-      throw new CrudError(
-        `The ${parent}'s ${noun.plural} changed during this run, so writing them back would undo that change. Nothing was written for this ${noun.singular}; run the command again.`,
-      );
-    }
-    known = current;
-    return [...current];
+  async function readEntries(): Promise<T[]> {
+    known = await read();
+    return [...known];
+  }
+
+  /**
+   * The run's latest copy of `record`. A write can change entries besides its
+   * own, such as clearing a fallback to a deleted language.
+   */
+  function latest(record: T): T {
+    return known?.find((entry) => entry[keyField] === record[keyField]) ?? record;
   }
 
   async function writeAll(entries: Payload[]): Promise<T[]> {
@@ -65,11 +68,16 @@ export function embeddedCollection<T extends ResourceRecord, E>({
     }
   }
 
-  /** The entry's position, found by value: the array may hold entries that share a key. */
+  /**
+   * The entry's position, found by value: the array may hold entries that share
+   * a key, and a changed entry means someone else wrote it since this run read it.
+   */
   function positionOf(entries: readonly T[], record: T): number {
     const index = entries.findIndex((entry) => isDeepStrictEqual(entry, record));
     if (index === -1) {
-      throw new CrudError(`The ${noun.singular} is no longer in the ${parent}.`);
+      throw new CrudError(
+        `The ${noun.singular} changed or was removed since this run read it. Run the command again.`,
+      );
     }
     return index;
   }
@@ -77,9 +85,12 @@ export function embeddedCollection<T extends ResourceRecord, E>({
   function writtenEntry(entries: readonly T[], key: unknown): T {
     const entry = entries.find((candidate) => candidate[keyField] === key);
     if (!entry) {
-      throw new CrudError(`The ${parent} doesn't list the ${noun.singular} it was sent.`, {
-        unexpected: true,
-      });
+      throw new CrudError(
+        `The ${noun.singular} was written, but the ${parent}'s response doesn't include it.`,
+        {
+          unexpected: true,
+        },
+      );
     }
     return entry;
   }
@@ -90,25 +101,27 @@ export function embeddedCollection<T extends ResourceRecord, E>({
       return [...known];
     },
     create: async (payload) => {
-      const entries = await readUnchanged();
+      const entries = await readEntries();
       assertKeyFree(entries, payload[keyField]);
       return writtenEntry(await writeAll([...entries, payload]), payload[keyField]);
     },
     update: async (record, payload) => {
-      const entries = await readUnchanged();
-      const index = positionOf(entries, record);
-      const key = payload[keyField] ?? record[keyField];
-      if (key !== record[keyField]) {
+      const expected = latest(record);
+      const entries = await readEntries();
+      const index = positionOf(entries, expected);
+      const key = payload[keyField] ?? expected[keyField];
+      if (key !== expected[keyField]) {
         assertKeyFree(entries, key);
       }
       const next: Payload[] = [...entries];
-      next[index] = { ...record, ...payload };
+      next[index] = { ...expected, ...payload };
       const written = await writeAll(next);
       return written[index] ?? writtenEntry(written, key);
     },
     delete: async (record) => {
-      const entries = await readUnchanged();
-      const index = positionOf(entries, record);
+      const expected = latest(record);
+      const entries = await readEntries();
+      const index = positionOf(entries, expected);
       await writeAll(entries.filter((_, position) => position !== index));
     },
   };

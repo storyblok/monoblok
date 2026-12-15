@@ -405,7 +405,8 @@ function isGone(maybeError: unknown): boolean {
 /**
  * With `--if-exists`, a delete of a record that is not there: what the delete
  * was for, so a rerun passes. A target named on the command line is repeated
- * only as an ID: a name may be a misplaced secret.
+ * only as an ID, or as a key of a resource without secret fields: otherwise it
+ * may be a misplaced secret.
  */
 function alreadyDeleted(
   resource: ResourceInfo,
@@ -414,8 +415,8 @@ function alreadyDeleted(
 ): ResultLine {
   const skip = { action: "skip", _skipped: true, _reason: "not_found" } as const;
   if (resource.keyField) {
-    // Not the target: it may be a misplaced secret.
-    return { [resource.keyField]: record?.[resource.keyField] ?? null, ...skip };
+    const echoed = resource.secretFields.length === 0 ? target : undefined;
+    return { [resource.keyField]: record?.[resource.keyField] ?? echoed ?? null, ...skip };
   }
   const id =
     typeof record?.id === "number"
@@ -644,9 +645,10 @@ export function createCrudCommand(
  */
 export function addCrudVerbs<T extends ResourceRecord>(
   parent: Command,
-  resource: CrudResource<T>,
+  definition: CrudResource<T>,
   { verbs = CRUD_VERBS }: { verbs?: readonly CrudVerb[] } = {},
 ): void {
+  const resource = { ...definition, nameField: definition.keyField ?? definition.nameField };
   const { noun } = resource;
   // List each verb with its usage line, so a required target shows as `<target>`.
   parent.configureHelp({
@@ -689,7 +691,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
       const command = addSpaceOption(
         addVerbCommand(parent, "get", resource.help)
           .description(`Print one ${noun.singular}`)
-          .argument(`<${noun.singular}>`, targetHelp),
+          .argument(`<${noun.singular.replaceAll(" ", "-")}>`, targetHelp),
       );
       command.action(
         action(

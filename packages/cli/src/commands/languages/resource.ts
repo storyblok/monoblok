@@ -2,6 +2,7 @@ import type { SpaceDetail, SpaceUpdate } from "@storyblok/management-api-client"
 import { getMapiClient } from "../../api";
 import { languageFields } from "../../generated/mapi/resource-fields.gen";
 import { embeddedCollection } from "../../lib/crud";
+import { CrudError } from "../../lib/crud/errors";
 import { requestBodies } from "../../lib/crud/request";
 import type { CrudResource, HelpExample, Noun } from "../../lib/crud/types";
 
@@ -9,6 +10,9 @@ type Language = NonNullable<SpaceDetail["languages"]>[number];
 type LanguageEntry = NonNullable<SpaceUpdate["languages"]>[number];
 
 const NOUN: Noun = { singular: "language", plural: "languages" };
+
+const CODE_CHANGE_ERROR =
+  "A language's code can't be changed here: the stories' translated values would stay under the old code. Change it in the space settings in the Storyblok app.";
 
 const languageBodies = requestBodies<LanguageEntry>()(languageFields, {}, NOUN);
 
@@ -20,12 +24,12 @@ const SAVE_LIST_EXAMPLE: HelpExample = {
 };
 
 const CREATE_EXAMPLE: HelpExample = {
-  description: "Add a language",
+  description: "Create a language",
   command: "storyblok languages create --space 12345 --set code=de --set name=German",
 };
 
 const UPDATE_EXAMPLE: HelpExample = {
-  description: "Rename a language",
+  description: "Change a language's name",
   command: "storyblok languages update de --set name=Deutsch --space 12345",
 };
 
@@ -43,12 +47,11 @@ export const languagesResource: CrudResource<Language> = {
   noun: NOUN,
   fields: languageFields,
   secretFields: [],
-  nameField: "code",
   keyField: "code",
   connect: ({ spaceId }) => {
     const client = getMapiClient();
     const path = { space_id: spaceId };
-    return embeddedCollection<Language, LanguageEntry>({
+    const operations = embeddedCollection<Language, LanguageEntry>({
       noun: NOUN,
       parent: "space",
       fields: languageFields,
@@ -67,6 +70,17 @@ export const languagesResource: CrudResource<Language> = {
         return data.space.languages ?? [];
       },
     });
+    return {
+      ...operations,
+      // The API would keep the stories' translated values under the old code
+      // and clear it as the fallback of other languages.
+      update: async (language, payload) => {
+        if (payload.code !== undefined && payload.code !== language.code) {
+          throw new CrudError(CODE_CHANGE_ERROR);
+        }
+        return operations.update(language, payload);
+      },
+    };
   },
   columns: [
     { header: "Code", value: (language) => language.code ?? "" },
@@ -101,7 +115,7 @@ export const languagesResource: CrudResource<Language> = {
       create: [
         CREATE_EXAMPLE,
         {
-          description: "Add a language unless its code exists, for example in CI",
+          description: "Create a language unless its code exists, for example in CI",
           command: `storyblok languages create --if-not-exists --space 12345 \\
   --set code=de --set name=German`,
         },
@@ -124,15 +138,15 @@ export const languagesResource: CrudResource<Language> = {
       ],
       delete: [
         {
-          description: "Remove a language, after a prompt",
+          description: "Delete a language, after a prompt",
           command: "storyblok languages delete de --space 12345",
         },
         {
-          description: "Remove a language if it exists, so reruns pass",
+          description: "Delete a language if it exists, so reruns pass",
           command: "storyblok languages delete de --yes --if-exists --space 12345",
         },
         {
-          description: "Remove every language in a file",
+          description: "Delete every language in a file",
           command: "storyblok languages delete --yes --space 12345 - < languages.jsonl",
         },
       ],

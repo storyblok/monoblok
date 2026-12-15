@@ -86,7 +86,7 @@ export const languagesResource: CrudResource<Language> = {
     { header: "Code", value: (language) => language.code ?? "" },
     { header: "Name", value: (language) => language.name ?? "", flexible: true },
     { header: "Fallback", value: (language) => language.fallback_lang ?? "" },
-    { header: "AI translation", value: (language) => language.ai_translation_code ?? "" },
+    { header: "AI language", value: (language) => language.ai_translation_code ?? "" },
   ],
   help: {
     docsUrl: LANGUAGES_DOCS_URL,

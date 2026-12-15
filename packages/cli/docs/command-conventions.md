@@ -43,10 +43,10 @@ The rules for addressing a record:
 - `update` and `delete` take `-` in place of the target to read records from stdin. A piped record
   addresses its record by `id`, or by the unique identifier when its `id` is missing or `null`.
 - Errors never repeat the target: it may be a misplaced secret.
-- Records without an `id`, such as a space's languages, have a `keyField` (`code`) in place of the
-  ID and name: targets, piped records, and result lines all use it, and an all-digit target is a key
-  like any other. Entries that share a key fail with the entries listed, to fix in the Storyblok
-  app.
+- Records without an `id`, such as a space's languages, have a `keyField`, such as a language's
+  `code`, in place of the ID and name: targets, piped records, and result lines all use it, and an
+  all-digit target is a key like any other. Entries that share a key fail with the entries listed,
+  to fix in the Storyblok app.
 
 ## Write input
 
@@ -74,9 +74,10 @@ that `generate:openapi` writes to `src/generated/mapi/resource-fields.gen.ts`.
   error; one missing from a piped record fails that record.
 - A piped `updated_at` must be the string `list` printed. Leave it out to skip the staleness check.
 - A record without an `id` is an entry of an array on a parent, such as the space's `languages`.
-  Each write reads the parent, changes that one entry, and writes the whole array back. It first
-  compares the array with the run's copy and fails the record if someone else changed it during the
-  run. Such resources have no `updated_at` and no `--force`. Their `connect` returns
+  Each write reads the parent, changes that one entry, and writes the whole array back. It fails the
+  record when its own entry changed or was removed since the run read it. A change that lands
+  between a write's read and its write is lost, so parallel writers to one parent can overwrite each
+  other. Such resources have no `updated_at` and no `--force`. Their `connect` returns
   `embeddedCollection()` from `embedded.ts`; `adr/adr-0045.md` records why.
 
 ## Safety

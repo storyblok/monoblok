@@ -37,7 +37,8 @@ its own page.
 
 ## Access
 
-The commands need a token with permission to update the space settings.
+`list` and `get` need read access to the space. `create`, `update`, and `delete` need permission to
+change the space settings.
 
 ## How the commands write
 
@@ -47,15 +48,18 @@ A space stores its languages as entries of its `languages` setting. A language h
 The default language of the space has no entry in `languages`, so `languages list` doesn’t print it,
 and the commands don’t change it. The `default_lang_name` setting of the space holds its name.
 
-Each write reads the space, changes one language, and writes the whole languages list back. The
-other languages stay as they are, and the command sends no other space settings.
+Each write reads the space, changes one language, and writes the whole `languages` array back. The
+other languages stay as they are, except that a deleted language is cleared as the fallback of the
+others. The command sends no other space settings. A change to other space settings doesn’t stop the
+write.
 
-Before each write, the command reads the languages of the space again and compares them with what
-the run read. If someone else changed the languages in between, that write fails with an error that
-starts with `The space's languages changed during this run`, and the command writes nothing for that
-language. Run the command again. A change to other space settings doesn’t stop the write. Unlike the
-`webhooks` commands, the `languages` commands have no `--force` flag, and `languages list` prints no
-`updated_at`.
+A write fails when its own language changed or was removed since the run read it, with the error
+`The language changed or was removed since this run read it. Run the command again.` The command
+writes nothing for that language. Changes someone else makes to other languages during the run are
+kept.
+
+A change that lands between a write’s read and its write is lost, so writes to one space from
+parallel jobs can overwrite each other. Run them one after another.
 
 ## Output and errors
 
@@ -68,16 +72,16 @@ Every write prints one line per language it handled:
 
 `action` is `create`, `update`, `delete`, or `skip`. A skipped language has `_skipped: true` and a
 `_reason`: `exists` (with `--if-not-exists`), `unchanged`, or `not_found` (with
-`delete --if-exists`). For a target given on the command line, a `not_found` line shows `code` as
-`null`:
+`delete --if-exists`). A `not_found` line shows the code:
 
 ```text
-{"code":null,"action":"skip","_skipped":true,"_reason":"not_found"}
+{"code":"fr","action":"skip","_skipped":true,"_reason":"not_found"}
 ```
 
 A dry run adds `_dry_run: true` and `_diff` to each line. `list` and `get` print the languages
-themselves, as in `{"code":"de","name":"German","ai_translation_code":null}`. In a terminal, they
-print a table with the columns **Code**, **Name**, **Fallback**, and **AI translation**.
+themselves, as in `{"code":"de","name":"German","ai_translation_code":"de"}`. In a terminal, `list`
+prints a table with the columns **Code**, **Name**, **Fallback**, and **AI language**, and `get`
+prints one field per row.
 
 A language that fails gets an error on stderr instead of a result line, and the command continues
 with the next one. A rejected or under-scoped access token, or a Management API out of reach, stops
@@ -156,14 +160,11 @@ The examples assume a configuration file that sets `space`.
 # List languages as a table
 storyblok languages list
 
-# Save every language as JSON Lines
+# Save every language as JSONL
 storyblok languages list > languages.jsonl
 
 # Print the language codes
 storyblok languages list | jq -r .code
-
-# Print the codes of languages without an AI translation code
-storyblok languages list | jq -r 'select(.ai_translation_code == null) | .code'
 ```
 ````
 
@@ -177,8 +178,8 @@ title: "languages get"
 description: "Prints one language of a Storyblok space."
 ---
 
-Prints one language of a Storyblok space. In a terminal, the command prints a table. Piped or
-redirected, it prints the language as one line of JSON.
+Prints one language of a Storyblok space. In a terminal, the command prints one field per row. Piped
+or redirected, it prints the language as one line of JSON.
 
 For access, output, errors, and exit codes, refer to the
 [languages overview](/docs/tooling/cli/languages).
@@ -233,15 +234,15 @@ A language has the following fields:
 | --------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `code`                | string | _Required._ The code, unique in the space. The Management API accepts letters and digits in groups of up to eight, joined by hyphens, such as `de` or `de-at`. `default` is reserved.                                                                         |
 | `name`                | string | _Required._ The name of the language.                                                                                                                                                                                                                         |
-| `ai_translation_code` | string | _Optional._ The AI translation code.                                                                                                                                                                                                                          |
+| `ai_translation_code` | string | _Optional._ The language AI translation uses, shown as **AI translation language** in the space settings. Without one, the Management API derives it from `code`, such as `de` for `de-at`.                                                                   |
 | `fallback_lang`       | string | _Optional._ The code of another language of the space. This language shows the values of the fallback language when it has no value of its own. The fallback language can’t have a fallback itself, and a language can’t use itself as its fallback language. |
 
 The command fails without writing on a code the space has, with the error
 `A language with this code exists.` Pass `--if-not-exists` to skip that language instead.
 
 The number of languages a space can have depends on the plan, and the default language counts as
-one. A space has at most 200 languages. Past the limit, the Management API rejects the write with
-`422`.
+one. A space has at most 200 languages. Past the plan’s limit, the Management API rejects the write
+with `422`, unless the plan allows additional languages.
 
 For access, output, errors, and exit codes, refer to the
 [languages overview](/docs/tooling/cli/languages).
@@ -261,13 +262,13 @@ storyblok languages create - [flags]
 
 ## Flags
 
-| Flag              | Type    | Description                                                                                                                                              |
-| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--space`, `-s`   | integer | _Required._ The ID of the Storyblok space to create languages in.                                                                                        |
-| `--set`           | string  | _Optional._ Set a field as `<field>=<value>`. Repeat the flag for each field. The fields are `code`, `name`, `ai_translation_code`, and `fallback_lang`. |
-| `--data`          | string  | _Optional._ Fields as a JSON object. With `-`, the command applies them to each language from stdin. `--set` takes precedence over `--data`.             |
-| `--if-not-exists` | boolean | _Optional._ Skip a language whose code exists in the space, so the command can run again without failing. The existing language keeps its settings.      |
-| `--dry-run`, `-d` | boolean | _Optional._ Validate the languages and print the result lines, without creating anything.                                                                |
+| Flag              | Type    | Description                                                                                                                                                                                     |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--space`, `-s`   | integer | _Required._ The ID of the Storyblok space to create languages in.                                                                                                                               |
+| `--set`           | string  | _Optional._ Set a field as `<field>=<value>`. Repeat the flag for each field. The fields are `code`, `name`, `ai_translation_code`, and `fallback_lang`.                                        |
+| `--data`          | string  | _Optional._ Fields as a JSON object. With `-`, the command applies them to each language from stdin. `--set` takes precedence over `--data`.                                                    |
+| `--if-not-exists` | boolean | _Optional._ Skip a language whose code exists in the space, so the command can run again without failing. The existing language keeps its settings.                                             |
+| `--dry-run`, `-d` | boolean | _Optional._ Check required fields and existing codes and print the result lines, without creating anything. The Management API’s own checks, such as the code format, run only on a real write. |
 
 ## Examples
 
@@ -285,13 +286,16 @@ storyblok languages create --if-not-exists \
 storyblok languages create \
   --set code=de-at --set name="Austrian German" --set fallback_lang=de
 
-# Validate a language without creating it
+# Show what creating a language would do
 storyblok languages create --dry-run --set code=fr --set name=French
 
 # Copy every language to another space
 storyblok languages list --space 12345 \
   | storyblok languages create --if-not-exists --space 67890 -
 ```
+
+The copy fails with `422` when the source lists a language before its fallback. Run the same command
+again: `--if-not-exists` skips the languages already copied and creates the rest.
 
 `--if-not-exists` leaves an existing language unchanged, even if its name differs. To bring
 languages to the same settings on every run, follow it with `languages update`:
@@ -317,8 +321,13 @@ command skips a language when nothing would change and prints one result line pe
 record leaves out stay as they are.
 
 A record from stdin addresses its language by `code`. The fields are the same as in
-[`languages create`](/docs/tooling/cli/languages/create). The command refuses to change a code to
-one the space has.
+[`languages create`](/docs/tooling/cli/languages/create). The command can’t change a code. It fails
+with the error
+`A language's code can't be changed here: the stories' translated values would stay under the old code. Change it in the space settings in the Storyblok app.`
+
+If you save the languages with `languages list > languages.jsonl`, edit a language in the Storyblok
+app, and then run `languages update - < languages.jsonl`, the command undoes that edit. Run
+`languages update --dry-run -` first: the diff shows changes the file would undo.
 
 For access, output, errors, and exit codes, refer to the
 [languages overview](/docs/tooling/cli/languages).
@@ -338,20 +347,20 @@ storyblok languages update - [flags]
 
 ## Flags
 
-| Flag              | Type    | Description                                                                                                                                              |
-| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--space`, `-s`   | integer | _Required._ The ID of the Storyblok space the languages are in.                                                                                          |
-| `--set`           | string  | _Optional._ Set a field as `<field>=<value>`. Repeat the flag for each field. The fields are `code`, `name`, `ai_translation_code`, and `fallback_lang`. |
-| `--unset`         | string  | _Optional._ Clear a field. Repeat the flag for each field. You can clear `ai_translation_code` and `fallback_lang`.                                      |
-| `--data`          | string  | _Optional._ Fields as a JSON object, merged into the language as a JSON Merge Patch. `--set` and `--unset` take precedence.                              |
-| `--dry-run`, `-d` | boolean | _Optional._ Validate the changes and print what would change, without writing them.                                                                      |
+| Flag              | Type    | Description                                                                                                                                                                              |
+| ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--space`, `-s`   | integer | _Required._ The ID of the Storyblok space the languages are in.                                                                                                                          |
+| `--set`           | string  | _Optional._ Set a field as `<field>=<value>`. Repeat the flag for each field. The fields are `code`, `name`, `ai_translation_code`, and `fallback_lang`.                                 |
+| `--unset`         | string  | _Optional._ Clear a field. Repeat the flag for each field. You can clear `fallback_lang`. `--unset ai_translation_code` resets it to the value the Management API derives from the code. |
+| `--data`          | string  | _Optional._ Fields as a JSON object, merged into the language as a JSON Merge Patch. `--set` and `--unset` take precedence.                                                              |
+| `--dry-run`, `-d` | boolean | _Optional._ Check required fields and print what would change, as `_diff`, without writing the changes. The Management API’s own checks run only on a real write.                        |
 
 ## Examples
 
 The examples assume a configuration file that sets `space`.
 
 ```bash
-# Rename a language
+# Change a language's name
 storyblok languages update de --set name=Deutsch
 
 # Let Austrian German fall back to German
@@ -378,7 +387,8 @@ description: "Deletes languages from a Storyblok space."
 Deletes a language from a Storyblok space, or one language per JSON object read from stdin. In a
 terminal, the command asks for confirmation. Without a terminal, and with `-`, pass `--yes`.
 
-Deleting a language doesn’t delete its translated values from the stories.
+Deleting a language doesn’t delete its translated values from the stories. Languages that fall back
+to the deleted language lose their fallback.
 
 Pass `--if-exists` to skip a language the space doesn’t have, so the command can run again without
 failing.
@@ -413,10 +423,10 @@ storyblok languages delete - --yes [flags]
 The examples assume a configuration file that sets `space`.
 
 ```bash
-# Delete a language, after confirming
+# Delete a language, after a prompt
 storyblok languages delete de
 
-# Delete a language in CI, succeeding even if an earlier run deleted it
+# Delete a language if it exists, so reruns pass
 storyblok languages delete de --yes --if-exists
 
 # Delete every language in a file

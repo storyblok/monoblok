@@ -554,6 +554,43 @@ describe("migrations rollback command for content migration runs", () => {
       expect(journalEntries().at(-1)).toHaveProperty("undoneAt");
     });
 
+    it("should leave the stories of a release whose state couldn't be checked as they are, and keep the run open", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(storyWithCard());
+      space.hasReleaseVersion(7, 1, storyWithCard().content);
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.writes.length = 0;
+      server.use(
+        http.get(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/releases/:id`, () =>
+          HttpResponse.json({ error: "Unavailable" }, { status: 503 }),
+        ),
+      );
+
+      await run("rollback");
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      expect(journalEntries().at(-1)).not.toHaveProperty("undoneAt");
+    });
+
+    it("should restore a pending release's version of a story that two deployed releases held", async () => {
+      space.hasReleases(
+        summer,
+        { id: 8, name: "Spring campaign", released: false },
+        { id: 9, name: "Autumn campaign", released: false },
+      );
+      space.hasStories(storyWithCard());
+      for (const release of [7, 8, 9]) space.hasReleaseVersion(release, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.deploysRelease(8);
+
+      await run("rollback");
+
+      expect(space.releaseContent(9, 1)).toEqual(pageWith(releaseCard));
+    });
+
     it("should refuse while a covered release holds a story the run changed that it didn't hold at the run", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       space.hasStories(

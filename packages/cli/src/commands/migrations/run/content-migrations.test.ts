@@ -2428,6 +2428,23 @@ describe("migrations run command with migration functions and --releases", () =>
     expect(space.story(3)?.content).toEqual(pageWith());
   });
 
+  it("should leave the stories of a release whose state couldn't be checked as they are", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await apply("--releases", "all");
+    space.writes.length = 0;
+    space.deploysRelease(7);
+    server.use(
+      http.get(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/releases/:id`, () =>
+        HttpResponse.json({ error: "Unavailable" }, { status: 503 }),
+      ),
+    );
+
+    await rollBack();
+
+    expect(space.writes.map((write) => write.id)).not.toContain(1);
+    expect(process.exitCode).toBe(2);
+  });
+
   it("should restore the stories of a release deleted since the run, but not its versions of them", async () => {
     await apply("--releases", "all");
     space.writes.length = 0;

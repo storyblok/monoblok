@@ -115,18 +115,18 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       knowsHeldStories: rollbackData.releases !== undefined,
       allow: Boolean(allowPendingReleases),
     });
-    const targets = restoreTargets(
+    const { targets, unchecked } = restoreTargets(
       rollbackData.stories,
       ({ storyId, releaseId }) => ({ story: storyId, release: releaseId }),
       releases,
     );
 
     const rollbackSummary = {
-      total: targets.length,
+      total: rollbackData.stories.length,
       succeeded: 0,
-      failed: 0,
+      failed: unchecked,
       /** Story versions with nothing to restore, left out with a warning. */
-      skipped: rollbackData.stories.length - targets.length,
+      skipped: rollbackData.stories.length - targets.length - unchecked,
     };
 
     // Restore each story to its original state

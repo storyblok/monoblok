@@ -351,9 +351,9 @@ async function runMigrationFunctions(
       break;
     }
   }
-  // A rollback checks what became of these releases, so a run that stopped
-  // records the ones it got to.
-  if (!options.dryRun && coverage.length > 0) {
+  // A run that stopped may not have listed every story a release holds, and
+  // a rollback would take the rest for stories added to the release since.
+  if (!options.dryRun && !fatalError && coverage.length > 0) {
     await saveRollbackReleases({
       space: options.space,
       path: options.path,

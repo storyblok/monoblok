@@ -64,8 +64,9 @@ depends on what became of each release since the run:
   story back and warns with the story IDs.
 - **Deleted:** The command doesn't restore the release's versions and warns with the story IDs. It
   restores the main content as usual.
-- **Unknown:** If the release check fails, the command doesn't restore the release's versions and
-  warns.
+- **Unknown:** If the release check fails, the command doesn't roll back the stories the release
+  held, since it may have been deployed. It warns, exits with an error, and keeps the run open, so
+  running the command again rolls them back.
 
 The command refuses to roll back (exit code 2) when a covered release that is still pending now
 holds a story whose main content the run changed but that the release didn't hold at the run. An

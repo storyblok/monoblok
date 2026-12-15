@@ -192,10 +192,11 @@ export function createRemoteSpace(server: SetupServerApi) {
       jsExports.set(file, migrate);
       vol.fromJSON({ [`${MIGRATIONS_DIRECTORY}/${file}`]: "export default () => {};" });
     },
-    hasRollbackFile(name: string, ...stories: Record<string, unknown>[]) {
+    /** A rollback file with these lines; a string is written as it is. */
+    hasRollbackFile(name: string, ...stories: (Record<string, unknown> | string)[]) {
       vol.fromJSON({
         [`${MIGRATIONS_DIRECTORY}/rollbacks/${name}.jsonl`]: stories
-          .map((story) => JSON.stringify(story))
+          .map((story) => (typeof story === "string" ? story : JSON.stringify(story)))
           .join("\n"),
       });
     },

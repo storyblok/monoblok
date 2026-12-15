@@ -37,6 +37,7 @@ type ReleaseLine = Omit<RollbackDataStory, "storyId" | "releaseId"> & {
 
 /** The last line of a rollback file of a run with `--releases`. */
 type ReleasesLine = { releases: ReleaseCoverage[] };
+const RELEASES_LINE_START = '{"releases":';
 
 function rollbackFilePath(
   space: string,
@@ -228,7 +229,7 @@ export async function listRollbackFiles({
       // Files renamed by hand lose the timestamp the run wrote; they sort first.
       const lines = (await readFile(join(directory, file), "utf-8"))
         .split("\n")
-        .filter((line) => line && !isReleasesLine(JSON.parse(line)));
+        .filter((line) => line && !line.startsWith(RELEASES_LINE_START));
       return {
         name,
         createdAt: new Date(Number.isFinite(timestamp) ? timestamp : 0),

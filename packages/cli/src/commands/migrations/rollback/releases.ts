@@ -13,8 +13,11 @@ import {
 
 export type CoveredReleases = {
   state: (release: number) => ReleaseState;
-  /** The covered releases deployed since the run that held `story`, replacing its content. */
-  replacing: (story: number) => NamedRelease[];
+  /**
+   * The covered releases that held `story`: those deployed since the run,
+   * which replaced its content, and those whose state is unknown, which may have.
+   */
+  replacing: (story: number) => { deployed: NamedRelease[]; unknown: number[] };
 };
 
 /**
@@ -80,11 +83,17 @@ export async function resolveCoveredReleases(
   });
   return {
     state: (release) => states.get(release) ?? unknownState(),
-    replacing: (story) =>
-      coverage.flatMap(({ id, stories }) => {
+    replacing: (story) => {
+      const deployed: NamedRelease[] = [];
+      const unknown: number[] = [];
+      for (const { id, stories } of coverage) {
+        if (!stories.includes(story)) continue;
         const state = states.get(id);
-        return stories.includes(story) && state?.state === "deployed" ? [state.release] : [];
-      }),
+        if (state?.state === "deployed") deployed.push(state.release);
+        if (state?.state === "unknown") unknown.push(id);
+      }
+      return { deployed, unknown };
+    },
   };
 }
 
@@ -93,36 +102,50 @@ export async function resolveCoveredReleases(
  * version to the release, and the main version to the story. Deploying a
  * release replaced the content of the stories it held with its version, so
  * that version is restored to the story instead, and the main version is left
- * as the release deployed it. Versions of releases deleted since the run, or
- * whose state is unknown, are left out.
+ * as the release deployed it. Versions of releases deleted since the run are
+ * left out. So are the versions of stories a release whose state is unknown
+ * held, counted as `unchecked`, since a later rollback can still restore them.
  */
 export function restoreTargets<T>(
   versions: readonly T[],
   versionOf: (version: T) => { story: number; release?: number },
   releases: CoveredReleases,
-): { version: T; release?: number }[] {
+): { targets: { version: T; release?: number }[]; unchecked: number } {
   const ui = getUI();
-  const skipped = new Map<number, number[]>();
+  const gone = new Map<number, number[]>();
+  const unchecked = new Map<number, Set<number>>();
   const restoredFromDeployed = new Map<number, NamedRelease>();
   const deployedTwice = new Set<number>();
+  let uncheckedVersions = 0;
   const targets = versions.flatMap((version): { version: T; release?: number }[] => {
     const { story, release } = versionOf(version);
+    const state = release === undefined ? undefined : releases.state(release);
+    if (state?.state === "pending") return [{ version, release }];
+    if (release !== undefined && state?.state === "gone") {
+      gone.set(release, [...(gone.get(release) ?? []), story]);
+      return [];
+    }
+    // The main version, or the version of a deployed release or one whose
+    // state is unknown: each depends on which release replaced the story's content.
     const replacing = releases.replacing(story);
-    if (replacing.length > 1) {
+    const unknown = [
+      ...(release !== undefined && state?.state === "unknown" ? [release] : []),
+      ...replacing.unknown,
+    ];
+    if (unknown.length > 0) {
+      for (const id of unknown) unchecked.set(id, (unchecked.get(id) ?? new Set()).add(story));
+      uncheckedVersions++;
+      return [];
+    }
+    if (replacing.deployed.length > 1) {
       deployedTwice.add(story);
       return [];
     }
-    if (release === undefined) {
-      return replacing.length === 0 ? [{ version }] : [];
-    }
-    const state = releases.state(release);
-    if (state.state === "pending") return [{ version, release }];
-    if (state.state === "deployed") {
+    if (state?.state === "deployed") {
       restoredFromDeployed.set(state.release.id, state.release);
       return [{ version }];
     }
-    skipped.set(release, [...(skipped.get(release) ?? []), story]);
-    return [];
+    return replacing.deployed.length === 0 ? [{ version }] : [];
   });
 
   for (const release of restoredFromDeployed.values()) {
@@ -135,14 +158,15 @@ export function restoreTargets<T>(
       `More than one release the run migrated held ${plural(deployedTwice.size, "story", "stories")} and was deployed since the run, so which content to restore is unclear and ${deployedTwice.size === 1 ? "it was" : "they were"} not rolled back. Story ids: ${[...deployedTwice].join(", ")}`,
     );
   }
-  for (const [release, stories] of skipped) {
-    const reason =
-      releases.state(release).state === "gone"
-        ? `Release ${release} no longer exists`
-        : `Whether release ${release} is still pending could not be checked`;
+  for (const [release, stories] of gone) {
     ui.warn(
-      `${reason}, so the run's changes to its content were not rolled back. Story ids: ${stories.join(", ")}`,
+      `Release ${release} no longer exists, so the run's changes to its content were not rolled back. Story ids: ${stories.join(", ")}`,
     );
   }
-  return targets;
+  for (const [release, stories] of unchecked) {
+    ui.warn(
+      `Whether release ${release} is still pending could not be checked, so the stories it held were not rolled back. Story ids: ${[...stories].join(", ")}`,
+    );
+  }
+  return { targets, unchecked: uncheckedVersions };
 }

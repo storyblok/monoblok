@@ -119,7 +119,8 @@ export async function rollbackContentMigrationRun({
     knowsHeldStories: true,
     allow: allowPendingReleases,
   });
-  const restorable = restoreTargets(plan.inverse, (entry) => entry, releases).map(
+  const { targets, unchecked } = restoreTargets(plan.inverse, (entry) => entry, releases);
+  const restorable = targets.map(
     ({ version: { release: _, ...entry }, release }): StoryInverse =>
       release === undefined ? entry : { ...entry, release },
   );
@@ -345,7 +346,7 @@ export async function rollbackContentMigrationRun({
   // still reaches them. So does a failed republish, so a later rollback
   // publishes the restored draft once the space accepts it.
   const inverse = currentInverse();
-  const complete = failed === 0 && kept.length === 0 && stillLive.size === 0;
+  const complete = failed === 0 && unchecked === 0 && kept.length === 0 && stillLive.size === 0;
   const now = new Date().toISOString();
   if (complete) {
     await journal.record({ ...plan.run, undoneAt: plan.run.undoneAt ?? now }, inverse);
@@ -373,6 +374,8 @@ export async function rollbackContentMigrationRun({
         : `The run is only partly rolled back: ${plural(keptBlocks, "block was", "blocks were")} changed since the run and left as ${keptBlocks === 1 ? "it is" : "they are"}. Run "storyblok migrations rollback ${id} --force" to overwrite ${keptBlocks === 1 ? "it" : "them"}.`),
     failed > 0 &&
       `${plural(failed, "story", "stories")} could not be rolled back. See the warnings above. If the schema changed since the run, push the schema as it was before the run first, then run "storyblok migrations rollback ${id}" again.`,
+    unchecked > 0 &&
+      `${plural(unchecked, "story version was", "story versions were")} not rolled back, because whether the releases holding them were deployed could not be checked. See the warnings above, then run "storyblok migrations rollback ${id}" again.`,
     stillLive.size > 0 &&
       `${plural(stillLive.size, "story still publishes", "stories still publish")} the content the run published, because publishing the restored draft failed: ${stillLiveSlugs.join(", ")}. Push the schema as it was before the run, then run "storyblok migrations rollback ${id}" again to publish the restored ${stillLive.size === 1 ? "draft" : "drafts"}.`,
   ].filter(Boolean);

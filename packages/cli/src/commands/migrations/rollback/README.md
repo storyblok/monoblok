@@ -40,12 +40,15 @@ This will rollback the specified migration file:
 
 ## Options
 
-| Option                     | Description                                              | Default                 |
-| -------------------------- | -------------------------------------------------------- | ----------------------- |
-| `-s, --space <space>`      | (Required) The ID of the space to rollback migrations in | -                       |
-| `--force`                  | Overwrite blocks changed since a content migration run   | `false`                 |
-| `--allow-pending-releases` | Roll back while releases are pending                     | `false`                 |
-| `-p, --path <path>`        | Custom path to read migration files from                 | `.storyblok/migrations` |
+| Option                     | Description                                                      | Default                 |
+| -------------------------- | ---------------------------------------------------------------- | ----------------------- |
+| `-s, --space <space>`      | (Required) The ID of the space to rollback migrations in         | -                       |
+| `--force`                  | Overwrite blocks changed since a content migration run           | `false`                 |
+| `--allow-pending-releases` | Roll back while releases are pending that the run didn't migrate | `false`                 |
+| `-p, --path <path>`        | Custom path to read migration files from                         | `.storyblok/migrations` |
+
+A run made with `--releases` also restores the content of those releases. The command skips a
+release that was deployed or deleted since the run, and a story the release no longer holds.
 
 ## Examples
 

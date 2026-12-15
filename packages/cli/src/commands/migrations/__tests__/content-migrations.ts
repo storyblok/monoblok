@@ -23,7 +23,13 @@ export type RemoteStory = {
   content: Record<string, unknown>;
 };
 
-export type StoryWrite = { id: number; content: Record<string, unknown>; publish: boolean };
+export type StoryWrite = {
+  id: number;
+  content: Record<string, unknown>;
+  publish: boolean;
+  /** Set for a write to a release's version of the story. */
+  release?: number;
+};
 
 function componentsIn(value: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(value)) {
@@ -53,6 +59,10 @@ export const storyWithCard = (overrides: Partial<RemoteStory> = {}): RemoteStory
 /** A space as the API holds it: a write changes what a later read returns. */
 export function createRemoteSpace(server: SetupServerApi) {
   const stories = new Map<number, RemoteStory>();
+  /** Each pending release's version of the stories it holds, by release id. */
+  const releaseContents = new Map<number, Map<number, Record<string, unknown>>>();
+  const releasesHolding = (id: number) =>
+    [...releaseContents].filter(([, held]) => held.has(id)).map(([release]) => release);
   const writes: StoryWrite[] = [];
   /** The ids of the stories read one by one, in the order the reads arrived. */
   const reads: number[] = [];
@@ -93,6 +103,29 @@ export function createRemoteSpace(server: SetupServerApi) {
       readDelay = ms;
     },
     story: (id: number) => stories.get(id),
+    /** A release's version of a story's content, or `undefined` when the release doesn't hold it. */
+    releaseContent: (release: number, id: number) => releaseContents.get(release)?.get(id),
+    /**
+     * A pending release that holds its own version of a story, as an editor
+     * saves it in the release. Register the release with {@link hasReleases} too.
+     */
+    hasReleaseVersion(release: number, id: number, content: Record<string, unknown>) {
+      const held = releaseContents.get(release) ?? new Map<number, Record<string, unknown>>();
+      held.set(id, structuredClone(content));
+      releaseContents.set(release, held);
+    },
+    /** Deploying a release replaces each story's content with the release's version of it. */
+    deploysRelease(release: number) {
+      for (const [id, content] of releaseContents.get(release) ?? []) {
+        const story = stories.get(id);
+        if (story)
+          stories.set(id, { ...story, content, published: true, unpublished_changes: false });
+      }
+      releaseContents.delete(release);
+    },
+    removesFromRelease(release: number, id: number) {
+      releaseContents.get(release)?.delete(id);
+    },
     hasMigrations(...entries: [id: string, migration: CompiledMigration][]) {
       for (const [id, migration] of entries) {
         migrations.set(id, migration);
@@ -150,26 +183,37 @@ export function createRemoteSpace(server: SetupServerApi) {
           const params = new URL(request.url).searchParams;
           const component = params.get("contain_component");
           const startsWith = params.get("starts_with");
+          const inRelease = params.get("in_release");
           const matching = [...stories.values()].filter(
             (story) =>
               (!component || componentsIn(story.content).has(component)) &&
-              (!startsWith || story.full_slug.startsWith(startsWith)),
+              (!startsWith || story.full_slug.startsWith(startsWith)) &&
+              (!inRelease || releaseContents.get(Number(inRelease))?.has(story.id) === true),
           );
           return HttpResponse.json(
             { stories: matching.map(({ content: _content, ...rest }) => rest) },
             { headers: { Total: String(matching.length), "Per-Page": "100" } },
           );
         }),
-        http.get(`${MAPI}/stories/:id`, async ({ params }) => {
-          reads.push(Number(params.id));
+        http.get(`${MAPI}/stories/:id`, async ({ params, request }) => {
+          const id = Number(params.id);
+          reads.push(id);
           concurrency.reads++;
           concurrency.maxReads = Math.max(concurrency.maxReads, concurrency.reads);
           await delay(readDelay);
           concurrency.reads--;
-          const story = stories.get(Number(params.id));
-          return story
-            ? HttpResponse.json({ story })
-            : HttpResponse.json({ error: "Not Found" }, { status: 404 });
+          const story = stories.get(id);
+          if (!story) return HttpResponse.json({ error: "Not Found" }, { status: 404 });
+          // Like the API, a story the release doesn't hold comes back with its main content.
+          const release = new URL(request.url).searchParams.get("release_id");
+          const content = release ? releaseContents.get(Number(release))?.get(id) : undefined;
+          return HttpResponse.json({
+            story: {
+              ...story,
+              content: content ?? story.content,
+              release_ids: releasesHolding(id),
+            },
+          });
         }),
       );
     },
@@ -200,8 +244,18 @@ export function createRemoteSpace(server: SetupServerApi) {
           if (stories.get(id)?.deleted_at) {
             return HttpResponse.json({ error: "Not Found" }, { status: 404 });
           }
-          const publish = new URL(request.url).searchParams.get("publish") === "true";
+          const query = new URL(request.url).searchParams;
+          const publish = query.get("publish") === "true";
           onWrite?.(id);
+          const release = query.get("release_id");
+          if (release) {
+            writes.push({ id, content, publish, release: Number(release) });
+            // Like the API, a write adds a story the release doesn't hold yet to it.
+            const held = releaseContents.get(Number(release)) ?? new Map();
+            held.set(id, content);
+            releaseContents.set(Number(release), held);
+            return HttpResponse.json({ story: { id, ...body.story } });
+          }
           writes.push({ id, content, publish });
           const story = stories.get(id);
           if (story) {

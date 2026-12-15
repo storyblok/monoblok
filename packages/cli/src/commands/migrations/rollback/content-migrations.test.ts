@@ -436,6 +436,70 @@ describe("migrations rollback command for content migration runs", () => {
     expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
   });
 
+  describe("a run with --releases", () => {
+    const summer = { id: 7, name: "Summer campaign", released: false };
+    const releaseCard = { _uid: "card-1", component: "card", title: "Summer" };
+    const pageWith = (...body: unknown[]) => ({ _uid: "root", component: "page", body });
+
+    beforeEach(async () => {
+      space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer);
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.writes.length = 0;
+    });
+
+    it("should restore the release's version of the stories too, without --allow-pending-releases", async () => {
+      await run("rollback");
+
+      expect(process.exitCode).toBeUndefined();
+      expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
+      expect(space.releaseContent(7, 1)).toEqual(pageWith(releaseCard));
+      expect(space.writes.find((write) => write.release === 7)?.publish).toBe(false);
+    });
+
+    it("should refuse while a release the run didn't cover is pending", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasReleases(summer, { id: 8, name: "Spring campaign", released: false });
+
+      await run("rollback");
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      const output = error.mock.calls.flat().join("\n");
+      expect(output).toContain("Spring campaign (8)");
+      expect(output).not.toContain("Summer campaign (7)");
+    });
+
+    it("should leave a release deployed since the run alone and say so", async () => {
+      const warn = vi.spyOn(getUI(), "warn");
+      space.deploysRelease(7);
+      space.hasReleases({ ...summer, released: true });
+
+      await run("rollback");
+
+      expect(space.writes.filter((write) => write.release !== undefined)).toEqual([]);
+      expect(space.releaseContent(7, 1)).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        "Release 7 is no longer pending, so the run's changes to its content were not rolled back. Story ids: 1",
+      );
+    });
+
+    it("should not add a story back to a release it was removed from since the run", async () => {
+      const warn = vi.spyOn(getUI(), "warn");
+      space.removesFromRelease(7, 1);
+
+      await run("rollback");
+
+      expect(space.releaseContent(7, 1)).toBeUndefined();
+      expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
+      expect(warn).toHaveBeenCalledWith(
+        'Release "Summer campaign" (7) no longer holds 1 story the run changed in it, so there is nothing to roll back there: home',
+      );
+    });
+  });
+
   describe("content the space's schema doesn't define", () => {
     it("should warn before writing when the restored content uses a block the schema no longer defines", async () => {
       const warn = vi.spyOn(getUI(), "warn");

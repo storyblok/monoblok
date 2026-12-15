@@ -63,7 +63,8 @@ This will run migrations for the specified component:
 | `--starts-with <path>`     | Filter stories by path (e.g., `--starts-with="/en/blog/"`)                                                                                                                                      | -                       |
 | `--schema <entry-file>`    | Check the named content migration against this schema entry file instead of its `.before.ts` snapshot                                                                                           | -                       |
 | `--no-validate`            | Skip checking content migrations against their `.before.ts` snapshots                                                                                                                           | -                       |
-| `--allow-pending-releases` | Run while releases are pending; the command refuses otherwise                                                                                                                                   | `false`                 |
+| `--releases <releases>`    | Also migrate the content of pending releases: `all`, or a comma-separated list of release IDs. Release content is never published                                                               | -                       |
+| `--allow-pending-releases` | Run while releases are pending that `--releases` doesn't select; the command refuses otherwise                                                                                                  | `false`                 |
 | `--publish <publish>`      | Publication mode: `all` (publish all stories), `published` (only publish stories that were already published), or `published-with-changes` (only publish stories that have unpublished changes) | -                       |
 | `-p, --path <path>`        | Custom path to read migration files from                                                                                                                                                        | `.storyblok/migrations` |
 
@@ -123,7 +124,13 @@ storyblok migrations run --space 12345 --starts-with "/en/blog/"
 storyblok migrations run --space 12345 --query "[highlighted][in]=true"
 ```
 
-10. Run migrations from a different space (cross-space workflow):
+10. Run migrations on the main content and the content of every pending release:
+
+```bash
+storyblok migrations run --space 12345 --releases all
+```
+
+11. Run migrations from a different space (cross-space workflow):
 
 ```bash
 # Generate migrations against your DEV space
@@ -189,4 +196,6 @@ They are still applied, and the command names them so you can regenerate them.
   `--starts-with` or `--query`, or one that left stories refused, unread, or unwritten, is recorded
   as partial
 - The command refuses to run while a release is pending, since deploying the release overwrites the
-  migrated stories
+  migrated stories. Pass `--releases` to migrate the content of pending releases in the same run. It
+  writes a release's content only for stories the release holds, never publishes it, and records it
+  for `migrations rollback`. `--query` matches the main content of a story, not its release content

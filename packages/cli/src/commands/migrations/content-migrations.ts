@@ -192,14 +192,34 @@ export async function pendingContentMigrations(
   );
 }
 
-export function toStoryForMigration(story: Story): StoryForMigration {
+export function toStoryForMigration(story: Story, release?: number): StoryForMigration {
   return {
     id: story.id,
     slug: story.full_slug ?? story.slug ?? String(story.id),
     content: story.content,
     published: story.published,
     unpublished_changes: story.unpublished_changes,
+    ...(release === undefined ? {} : { release }),
   };
+}
+
+/** A pending release, as the commands name it. */
+export type PendingRelease = { id: number; name: string };
+
+export function releaseLabel(release: PendingRelease | number): string {
+  return typeof release === "number"
+    ? `release ${release}`
+    : `release "${release.name}" (${release.id})`;
+}
+
+/** A story's slug, followed by the release when the version is a release's. */
+export function storyVersionLabel(
+  story: { slug: string; release?: number },
+  releases: readonly PendingRelease[],
+): string {
+  if (story.release === undefined) return story.slug;
+  const release = releases.find(({ id }) => id === story.release);
+  return `${story.slug} in ${releaseLabel(release ?? story.release)}`;
 }
 
 /**
@@ -229,12 +249,17 @@ function holdsWrite(
 /**
  * Reads and writes the stories of one command run. A content write without the
  * story's name clears it, so each write carries the name its read returned.
+ *
+ * A release's version of a story is read and written with the release's id.
+ * The API answers a read of a story the release doesn't hold with its main
+ * content, and a write to it adds the story to the release, so check
+ * {@link releaseHolds} before using what such a read returns.
  */
 export function storyAccess(space: string) {
   const names = new Map<number, string>();
   return {
-    async read(id: number): Promise<Story | undefined> {
-      const story = await fetchStory(space, id);
+    async read(id: number, release?: number): Promise<Story | undefined> {
+      const story = await fetchStory(space, id, { release });
       if (story) names.set(id, story.name);
       return story;
     },
@@ -244,17 +269,23 @@ export function storyAccess(space: string) {
      * gets no response may still have landed, so the story is read back before
      * the write is repeated; writing the same content again is harmless.
      */
-    async write(id: number, content: Record<string, unknown>, publish: boolean): Promise<void> {
+    async write(
+      id: number,
+      content: Record<string, unknown>,
+      publish: boolean,
+      release?: number,
+    ): Promise<void> {
       for (let attempt = 0; ; attempt++) {
         try {
           await updateStory(space, id, {
             story: { content, name: names.get(id) },
             force_update: "1",
             ...(publish ? { publish: 1 } : {}),
+            ...(release === undefined ? {} : { release_id: release }),
           });
           return;
         } catch (maybeError) {
-          const story = await fetchStory(space, id).catch(() => undefined);
+          const story = await fetchStory(space, id, { release }).catch(() => undefined);
           if (holdsWrite(story, content, publish)) return;
           const draftSaved = holdsWrite(story, content, false);
           if (isAnswered(maybeError) || attempt >= WRITE_RETRIES) {
@@ -270,6 +301,11 @@ export function storyAccess(space: string) {
 }
 
 export type StoryAccess = ReturnType<typeof storyAccess>;
+
+/** Whether a story read with a release's id holds content in that release. */
+export function releaseHolds(story: Story, release: number): boolean {
+  return story.release_ids?.includes(release) === true;
+}
 
 /** The engine's errors are about the user's migrations or journal, not a CLI failure. */
 export function toMigrationCommandError(error: unknown): Error {
@@ -292,6 +328,41 @@ async function fetchReleases(space: string) {
   }
 }
 
+/** The pending releases `--releases` selects: every one, or the ones with these ids. */
+export type ReleaseSelection = "all" | number[];
+
+const RELEASE_ID = /^\d+$/;
+
+/** Parses `--releases`: `all`, or a comma-separated list of release ids. */
+export function parseReleaseSelection(value: string): ReleaseSelection {
+  if (value.trim() === "all") return "all";
+  const ids = value.split(",").map((id) => id.trim());
+  if (ids.length === 0 || !ids.every((id) => RELEASE_ID.test(id))) {
+    throw new CommandError(
+      `Invalid --releases "${value}". Use "all" or a comma-separated list of release ids, for example --releases 123,456.`,
+    );
+  }
+  return [...new Set(ids.map(Number))];
+}
+
+function selectReleases(
+  space: string,
+  pending: readonly PendingRelease[],
+  selection: ReleaseSelection,
+): PendingRelease[] {
+  if (selection === "all") return [...pending];
+  const unknown = selection.filter((id) => !pending.some((release) => release.id === id));
+  if (unknown.length > 0) {
+    const list = pending.map((release) => `  - ${release.name} (${release.id})`).join("\n");
+    throw new CommandError(
+      `${unknown.length === 1 ? `Release ${unknown[0]} isn't` : `Releases ${unknown.join(", ")} aren't`} pending in space ${space}. ${
+        pending.length === 0 ? "The space has no pending releases." : `Pending releases:\n${list}`
+      }`,
+    );
+  }
+  return pending.filter((release) => selection.includes(release.id));
+}
+
 /**
  * Content in a release is stored apart from the story, so a run cannot change
  * it, and deploying the release later replaces the story the run wrote.
@@ -300,45 +371,93 @@ async function fetchReleases(space: string) {
  * is a warning rather than a reason to stop.
  */
 const RELEASE_CONSEQUENCES = {
-  run: { subject: "This run doesn't change", object: "the stories it writes" },
-  rollback: { subject: "This rollback doesn't restore", object: "the stories it restores" },
+  run: {
+    subject: "This run doesn't change",
+    object: "the stories it writes",
+    remedy: (it: string) => `pass --releases to migrate ${it} content too`,
+  },
+  rollback: {
+    subject: "This rollback doesn't restore",
+    object: "the stories it restores",
+    remedy: undefined,
+  },
 } as const;
 
+export type GuardPendingReleasesOptions = {
+  command: keyof typeof RELEASE_CONSEQUENCES;
+  allow?: boolean;
+  warnOnly?: boolean;
+  /** The releases `--releases` selects, which a run migrates and so needs no guard for. */
+  select?: ReleaseSelection;
+  /** Releases whose content the command handles, such as those a rolled back run migrated. */
+  covered?: readonly number[];
+};
+
+export type PendingReleasesGuard = {
+  /** The pending releases `select` names. */
+  selected: PendingRelease[];
+  /** Every pending release; absent when they couldn't be checked. */
+  pending?: PendingRelease[];
+};
+
+/**
+ * Refuses, or warns about, pending releases whose content the command leaves
+ * as it is.
+ */
 export async function guardPendingReleases(
   space: string,
-  options: { command: keyof typeof RELEASE_CONSEQUENCES; allow?: boolean; warnOnly?: boolean },
-): Promise<void> {
-  const { subject, object } = RELEASE_CONSEQUENCES[options.command];
+  options: GuardPendingReleasesOptions,
+): Promise<PendingReleasesGuard> {
+  const { subject, object, remedy } = RELEASE_CONSEQUENCES[options.command];
   const proceedAnyway = options.allow || options.warnOnly;
   let releases: Awaited<ReturnType<typeof fetchReleases>>;
   try {
     releases = await fetchReleases(space);
   } catch (maybeError) {
-    if (!proceedAnyway) {
+    // Without the list, no release can be selected.
+    if (!proceedAnyway || options.select) {
       throw maybeError;
     }
     getUI().warn(
       `Could not check for pending releases: ${toError(maybeError).message}. Deploying a pending release overwrites ${object}.`,
     );
-    return;
+    return { selected: [] };
   }
 
-  const check = checkPendingReleases(releases, { allowPendingReleases: proceedAnyway });
+  const pendingReleases = releases.filter((release) => !release.released);
+  const selected = options.select ? selectReleases(space, pendingReleases, options.select) : [];
+  const covered = new Set([...(options.covered ?? []), ...selected.map((release) => release.id)]);
+  const check = checkPendingReleases(
+    releases.filter((release) => !covered.has(release.id)),
+    { allowPendingReleases: proceedAnyway },
+  );
+  if (options.select && pendingReleases.length === 0) {
+    getUI().info(`Space ${space} has no pending releases, so only the main content is migrated.`);
+  }
   if (check.pending.length === 0) {
-    return;
+    return { selected, pending: pendingReleases };
   }
 
   const names = check.pending.map((release) => `  - ${release.name} (${release.id})`).join("\n");
   const one = check.pending.length === 1;
-  const consequence = `${subject} release content, and deploying ${one ? "the release" : "a release"} overwrites ${object}`;
+  const releaseContent =
+    covered.size > 0
+      ? `the content of ${one ? "this release" : "these releases"}`
+      : "release content";
+  const consequence = `${subject} ${releaseContent}, and deploying ${one ? "the release" : "a release"} overwrites ${object}`;
   if (!check.proceed) {
+    const remedies = [
+      `Deploy or delete ${one ? "it" : "them"} first`,
+      ...(remedy ? [remedy(one ? "its" : "their")] : []),
+    ];
     throw new CommandError(
-      `Space ${space} has ${plural(check.pending.length, "pending release", "pending releases")}. ${consequence}:\n${names}\nDeploy or delete ${one ? "it" : "them"} first, or pass --allow-pending-releases to run anyway.`,
+      `Space ${space} has ${plural(check.pending.length, "pending release", "pending releases")}. ${consequence}:\n${names}\n${remedies.join(", ")}, or pass --allow-pending-releases to run anyway.`,
     );
   }
   getUI().warn(
     `Space ${space} has ${chalk.bold(plural(check.pending.length, "pending release", "pending releases"))}. ${consequence}:\n${names}`,
   );
+  return { selected, pending: pendingReleases };
 }
 
 /**

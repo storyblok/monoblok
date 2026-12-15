@@ -1786,6 +1786,179 @@ describe("migrations run command for content migrations", () => {
     });
   });
 
+  describe("--releases", () => {
+    const summer = { id: 7, name: "Summer campaign", released: false };
+    const spring = { id: 8, name: "Spring campaign", released: false };
+    const migratedCard = (uid = "card-1") => ({ _uid: uid, component: "card", headline: "Hi" });
+    const pageWith = (...body: unknown[]) => ({ _uid: "root", component: "page", body });
+
+    beforeEach(() => {
+      space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
+      space.canUpdateStories();
+    });
+
+    it("should migrate the main content and each pending release's version of it in one run", async () => {
+      space.hasStories(storyWithCard({ published: true }));
+      space.hasReleases(summer, spring);
+      space.hasReleaseVersion(
+        7,
+        1,
+        pageWith({ _uid: "card-1", component: "card", title: "Summer" }),
+      );
+      space.hasReleaseVersion(
+        8,
+        1,
+        pageWith({ _uid: "card-2", component: "card", title: "Spring" }),
+      );
+
+      await apply("--releases", "all", "--publish", "all");
+
+      expect(space.writes).toEqual(
+        expect.arrayContaining([
+          { id: 1, content: pageWith(migratedCard()), publish: true },
+          {
+            id: 1,
+            release: 7,
+            content: pageWith({ _uid: "card-1", component: "card", headline: "Summer" }),
+            publish: false,
+          },
+          {
+            id: 1,
+            release: 8,
+            content: pageWith({ _uid: "card-2", component: "card", headline: "Spring" }),
+            publish: false,
+          },
+        ]),
+      );
+      expect(space.writes).toHaveLength(3);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it("should migrate a story whose block only its release version holds", async () => {
+      space.hasStories(storyWithCard({ content: pageWith() }));
+      space.hasReleases(summer);
+      space.hasReleaseVersion(7, 1, pageWith({ _uid: "card-1", component: "card", title: "Hi" }));
+
+      await apply("--releases", "7");
+
+      expect(space.writes).toEqual([
+        { id: 1, release: 7, content: pageWith(migratedCard()), publish: false },
+      ]);
+    });
+
+    it("should not add a story to a release that doesn't hold it", async () => {
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer);
+      space.hasReleaseVersion(7, 2, pageWith());
+
+      await apply("--releases", "all");
+
+      expect(space.writes).toEqual([{ id: 1, content: pageWith(migratedCard()), publish: false }]);
+      expect(space.releaseContent(7, 1)).toBeUndefined();
+    });
+
+    it("should record the releases the run covered", async () => {
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer);
+      space.hasReleaseVersion(7, 1, pageWith({ _uid: "card-1", component: "card", title: "Hi" }));
+
+      await apply("--releases", "all");
+
+      expect(journalEntries()).toEqual([
+        expect.objectContaining({ migration: "0001-rename-card-title", releases: [7], stories: 2 }),
+      ]);
+    });
+
+    it("should report the changes per release on a dry run and write nothing", async () => {
+      const info = vi.spyOn(getUI(), "info");
+      const list = vi.spyOn(getUI(), "list");
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer);
+      space.hasReleaseVersion(7, 1, pageWith({ _uid: "card-1", component: "card", title: "Hi" }));
+
+      await apply("--releases", "all", "--dry-run");
+
+      expect(space.writes).toEqual([]);
+      expect(info).toHaveBeenCalledWith(
+        '0001-rename-card-title: would change 1 story (1 block), and 1 story (1 block) in release "Summer campaign" (7).',
+      );
+      expect(list).toHaveBeenCalledWith([
+        "home: 1 block",
+        'home in release "Summer campaign" (7): 1 block',
+      ]);
+    });
+
+    it("should refuse while a release it doesn't select is pending, naming only that release", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer, spring);
+
+      await apply("--releases", "7");
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      const output = error.mock.calls.flat().join("\n");
+      expect(output).toContain("Spring campaign (8)");
+      expect(output).not.toContain("Summer campaign (7)");
+      expect(output).toContain("pass --releases");
+    });
+
+    it("should run with the releases it doesn't select when --allow-pending-releases is passed", async () => {
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer, spring);
+      space.hasReleaseVersion(7, 1, pageWith({ _uid: "card-1", component: "card", title: "Hi" }));
+      space.hasReleaseVersion(8, 1, pageWith({ _uid: "card-1", component: "card", title: "Hi" }));
+
+      await apply("--releases", "7", "--allow-pending-releases");
+
+      expect(space.writes.map((write) => write.release)).toEqual([undefined, 7]);
+    });
+
+    it.each([
+      ["a release that isn't pending", "8", "Release 8 isn't pending in space"],
+      ["a value that isn't a release id", "summer", 'Invalid --releases "summer"'],
+    ])("should refuse %s before writing anything", async (_, value, message) => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer, { ...spring, released: true });
+
+      await apply("--releases", value);
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      expect(error.mock.calls.flat().join("\n")).toContain(message);
+    });
+
+    it("should migrate the main content when no release is pending", async () => {
+      const info = vi.spyOn(getUI(), "info");
+      space.hasStories(storyWithCard());
+
+      await apply("--releases", "all");
+
+      expect(space.writes).toEqual([{ id: 1, content: pageWith(migratedCard()), publish: false }]);
+      expect(info).toHaveBeenCalledWith(
+        `Space ${DEFAULT_SPACE} has no pending releases, so only the main content is migrated.`,
+      );
+    });
+
+    it("should keep the release's content migrated once the release is deployed", async () => {
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer);
+      space.hasReleaseVersion(
+        7,
+        1,
+        pageWith({ _uid: "card-1", component: "card", title: "Later" }),
+      );
+
+      await apply("--releases", "all");
+      space.deploysRelease(7);
+
+      expect(space.story(1)?.content).toEqual(
+        pageWith({ _uid: "card-1", component: "card", headline: "Later" }),
+      );
+    });
+  });
+
   describe("pending releases", () => {
     it("should refuse to run while a release is pending and name it", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -2111,5 +2284,111 @@ describe("migrations run command with migration functions and content migrations
 
     expect(space.writes).toEqual([]);
     expect(process.exitCode).toBe(2);
+  });
+});
+
+describe("migrations run command with migration functions and --releases", () => {
+  let space: ReturnType<typeof createRemoteSpace>;
+  const summer = { id: 7, name: "Summer campaign", released: false };
+  const pageWith = (...body: unknown[]) => ({ _uid: "root", component: "page", body });
+  const releaseCard = { _uid: "card-1", component: "card", title: "Summer" };
+
+  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  afterEach(() => {
+    server.resetHandlers();
+    vi.restoreAllMocks();
+  });
+  afterAll(() => server.close());
+
+  beforeEach(() => {
+    schemaModule = {};
+    snapshotModules = {};
+    space = createRemoteSpace(server);
+    space.canUpdateStories();
+    space.hasMigrationFunction("card.js", (block) => ({ ...block, migrated: true }));
+    space.hasStories(
+      storyWithCard({ published: true }),
+      storyWithCard({ id: 2, slug: "about", full_slug: "about", content: pageWith() }),
+    );
+    space.hasReleases(summer);
+    space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+    space.hasReleaseVersion(7, 2, pageWith());
+  });
+
+  const rollbackFile = () =>
+    Object.keys(vol.toJSON())
+      .find((file) => file.endsWith(".jsonl"))
+      ?.split("/")
+      .pop();
+
+  it("should apply the migration functions to the release's version of the stories, never publishing it", async () => {
+    await apply("--releases", "all", "--publish", "all");
+
+    expect(space.writes).toEqual([
+      {
+        id: 1,
+        content: pageWith({ _uid: "card-1", component: "card", title: "Hi", migrated: true }),
+        publish: true,
+      },
+      { id: 1, release: 7, content: pageWith({ ...releaseCard, migrated: true }), publish: false },
+    ]);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("should summarize each release on its own", async () => {
+    const info = vi.spyOn(getUI(), "info");
+
+    await apply("--releases", "all", "--dry-run");
+
+    expect(space.writes).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      'Release "Summer campaign" (7): Migration Results: 1 story would be migrated, 1 story skipped (No matching components found for card.js: 1).',
+    );
+  });
+
+  it("should record the release's version in the rollback file, so a rollback restores it", async () => {
+    await apply("--releases", "all");
+    const file = rollbackFile();
+    space.writes.length = 0;
+
+    await migrationsCommand.parseAsync([
+      "node",
+      "test",
+      "rollback",
+      String(file),
+      "--space",
+      DEFAULT_SPACE,
+    ]);
+
+    expect(space.writes).toEqual([
+      {
+        id: 1,
+        content: pageWith({ _uid: "card-1", component: "card", title: "Hi" }),
+        publish: true,
+      },
+      { id: 1, release: 7, content: pageWith(releaseCard), publish: false },
+    ]);
+    expect(space.releaseContent(7, 1)).toEqual(pageWith(releaseCard));
+    expect(process.exitCode).not.toBe(2);
+  });
+
+  it("should not restore the release's version once the release is deployed", async () => {
+    await apply("--releases", "all");
+    const file = rollbackFile();
+    space.writes.length = 0;
+    space.deploysRelease(7);
+    space.hasReleases({ ...summer, released: true });
+
+    await migrationsCommand.parseAsync([
+      "node",
+      "test",
+      "rollback",
+      String(file),
+      "--space",
+      DEFAULT_SPACE,
+    ]);
+
+    expect(space.writes.map((write) => write.release)).toEqual([undefined]);
+    expect(space.releaseContent(7, 1)).toBeUndefined();
   });
 });

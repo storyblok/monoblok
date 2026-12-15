@@ -5,6 +5,8 @@ export interface FailedStoryReport {
   id: number;
   name: string | undefined;
   full_slug?: string;
+  /** The pending release whose version of the story failed; absent for the main version. */
+  release?: number;
   step: "fetch" | "migrate" | "update";
   /** The migration file that threw, when the story failed in one. */
   migration?: string;
@@ -29,10 +31,11 @@ function toReason({ step, migration, error }: FailedStoryReport): string {
 export function listFailedStories(failed: FailedStoryReport[]): string[] {
   const group = new FailureReasonGroup();
   for (const story of failed) {
-    const { id, name } = story;
+    const { id, name, release } = story;
+    const inRelease = release === undefined ? "" : ` in release ${release}`;
     group.record(
       toReason(story),
-      name && name !== id.toString() ? `${name} (id ${id})` : `id ${id}`,
+      `${name && name !== id.toString() ? `${name} (id ${id})` : `id ${id}`}${inRelease}`,
     );
   }
   return group.toListLines("migrate", ["story", "stories"]);

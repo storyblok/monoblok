@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import chalk from "chalk";
-import { planUndo, undoStories } from "@storyblok/schema";
+import { planUndo, storyVersionKey, undoStories } from "@storyblok/schema";
 import type { ConflictingBlock, StoryForMigration, StoryInverse } from "@storyblok/schema";
 import { CommandError, isRecord, toError } from "../../../utils";
 import { createPipelineBackpressureLock } from "../../../utils/backpressure-lock";
@@ -12,9 +12,14 @@ import {
   DraftNotPublishedError,
   guardPendingReleases,
   plural,
+  releaseHolds,
+  releaseLabel,
   storyAccess,
+  storyVersionLabel,
   toStoryForMigration,
 } from "../content-migrations";
+import type { PendingRelease } from "../content-migrations";
+import type { Story } from "../../stories/constants";
 import { listRollbackFiles } from "./actions";
 import { warnAboutSchemaGaps } from "./schema-gaps";
 
@@ -98,23 +103,45 @@ export async function rollbackContentMigrationRun({
   if (plan.run.undoneAt) {
     ui.info(`Run ${chalk.bold(id)} was already rolled back at ${plan.run.undoneAt}.`);
   }
-  await guardPendingReleases(space, { command: "rollback", allow: allowPendingReleases });
+  const { pending } = await guardPendingReleases(space, {
+    command: "rollback",
+    allow: allowPendingReleases,
+    covered: plan.run.releases,
+  });
+  const releaseStories = restorableReleaseStories(plan.releaseStories, pending);
+  const pendingReleases = pending ?? [];
+  /** Release versions are named by their release too, so each version has a slug of its own. */
+  const versionOf = (story: Story, release: number | undefined): StoryForMigration => {
+    const version = toStoryForMigration(story, release);
+    return { ...version, slug: storyVersionLabel(version, pendingReleases) };
+  };
 
   const access = storyAccess(space);
   const stories: StoryForMigration[] = [];
   /** By slug while the story is in the trash, by id once it is gone. */
   const deleted: (string | number)[] = [];
-  /** Stories that could not be read or written, so a republish they wait for stays pending. */
-  const unsettled = new Set<number>();
+  /** Release versions whose release no longer holds the story, by release. */
+  const leftRelease = new Map<number, string[]>();
+  /**
+   * Story versions that could not be read or written, by {@link storyVersionKey},
+   * so a republish they wait for stays pending.
+   */
+  const unsettled = new Set<string>();
   let failed = 0;
   const lock = createPipelineBackpressureLock();
+  const versions: { story: number; release?: number }[] = [
+    ...plan.stories.map((story) => ({ story })),
+    ...releaseStories,
+  ];
   const reads = await Promise.all(
-    plan.stories.map(async (storyId) => {
+    versions.map(async ({ story: storyId, release }) => {
       await lock.acquire();
       try {
-        return { storyId, story: await access.read(storyId) };
+        const story = await access.read(storyId, release);
+        const held = release === undefined || (story !== undefined && releaseHolds(story, release));
+        return { storyId, release, story, held };
       } catch (error) {
-        return { storyId, error };
+        return { storyId, release, error };
       } finally {
         lock.release();
       }
@@ -127,17 +154,34 @@ export async function rollbackContentMigrationRun({
         continue;
       }
       failed++;
-      unsettled.add(read.storyId);
+      unsettled.add(storyVersionKey({ story: read.storyId, release: read.release }));
       const error = toError(read.error);
-      ui.warn(
-        `Story ${read.storyId} could not be read, so it was not rolled back: ${error.message}`,
-      );
-      logger.error("Failed to read story", { storyId: read.storyId, run: id, space, error });
+      const story =
+        read.release === undefined
+          ? `Story ${read.storyId}`
+          : `Story ${read.storyId} in ${releaseLabel(findRelease(pendingReleases, read.release))}`;
+      ui.warn(`${story} could not be read, so it was not rolled back: ${error.message}`);
+      logger.error("Failed to read story", {
+        storyId: read.storyId,
+        release: read.release,
+        run: id,
+        space,
+        error,
+      });
     } else if (read.story?.deleted_at) {
       deleted.push(toStoryForMigration(read.story).slug);
-    } else if (read.story) {
-      stories.push(toStoryForMigration(read.story));
+    } else if (read.story && read.held) {
+      stories.push(versionOf(read.story, read.release));
+    } else if (read.story && read.release !== undefined) {
+      const slugs = leftRelease.get(read.release) ?? [];
+      slugs.push(toStoryForMigration(read.story).slug);
+      leftRelease.set(read.release, slugs);
     }
+  }
+  for (const [release, slugs] of leftRelease) {
+    ui.warn(
+      `${capitalize(releaseLabel(findRelease(pendingReleases, release)))} no longer holds ${plural(slugs.length, "story", "stories")} the run changed in it, so there is nothing to roll back there: ${slugs.join(", ")}`,
+    );
   }
   if (deleted.length > 0) {
     ui.warn(
@@ -195,7 +239,7 @@ export async function rollbackContentMigrationRun({
     plan.inverse.map(({ pendingRepublish, ...entry }): StoryInverse => {
       const live = stillLive.get(entry.story);
       if (live) return { ...entry, pendingRepublish: { draft: live.draft } };
-      return pendingRepublish && unsettled.has(entry.story)
+      return pendingRepublish && unsettled.has(storyVersionKey(entry))
         ? { ...entry, pendingRepublish }
         : entry;
     });
@@ -204,7 +248,7 @@ export async function rollbackContentMigrationRun({
       continue;
     }
     try {
-      await access.write(write.story.id, write.content, write.publish);
+      await access.write(write.story.id, write.content, write.publish, write.story.release);
       (write.publishOnly ? republished : restored).add(write.story.slug);
       logger.info(write.publishOnly ? "Restored draft published" : "Story rolled back", {
         storyId: write.story.id,
@@ -233,11 +277,17 @@ export async function rollbackContentMigrationRun({
         continue;
       }
       failed++;
-      unsettled.add(write.story.id);
+      unsettled.add(storyVersionKey({ story: write.story.id, release: write.story.release }));
       failedWrites.add(write.story.slug);
       const error = toError(maybeError);
       ui.warn(`${chalk.bold(write.story.slug)} could not be written: ${error.message}`);
-      logger.error("Failed to roll back story", { storyId: write.story.id, run: id, space, error });
+      logger.error("Failed to roll back story", {
+        storyId: write.story.id,
+        release: write.story.release,
+        run: id,
+        space,
+        error,
+      });
     }
   }
 
@@ -262,7 +312,7 @@ export async function rollbackContentMigrationRun({
   const leftAsIs = [...keptChanges].filter((slug) => !written.has(slug)).length;
   const stillLiveSlugs = [...stillLive.values()].map(({ slug }) => slug);
   const handled = new Set([...restored, ...republished, ...stillLiveSlugs]);
-  const nothingToUndo = plan.stories.length - handled.size - leftAsIs - failed;
+  const nothingToUndo = versions.length - handled.size - leftAsIs - failed;
   const tally = [
     republished.size > 0 &&
       `published the restored draft of ${plural(republished.size, "story", "stories")}`,
@@ -316,6 +366,40 @@ export async function rollbackContentMigrationRun({
   if (problems.length > 0) {
     throw new CommandError(problems.join("\n"));
   }
+}
+
+function findRelease(releases: readonly PendingRelease[], id: number): PendingRelease | number {
+  return releases.find((release) => release.id === id) ?? id;
+}
+
+function capitalize(text: string): string {
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
+/**
+ * The release versions of stories a rollback can restore: those of releases
+ * still pending. Deploying a release made its content the story's, and a
+ * write with the id of a release that isn't pending fails.
+ */
+function restorableReleaseStories(
+  releaseStories: readonly { story: number; release: number }[],
+  pending: readonly PendingRelease[] | undefined,
+): { story: number; release: number }[] {
+  const skipped = new Map<number, number[]>();
+  const restorable = releaseStories.filter(({ story, release }) => {
+    if (pending?.some(({ id }) => id === release)) return true;
+    skipped.set(release, [...(skipped.get(release) ?? []), story]);
+    return false;
+  });
+  for (const [release, stories] of skipped) {
+    const reason = pending
+      ? `Release ${release} is no longer pending`
+      : `Whether release ${release} is still pending could not be checked`;
+    getUI().warn(
+      `${reason}, so the run's changes to its content were not rolled back. Story ids: ${stories.join(", ")}`,
+    );
+  }
+  return restorable;
 }
 
 function describeBlocks(blocks: ConflictingBlock[]): string {

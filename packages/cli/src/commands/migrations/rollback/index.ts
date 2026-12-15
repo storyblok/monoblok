@@ -5,9 +5,15 @@ import { CommandError, handleError, requireAuthentication, toError } from "../..
 import { migrationsCommand } from "../command";
 import { session } from "../../../session";
 import { isRollbackFile, readRollbackFile } from "./actions";
-import { guardPendingReleases, plural, toMigrationCommandError } from "../content-migrations";
+import {
+  guardPendingReleases,
+  plural,
+  releaseHolds,
+  releaseLabel,
+  toMigrationCommandError,
+} from "../content-migrations";
 import { rollbackContentMigrationRun } from "./undo-content-migration";
-import { updateStory } from "../../stories/actions";
+import { fetchStory, updateStory } from "../../stories/actions";
 import { getUI } from "../../../lib/ui";
 import { getLogger } from "../../../lib/logger/logger";
 import chalk from "chalk";
@@ -77,8 +83,6 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
   const migrationFile = run;
 
   try {
-    await guardPendingReleases(space, { command: "rollback", allow: allowPendingReleases });
-
     // Read the rollback data
     const rollbackData = await readRollbackFile({
       space,
@@ -86,29 +90,67 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       migrationFile,
     });
 
+    const { pending } = await guardPendingReleases(space, {
+      command: "rollback",
+      allow: allowPendingReleases,
+      covered: rollbackData.stories.flatMap(({ releaseId }) =>
+        releaseId === undefined ? [] : [releaseId],
+      ),
+    });
+
     const rollbackSummary = {
       total: rollbackData.stories.length,
       succeeded: 0,
       failed: 0,
+      /** Release versions of stories whose release was deployed or no longer holds them. */
+      skipped: 0,
     };
 
     // Restore each story to its original state
     for (const story of rollbackData.stories) {
-      const spinner = ui.createSpinner(
-        `Restoring story ${chalk.hex(colorPalette.PRIMARY)(story.name || story.storyId)}...`,
-      );
+      const { releaseId } = story;
+      const release = pending?.find(({ id }) => id === releaseId) ?? releaseId;
+      const inRelease = release === undefined ? "" : ` in ${releaseLabel(release)}`;
+      const storyName = `${chalk.hex(colorPalette.PRIMARY)(story.name || story.storyId)}${inRelease}`;
+      const spinner = ui.createSpinner(`Restoring story ${storyName}...`);
       try {
-        const payload: { story: StoryUpdate; force_update?: string; publish?: number } = {
+        if (releaseId !== undefined) {
+          // Deploying a release made its content the story's, and a write to a
+          // story the release doesn't hold adds it to the release.
+          const current =
+            typeof release === "number"
+              ? undefined
+              : await fetchStory(space, story.storyId, { release: releaseId });
+          if (!current || !releaseHolds(current, releaseId)) {
+            rollbackSummary.skipped += 1;
+            spinner.failed(
+              `Skipped story ${storyName}: ${pending?.some(({ id }) => id === releaseId) ? "the release no longer holds it" : "the release is no longer pending"}`,
+            );
+            continue;
+          }
+        }
+
+        const payload: {
+          story: StoryUpdate;
+          force_update?: string;
+          publish?: number;
+          release_id?: number;
+        } = {
           story: {
             content: story.content,
             name: story.name,
           },
           force_update: "1",
+          ...(releaseId === undefined ? {} : { release_id: releaseId }),
         };
 
         // Only restore publication status if it was saved in the rollback data
         // For backwards compatibility, we check if the published status exists in the rollback data
-        if (story.published !== undefined && story.unpublished_changes !== undefined) {
+        if (
+          releaseId === undefined &&
+          story.published !== undefined &&
+          story.unpublished_changes !== undefined
+        ) {
           // If the story was originally published without changes, publish it
           if (story.published && !story.unpublished_changes) {
             payload.publish = 1;
@@ -119,20 +161,19 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
         await updateStory(space, story.storyId, payload);
         rollbackSummary.succeeded += 1;
         spinner.succeed(
-          `Restored story ${chalk.hex(colorPalette.PRIMARY)(story.name || story.storyId)} - Completed in ${spinner.elapsedTime.toFixed(2)}ms`,
+          `Restored story ${storyName} - Completed in ${spinner.elapsedTime.toFixed(2)}ms`,
         );
 
         logger.info("Story restored", {
           storyId: story.storyId,
+          releaseId,
           migrationFile,
           space,
         });
       } catch (maybeError) {
         const error = toError(maybeError);
         rollbackSummary.failed += 1;
-        spinner.failed(
-          `Failed to restore story ${chalk.hex(colorPalette.PRIMARY)(story.name || story.storyId)}: ${(error as Error).message}`,
-        );
+        spinner.failed(`Failed to restore story ${storyName}: ${(error as Error).message}`);
         logger.error("Failed to restore story", {
           storyId: story.storyId,
           migrationFile,
@@ -148,7 +189,7 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       results: rollbackSummary,
     });
     ui.info(
-      `Rolled back ${plural(rollbackSummary.succeeded, "story", "stories")} of ${chalk.bold(migrationFile)}${rollbackSummary.failed > 0 ? `; ${plural(rollbackSummary.failed, "story", "stories")} failed` : ""}.`,
+      `Rolled back ${plural(rollbackSummary.succeeded, "story", "stories")} of ${chalk.bold(migrationFile)}${rollbackSummary.skipped > 0 ? `; ${plural(rollbackSummary.skipped, "story", "stories")} in releases skipped` : ""}${rollbackSummary.failed > 0 ? `; ${plural(rollbackSummary.failed, "story", "stories")} failed` : ""}.`,
     );
     if (rollbackSummary.failed > 0) {
       handleError(

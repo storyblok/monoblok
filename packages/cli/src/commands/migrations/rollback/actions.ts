@@ -15,6 +15,8 @@ export interface RollbackDataStory {
   content: BlokContent;
   published?: boolean;
   unpublished_changes?: boolean;
+  /** The pending release whose version of the story this is; absent for the main version. */
+  releaseId?: number;
 }
 
 export interface RollbackData {
@@ -32,6 +34,7 @@ export interface RollbackData {
  * @param options.story.content - Story content
  * @param options.story.published - Story publication status
  * @param options.story.unpublished_changes - Story unpublished changes status
+ * @param options.story.release - The pending release whose version of the story this is
  * @param options.migrationTimestamp - The timestamp when the migration started
  * @param options.migrationNames - Names of the migration files being applied
  */
@@ -50,6 +53,7 @@ export async function saveRollbackData({
     content: BlokContent;
     published?: boolean;
     unpublished_changes?: boolean;
+    release?: number;
   };
   migrationTimestamp: number;
   migrationNames: string[];
@@ -60,6 +64,7 @@ export async function saveRollbackData({
     content: story.content,
     published: story.published,
     unpublished_changes: story.unpublished_changes,
+    ...(story.release === undefined ? {} : { releaseId: story.release }),
   };
 
   // Resolve the path for rollbacks

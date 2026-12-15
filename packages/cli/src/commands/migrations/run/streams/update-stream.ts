@@ -59,6 +59,7 @@ export class UpdateStream extends Writable {
       content: BlokContent;
       published?: boolean;
       unpublished_changes?: boolean;
+      release?: number;
     },
     _encoding: string,
     callback: (error?: Error | null) => void,
@@ -101,8 +102,10 @@ export class UpdateStream extends Writable {
     content: BlokContent;
     published?: boolean;
     unpublished_changes?: boolean;
+    release?: number;
   }): Promise<void> {
-    const { storyId, name, full_slug, content, published, unpublished_changes } = migrationResult;
+    const { storyId, name, full_slug, content, published, unpublished_changes, release } =
+      migrationResult;
     const storyName = name || storyId.toString();
 
     try {
@@ -110,6 +113,7 @@ export class UpdateStream extends Writable {
         story: StoryUpdate;
         force_update?: string;
         publish?: number;
+        release_id?: number;
       } = {
         story: {
           content,
@@ -118,8 +122,10 @@ export class UpdateStream extends Writable {
         force_update: "1",
       };
 
-      // Determine if we should publish based on options using actual story data
-      if (
+      // Deploying a release publishes its content, so a release version is never published.
+      if (release !== undefined) {
+        payload.release_id = release;
+      } else if (
         this.options.publish === "published" &&
         isStoryPublishedWithoutChanges({ published, unpublished_changes })
       ) {

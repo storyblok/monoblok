@@ -328,10 +328,12 @@ function resultIdentity(
     return { [resource.keyField]: record?.[resource.keyField] ?? null };
   }
   if (resource.resultFields) {
-    const fields = resource.resultFields.map((field) => [field, record?.[field] ?? null]);
+    const fields = resource.resultFields
+      .filter((field) => field !== "id")
+      .map((field) => [field, record?.[field] ?? null]);
     return { id, ...Object.fromEntries(fields) };
   }
-  return { id, name: nameOf(resource, record) };
+  return { id, name: nameOf(resource, record) ?? null };
 }
 
 function isSecret(resource: ResourceInfo, field: string): boolean {
@@ -567,7 +569,34 @@ function alreadyDeleted(
       : target === undefined
         ? undefined
         : targetId(target);
-  return { id: id ?? null, name: nameOf(resource, record) ?? null, ...skip };
+  // With the record's own fields, such as a piped story's uuid, so the line still names it.
+  return { ...resultIdentity(resource, id ?? null, record), ...skip };
+}
+
+/** Asks before a delete, naming each record a target found. Targets that found nothing fail on their own line. */
+async function confirmDelete<T extends ResourceRecord>(
+  resource: CrudResource<T>,
+  records: T[],
+  options: { yes: boolean; dryRun: boolean; readsStdin: boolean },
+): Promise<boolean> {
+  // A record without an `id` is the same object each time a target finds it.
+  const unique = [...new Map(records.map((record) => [record.id ?? record, record])).values()];
+  if (unique.length === 0) {
+    return true;
+  }
+  const { noun } = resource;
+  const labels = unique.map((record) => {
+    const id = recordId(record);
+    const name = `${noun.singular} "${String(nameOf(resource, record) ?? id)}"`;
+    return sanitize(resource.label?.(record) ?? (id === null ? name : `${name} (ID ${id})`));
+  });
+  return confirmWrite(
+    () =>
+      unique.length === 1
+        ? `Delete ${labels[0]}?`
+        : `Delete ${unique.length} ${noun.plural}: ${labels.join(", ")}?`,
+    options,
+  );
 }
 
 function notFoundForLine(resource: ResourceInfo, line: InputRecord): CrudError {
@@ -627,30 +656,31 @@ async function findTarget<T extends ResourceRecord>(
   context: RunContext<T>,
   target: string,
 ): Promise<T> {
-  try {
-    const record = await lookUp(context, target);
-    if (record) {
-      return record;
-    }
-  } catch (maybeError) {
-    if (!isGone(maybeError)) {
-      throw maybeError;
-    }
+  const record = await lookUpTarget(context, target);
+  if (record) {
+    return record;
   }
   await checkSpace(context.spaceId);
   throw targetNotFound(context.resource);
 }
 
-/**
- * For a resource with `find`: the record a piped line names, by the first of
- * the resource's line keys the line has. The space is checked once a lookup
- * first finds nothing, so a missing space fails the run once, not every line.
- */
-async function findLine<T extends ResourceRecord>(
-  { resource, operations }: RunContext<T>,
-  line: InputRecord,
-  checkSpaceOnce: () => Promise<void>,
-): Promise<T> {
+/** The record `target` names, or `undefined` when the space does not have it. */
+async function lookUpTarget<T extends ResourceRecord>(
+  context: RunContext<T>,
+  target: string,
+): Promise<T | undefined> {
+  try {
+    return await lookUp(context, target);
+  } catch (maybeError) {
+    if (!isGone(maybeError)) {
+      throw maybeError;
+    }
+  }
+  return undefined;
+}
+
+/** The first of the resource's line keys a piped line has, which names its record. */
+function lineKey(resource: ResourceInfo & Pick<CrudResource, "lineKeys">, line: InputRecord) {
   const keys = resource.lineKeys ?? ["id"];
   const key = keys.find((candidate) => line[candidate] !== undefined && line[candidate] !== null);
   if (key === undefined) {
@@ -660,18 +690,46 @@ async function findLine<T extends ResourceRecord>(
   if (key === "id" ? typeof value !== "number" : typeof value !== "string") {
     throw new CrudError(`"${key}" takes ${key === "id" ? "a number" : "a string"}.`);
   }
+  return key;
+}
+
+/** For a resource with `find`: the record a piped line names by `key`, or `undefined` when the space does not have it. */
+async function lookUpLine<T extends ResourceRecord>(
+  { operations }: RunContext<T>,
+  line: InputRecord,
+  key: string,
+): Promise<T | undefined> {
   try {
-    const record = await operations.find?.(String(value), key);
-    if (record) {
-      return record;
-    }
+    return await operations.find?.(String(line[key]), key);
   } catch (maybeError) {
     if (!isGone(maybeError)) {
       throw maybeError;
     }
   }
+  return undefined;
+}
+
+function lineNotFound(resource: ResourceInfo, key: string): CrudError {
+  return new CrudError(`No ${resource.noun.singular} matches the record's ${key}.`);
+}
+
+/**
+ * For a resource with `find`: the record a piped line names, by the first of
+ * the resource's line keys the line has. The space is checked once a lookup
+ * first finds nothing, so a missing space fails the run once, not every line.
+ */
+async function findLine<T extends ResourceRecord>(
+  context: RunContext<T>,
+  line: InputRecord,
+  checkSpaceOnce: () => Promise<void>,
+): Promise<T> {
+  const key = lineKey(context.resource, line);
+  const record = await lookUpLine(context, line, key);
+  if (record) {
+    return record;
+  }
   await checkSpaceOnce();
-  throw new CrudError(`No ${resource.noun.singular} matches the record's ${key}.`);
+  throw lineNotFound(context.resource, key);
 }
 
 async function lookUp<T extends ResourceRecord>(
@@ -1267,16 +1325,18 @@ export function addCrudVerbs<T extends ResourceRecord>(
     },
 
     delete: () => {
+      const argument = argumentName(noun.singular);
       const command = addSpaceOption(
         addDryRunOption(
           addForceOption(
-            addTargetArgument(
-              addVerbCommand(parent, "delete", resource).description(
-                `Delete a ${noun.singular}, or many from stdin with -`,
-              ),
-              noun.singular,
-              `${targetHelp}, or - to read ${STDIN_HELP} from stdin`,
-            )
+            addVerbCommand(parent, "delete", resource)
+              .description(`Delete one or more ${noun.plural}, or many from stdin with -`)
+              // Optional to commander, so a missing one gets the hint about `-`.
+              .argument(
+                `[${argument}...]`,
+                `${targetHelp}, one or more, or - to read ${STDIN_HELP} from stdin`,
+              )
+              .usage(`[options] <${argument}...>`)
               .option("--yes", "skip the confirmation prompt; required with -")
               .option(
                 "--if-exists",
@@ -1291,14 +1351,19 @@ export function addCrudVerbs<T extends ResourceRecord>(
       command.action(
         action(
           resource,
-          async (scrubber, target: string | undefined, _options: DeleteOptions, cmd: Command) => {
+          async (scrubber, targets: string[], _options: DeleteOptions, cmd: Command) => {
             const options = optionsOf<DeleteOptions>(cmd);
-            if (target === undefined) {
+            if (targets.length === 0) {
               throw usageError(
-                `Pass the ${noun.singular} to delete, or \`-\` to read ${noun.plural} from stdin.`,
+                `Pass the ${noun.plural} to delete, or \`-\` to read ${noun.plural} from stdin.`,
               );
             }
-            const readsStdin = target === STDIN_ARGUMENT;
+            const readsStdin = targets.includes(STDIN_ARGUMENT);
+            if (readsStdin && targets.length > 1) {
+              throw usageError(
+                `Pass \`-\` alone: ${noun.plural} come from stdin or the arguments.`,
+              );
+            }
             assertForceFitsTarget(options.force, readsStdin);
             const confirmOptions = {
               yes: Boolean(options.yes),
@@ -1311,32 +1376,160 @@ export function addCrudVerbs<T extends ResourceRecord>(
             if (!readsStdin) {
               noticeIgnoredStdin();
             }
-            const items = readsStdin ? await readItems(scrubber) : [{ value: undefined }];
+            /** A piped record, or a target from the command line. */
+            type Item = InputRecord | string;
+            const targetItems = readsStdin ? [] : targets.map((target) => ({ value: target }));
+
+            if (context.operations.find) {
+              // Fetched one by one, so stdin is streamed: the run never holds the selection.
+              if (readsStdin) {
+                assertStdinIsNotATerminal();
+              }
+              let spaceCheck: Promise<void> | undefined;
+              const checkSpaceOnce = () => (spaceCheck ??= checkSpace(context.spaceId));
+              // Looked up before the prompt, which names them; a failed lookup fails its own line.
+              const lookups = new Map(
+                targetItems.map(({ value: target }) => [target, lookUpTarget(context, target)]),
+              );
+              const looked = await Promise.allSettled(lookups.values());
+              const confirmed = await confirmDelete(
+                resource,
+                looked.flatMap((result) =>
+                  result.status === "fulfilled" && result.value ? [result.value] : [],
+                ),
+                confirmOptions,
+              );
+              if (!confirmed) {
+                getUI().info(CANCELED);
+                return;
+              }
+              announceDryRun(options.dryRun);
+              const keysOf = (record: Record<string, unknown>) =>
+                [...new Set(["id", ...(resource.lineKeys ?? [])])].map(
+                  (key) => `${key}:${String(record[key])}`,
+                );
+              /** What earlier deletes took with them, by each line key, so a later line for one is skipped. */
+              const takenWith = new Map<string, T>();
+              /** Every record this run deleted, so a folder's lines leave out what an earlier line deleted, in a dry run too. */
+              const deletedIds = new Set<unknown>();
+              const skipTaken = (record: T): ResultLine =>
+                resultLine(resource, record, {
+                  action: "skip",
+                  _skipped: true,
+                  _reason: "deleted_with_folder",
+                });
+
+              await runBatch<Item>({
+                verb: "delete",
+                noun,
+                items: readsStdin ? streamItems(scrubber) : targetItems,
+                dryRun: Boolean(options.dryRun),
+                operations: context.operations,
+                scrubber,
+                verbose: Boolean(options.verbose),
+                handle: async ({ value }, batch) => {
+                  const line = typeof value === "string" ? undefined : value;
+                  const target = typeof value === "string" ? value : undefined;
+                  let key: string | undefined;
+                  let server: T | undefined;
+                  if (line) {
+                    key = lineKey(resource, line);
+                    // Before the lookup, which would find the story gone.
+                    const taken = takenWith.get(`${key}:${String(line[key])}`);
+                    if (taken) {
+                      return skipTaken(taken);
+                    }
+                    server = await lookUpLine(context, line, key);
+                  } else if (target !== undefined) {
+                    server = await lookups.get(target);
+                  }
+                  if (!server) {
+                    await checkSpaceOnce();
+                    if (options.ifExists) {
+                      return alreadyDeleted(resource, line, target);
+                    }
+                    batch.id = lineId(line);
+                    throw key ? lineNotFound(resource, key) : targetNotFound(resource);
+                  }
+                  const takenTarget = takenWith.get(`id:${server.id}`);
+                  if (takenTarget) {
+                    return skipTaken(takenTarget);
+                  }
+                  // Named twice: what a real run finds after the first delete, in a dry run too.
+                  if (deletedIds.has(server.id)) {
+                    if (options.ifExists) {
+                      return alreadyDeleted(resource, server);
+                    }
+                    throw key ? lineNotFound(resource, key) : targetNotFound(resource);
+                  }
+                  batch.id = recordId(server) ?? undefined;
+                  scrubber.collect(server);
+                  assertFresh(resource, line, server, Boolean(options.force));
+                  const plan = (await context.operations.planDelete?.(server)) ?? {
+                    records: [server],
+                  };
+                  if ("skip" in plan) {
+                    return resultLine(resource, server, {
+                      action: "skip",
+                      _skipped: true,
+                      _reason: plan.skip,
+                    });
+                  }
+                  if (!options.dryRun) {
+                    try {
+                      await context.operations.delete(server);
+                    } catch (maybeError) {
+                      if (options.ifExists && isGone(maybeError)) {
+                        return alreadyDeleted(resource, server);
+                      }
+                      throw maybeError;
+                    }
+                  }
+                  // In a dry run too, so it reports what a real run would.
+                  for (const record of plan.records) {
+                    if (record.id !== server.id) {
+                      for (const recordKey of keysOf(record)) {
+                        takenWith.set(recordKey, record);
+                      }
+                    }
+                  }
+                  const lines = plan.records
+                    .filter((record) => record === server || !deletedIds.has(record.id))
+                    .map((record) => resultLine(resource, record, { action: "delete" }));
+                  for (const record of plan.records) {
+                    deletedIds.add(record.id);
+                  }
+                  return lines;
+                },
+              });
+              return;
+            }
+
+            const items = readsStdin ? await readItems(scrubber) : targetItems;
             const records = await listAll(context.operations);
-            const findRecord = (line: InputRecord | undefined): T | undefined =>
-              line ? findForLine(resource, line, records) : findByTarget(target, records, resource);
+            const findRecord = (value: Item): T | undefined =>
+              typeof value === "string"
+                ? findByTarget(value, records, resource)
+                : findForLine(resource, value, records);
 
             if (!readsStdin) {
-              const record = findRecord(undefined);
-              if (record) {
-                const id = recordId(record);
-                const label = sanitize(String(nameOf(resource, record) ?? id));
-                const confirmed = await confirmWrite(
-                  () =>
-                    id === null
-                      ? `Delete ${noun.singular} "${label}"?`
-                      : `Delete ${noun.singular} "${label}" (ID ${id})?`,
-                  confirmOptions,
-                );
-                if (!confirmed) {
-                  getUI().info(CANCELED);
-                  return;
+              const found = targets.flatMap((target): T[] => {
+                try {
+                  const record = findRecord(target);
+                  return record ? [record] : [];
+                } catch {
+                  // An ambiguous target fails on its own line.
+                  return [];
                 }
+              });
+              if (!(await confirmDelete(resource, found, confirmOptions))) {
+                getUI().info(CANCELED);
+                return;
               }
             }
             announceDryRun(options.dryRun);
 
-            await runBatch({
+            await runBatch<Item>({
               verb: "delete",
               noun,
               keyField: resource.keyField,
@@ -1345,12 +1538,17 @@ export function addCrudVerbs<T extends ResourceRecord>(
               operations: context.operations,
               scrubber,
               verbose: Boolean(options.verbose),
-              handle: async ({ value: line }, batch: BatchContext): Promise<ResultLine> => {
+              handle: async ({ value }, batch: BatchContext): Promise<ResultLine> => {
+                const line = typeof value === "string" ? undefined : value;
                 batch.name = errorName(resource, line);
-                const server = findRecord(line);
+                const server = findRecord(value);
                 if (!server) {
                   if (options.ifExists) {
-                    return alreadyDeleted(resource, line, line ? undefined : target);
+                    return alreadyDeleted(
+                      resource,
+                      line,
+                      typeof value === "string" ? value : undefined,
+                    );
                   }
                   batch.id = lineId(line);
                   throw line ? notFoundForLine(resource, line) : targetNotFound(resource);

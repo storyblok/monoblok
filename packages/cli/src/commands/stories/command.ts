@@ -9,4 +9,4 @@ export const storiesCommand = program
   .command(commands.STORIES)
   .description(`Manage your space's stories`);
 
-addCrudVerbs(storiesCommand, storiesResource, { verbs: ["get", "update"] });
+addCrudVerbs(storiesCommand, storiesResource, { verbs: ["get", "update", "delete"] });

@@ -57,7 +57,7 @@ const describeChange = ([field, change]: [string, Diff[string]]): string =>
 
 const describeResult = (line: ResultLine): string => {
   if (line._reason) {
-    return line._reason.replace("_", " ");
+    return line._reason.replaceAll("_", " ");
   }
   return Object.entries(line._diff ?? {})
     .map(describeChange)
@@ -162,7 +162,8 @@ export async function runBatch<T>({
   operations: Pick<CrudOperations, "allowedValues">;
   scrubber: SecretScrubber;
   verbose: boolean;
-  handle: (item: BatchItem<T>, context: BatchContext) => Promise<ResultLine>;
+  /** Several lines for a write that takes other records with it, such as a folder's delete. */
+  handle: (item: BatchItem<T>, context: BatchContext) => Promise<ResultLine | ResultLine[]>;
 }): Promise<void> {
   const logger = getLogger();
   const writer = createResultWriter(resultColumns(keyField));
@@ -187,19 +188,20 @@ export async function runBatch<T>({
       }
       const context: BatchContext = {};
       try {
-        const result = await handle(item, context);
-        // Result lines carry no field values beyond the resource's result fields, and
-        // a diff marks a secret only as changed, so they are written unscrubbed.
-        await writer.write(dryRun ? { ...result, _dry_run: true } : result);
-        logger.info(`${noun.singular} ${result.action}`, {
-          ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
-          dryRun,
-          ...(result._reason && { reason: result._reason }),
-        });
-        if (result._skipped) {
-          skipped += 1;
-        } else {
-          done += 1;
+        for (const result of [await handle(item, context)].flat()) {
+          // Result lines carry no field values beyond the resource's result fields, and
+          // a diff marks a secret only as changed, so they are written unscrubbed.
+          await writer.write(dryRun ? { ...result, _dry_run: true } : result);
+          logger.info(`${noun.singular} ${result.action}`, {
+            ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
+            dryRun,
+            ...(result._reason && { reason: result._reason }),
+          });
+          if (result._skipped) {
+            skipped += 1;
+          } else {
+            done += 1;
+          }
         }
       } catch (maybeError) {
         failed += 1;

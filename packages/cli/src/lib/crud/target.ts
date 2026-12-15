@@ -15,10 +15,9 @@ export function targetId(target: string): number | undefined {
 type TargetResource = { nameField?: string; keyField?: string; noun: Noun };
 
 /**
- * Several records share a name: an error listing their IDs, never a guess.
- * The API keeps names unique, but records from before it did, or from a race,
- * can share one. Records without an `id` can't be targeted apart, so the error
- * lists them for the person to fix in the Storyblok app.
+ * Several records share a name: an error that lists them, never a guess.
+ * Records with an `id` are listed by ID, to target one of them. Records without
+ * one can't be targeted apart, so the person fixes them in the Storyblok app.
  */
 export function ambiguousName(
   matches: readonly ResourceRecord[],

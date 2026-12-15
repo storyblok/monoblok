@@ -40,8 +40,8 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
   nameField?: keyof T & string;
   /**
    * The field that identifies a record without an `id`, such as a language's
-   * `code`. The layer then targets, matches, and reports records by it. It is
-   * the name field too.
+   * `code`. The layer then targets, matches, and reports records by it, and
+   * uses it as the name field.
    */
   keyField?: keyof T & string;
   /** `list` table columns. Write results get their own fixed columns. */

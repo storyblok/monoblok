@@ -21,8 +21,8 @@ export const languagesCommand = createCrudCommand(program, {
 }).alias("lang");
 addCrudVerbs(languagesCommand, languagesResource);
 
-// Built standalone, as the CRUD verbs are, so it keeps the program's error
-// output rather than the JSON errors of its parent.
+// Inherits the program's settings, not the CRUD group's, so its errors stay
+// text, not JSON lines.
 const pullCmd = new Command("pull")
   .copyInheritedSettings(program)
   .description(`Download your space's languages schema as json`)

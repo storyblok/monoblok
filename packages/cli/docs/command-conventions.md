@@ -42,9 +42,14 @@ The rules for addressing a record:
 - A resource without a unique identifier takes IDs only and has no `--if-not-exists`.
 - `delete` takes several targets and handles each on its own: one that matches nothing fails only
   itself.
+- `create` takes no target, only `-`, unless the resource declares a create target (`createTarget`),
+  such as a story's full slug: then it takes that target or `-`, and a piped record gives the target
+  in the resource's `lineKey`. The fields the target decides are a usage error in the flags and are
+  dropped from a piped record.
 - `update` and `delete` take `-` in place of the target to read records from stdin. A piped record
   addresses its record by `id`, or by the unique identifier when its `id` is missing or `null`.
-- Errors never repeat the target: it may be a misplaced secret.
+- Errors never repeat the target: it may be a misplaced secret. One exception: a `create` whose
+  target names its parent, such as a story's full slug, names a missing parent.
 - Records without an `id`, such as a space's languages, have a `keyField`, such as a language's
   `code`, in place of the ID and name: targets, piped records, and result lines all use it, and an
   all-digit target is a key like any other. Entries that share a key fail with the entries listed,
@@ -93,7 +98,7 @@ The flags that guard writes:
 | `--dry-run`, `-d` | `create`, `update`, `delete` | Writes nothing to the space, but still writes log and report files. Prints the result lines a real run would, with `_dry_run: true` and, for `create` and `update`, the changed fields in `_diff`. Checks required fields, name conflicts, stale records, and allowed values. Each record sees the changes of the records before it. One exception: `update` of a resource with `find`, such as stories, fetches each record again, so a second line for the same record can report something else than a real run. |
 | `--yes`           | `delete`                     | Skips the confirmation prompt. Without it, `delete` asks when stdin and stderr are both terminals, and otherwise fails before any request. Required with `-`, since stdin carries the data. A dry run never asks. Canceling the prompt writes nothing and exits 0.                                                                                                                                                                                                                                                  |
 | `--force`         | `update`, `delete`           | Writes piped records whose `updated_at` differs from the server's. Without it, such a record fails. Only with `-`.                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `--if-not-exists` | `create`                     | Skips a record whose unique identifier exists, as `exists`, so reruns pass. Not safe for concurrent runs: the API's uniqueness check races.                                                                                                                                                                                                                                                                                                                                                                         |
+| `--if-not-exists` | `create`                     | Skips a record whose unique identifier, or create target, exists, as `exists`, so reruns pass. Not safe for concurrent runs: the API's uniqueness check races.                                                                                                                                                                                                                                                                                                                                                      |
 | `--if-exists`     | `delete`                     | Skips a record the space doesn't have, as `not_found`, so reruns pass. The skip line carries the target as `id` only when it is all digits.                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Output and errors

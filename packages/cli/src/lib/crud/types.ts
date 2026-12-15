@@ -91,6 +91,24 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
   label?: (record: T, taken: T[]) => string;
   /** Which line key an argument target names, so a skip line for a missing record names it too. */
   targetKey?: (target: string) => keyof T & string;
+  /**
+   * For a resource whose `create` names where the record goes, such as a
+   * story's full slug: `create` then takes it as its target, a piped line gives
+   * it in `lineKey`, and `--if-not-exists` looks it up with `find`. Needs
+   * `find` and `placeAt`.
+   */
+  createTarget?: {
+    /** The argument in help, such as `full-slug`. */
+    argument: string;
+    /** What the target names, in messages and help, such as "full slug". */
+    label: string;
+    description: string;
+    lineKey: keyof T & string;
+    /** Fields a target decides: a usage error in the flags, dropped from a piped line. */
+    fields: (target: string) => readonly (keyof T & string)[];
+    /** Fields that tie a piped line to its record in its own space: dropped from the line. */
+    dropped?: readonly (keyof T & string)[];
+  };
   /** Flags the resource adds per verb. */
   options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
   /** What `get` shows on a terminal. Defaults to every field. */
@@ -132,7 +150,25 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   list?: () => AsyncIterable<T>;
   /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */
   get?: (id: number) => Promise<T>;
-  create: (payload: Payload) => Promise<T>;
+  /** `target` is the `createTarget` the payload was placed at, for a resource with one. */
+  create: (payload: Payload, target?: string) => Promise<T>;
+  /**
+   * For a resource with `createTarget`: the payload with what `target` decides,
+   * such as a story's slug and parent folder, checked after every other check
+   * of the record. `created` reports each record it creates on the way, such
+   * as a missing parent folder, without a record in a dry run. `notFound` is
+   * called when a lookup finds nothing, to check the space once per run.
+   */
+  placeAt?: (
+    target: string,
+    payload: Payload,
+    run: {
+      dryRun: boolean;
+      fromFlags: boolean;
+      created: (target: string, payload: Payload, record?: T) => Promise<void>;
+      notFound: () => Promise<void>;
+    },
+  ) => Promise<Payload>;
   /**
    * Writes the changed fields of `record`, the record as this run last read it.
    * `force` is for a resource whose API checks the record was not changed since,

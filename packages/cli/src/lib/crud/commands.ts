@@ -441,7 +441,7 @@ function toDiff(resource: ResourceInfo, changes: Payload, server: Record<string,
 /** A write's result line for `record`. */
 function resultLine(
   resource: ResourceInfo,
-  record: ResourceRecord,
+  record: Pick<ResultLine, "id"> & Record<string, unknown>,
   rest: Pick<ResultLine, "action" | "_skipped" | "_reason" | "_diff">,
 ): ResultLine {
   return { ...resultIdentity(resource, recordId(record), record), ...rest };
@@ -762,6 +762,191 @@ async function listAll<T extends ResourceRecord>(operations: CrudOperations<T>):
   return records;
 }
 
+type CreateTarget<T extends ResourceRecord> = NonNullable<CrudResource<T>["createTarget"]>;
+
+/** Never repeats the value: a misplaced secret stays out of the error. */
+function assertTargetFieldsNotInFlags<T extends ResourceRecord>(
+  createTarget: CreateTarget<T>,
+  target: string,
+  patch: FlagPatch,
+): void {
+  const given = new Set([
+    ...Object.keys(patch.assignments),
+    ...Object.keys(patch.data ?? {}),
+    ...patch.paths.map((path) => path.field),
+  ]);
+  const field = createTarget.fields(target).find((candidate) => given.has(candidate));
+  if (field) {
+    throw usageError(`"${field}" comes from the ${createTarget.label}. Leave it out.`);
+  }
+}
+
+/** The target a piped line gives, in the resource's `lineKey`. */
+function lineTarget<T extends ResourceRecord>(
+  createTarget: CreateTarget<T>,
+  line: InputRecord,
+): string {
+  const value = line[createTarget.lineKey];
+  if (value === undefined || value === null) {
+    throw new CrudError(`The record has no ${createTarget.lineKey}.`);
+  }
+  if (typeof value !== "string") {
+    throw new CrudError(`"${createTarget.lineKey}" takes a string.`);
+  }
+  return value;
+}
+
+/** A piped line without the fields its target decides, such as a story's parent from another space. */
+function withoutTargetFields<T extends ResourceRecord>(
+  createTarget: CreateTarget<T>,
+  target: string,
+  line: InputRecord,
+): InputRecord {
+  const fields: readonly string[] = [
+    ...createTarget.fields(target),
+    ...(createTarget.dropped ?? []),
+  ];
+  return Object.fromEntries(Object.entries(line).filter(([key]) => !fields.includes(key)));
+}
+
+/**
+ * `create` for a resource whose records go to a target, such as a story at a
+ * full slug (ADR-0046): stdin is streamed, and `--if-not-exists` and dry runs
+ * look each target up with `find` instead of listing the space.
+ */
+async function createAtTargets<T extends ResourceRecord>(
+  context: RunContext<T>,
+  createTarget: CreateTarget<T>,
+  scrubber: SecretScrubber,
+  input: string,
+  patch: FlagPatch,
+  options: CreateOptions,
+): Promise<void> {
+  const { resource, operations } = context;
+  if (!operations.find || !operations.placeAt) {
+    throw new CrudError("A create target needs find and placeAt.", { unexpected: true });
+  }
+  const { find, placeAt } = operations;
+  const readsStdin = input === STDIN_ARGUMENT;
+  if (readsStdin) {
+    assertStdinIsNotATerminal();
+  }
+  const dryRun = Boolean(options.dryRun);
+  announceDryRun(dryRun);
+  let spaceCheck: Promise<void> | undefined;
+  const checkSpaceOnce = () => (spaceCheck ??= checkSpace(context.spaceId));
+  // A new record has no `json` field yet for a `--set` path to go into.
+  const base = Object.fromEntries(patch.paths.map(({ field }) => [field, {}]));
+  /** Targets a dry run would create, so a later line sees them as a real run would. */
+  const planned = new Set<string>();
+  /** What a dry run prints for a record a real run would create: no ID yet. */
+  const wouldCreate = (target: string, payload: Payload): ResultLine =>
+    resultLine(
+      resource,
+      { id: null, ...payload, [createTarget.lineKey]: target },
+      { action: "create", _diff: toDiff(resource, payload, {}) },
+    );
+
+  await runBatch({
+    verb: "create",
+    noun: resource.noun,
+    items: readsStdin ? streamItems(scrubber) : [{ value: undefined }],
+    dryRun,
+    operations,
+    scrubber,
+    verbose: Boolean(options.verbose),
+    handle: async ({ value: line }, batch: BatchContext): Promise<ResultLine> => {
+      try {
+        return await createOne(line, batch);
+      } catch (maybeError) {
+        // A missing space fails the run once, also when no lookup ran before the write.
+        if (isGone(maybeError)) {
+          await checkSpaceOnce();
+        }
+        throw maybeError;
+      }
+    },
+  });
+
+  async function createOne(
+    line: InputRecord | undefined,
+    batch: BatchContext,
+  ): Promise<ResultLine> {
+    const target = line ? lineTarget(createTarget, line) : input;
+    const fromFlags = line === undefined;
+    if (line) {
+      assertTargetFieldsNotInFlags(createTarget, target, patch);
+    }
+    const payload = await compose(
+      context,
+      line && withoutTargetFields(createTarget, target, line),
+      patch,
+      base,
+    );
+    scrubber.collect(payload);
+    // A dry run looks too, to fail where the real run would.
+    if (options.ifNotExists || dryRun) {
+      let existing: T | undefined;
+      try {
+        existing = await find(target, createTarget.lineKey);
+      } catch (maybeError) {
+        if (!isGone(maybeError)) {
+          throw maybeError;
+        }
+      }
+      if (!existing && planned.has(target)) {
+        if (options.ifNotExists) {
+          return resultLine(
+            resource,
+            { id: null, [createTarget.lineKey]: target },
+            { action: "skip", _skipped: true, _reason: "exists" },
+          );
+        }
+        throw new CrudError(
+          `An earlier line of this dry run creates a ${resource.noun.singular} with this ${createTarget.label}.`,
+          { details: { [createTarget.lineKey]: ["has already been taken"] } },
+        );
+      }
+      if (existing && options.ifNotExists) {
+        return resultLine(resource, existing, {
+          action: "skip",
+          _skipped: true,
+          _reason: "exists",
+        });
+      }
+      if (existing) {
+        batch.id = recordId(existing) ?? undefined;
+        throw new CrudError(`A ${resource.noun.singular} with this ${createTarget.label} exists.`, {
+          details: { [createTarget.lineKey]: ["has already been taken"] },
+        });
+      }
+      await checkSpaceOnce();
+    }
+    assertRequired(resource, payload, { fromFlags });
+    await operations.check?.(payload);
+    const placed = await placeAt(target, payload, {
+      dryRun,
+      fromFlags,
+      notFound: checkSpaceOnce,
+      created: (at, body, record) => {
+        if (!record) {
+          planned.add(at);
+        }
+        return batch.write(
+          record ? resultLine(resource, record, { action: "create" }) : wouldCreate(at, body),
+        );
+      },
+    });
+    scrubber.collect(placed);
+    if (dryRun) {
+      planned.add(target);
+      return wouldCreate(target, placed);
+    }
+    const created = await operations.create(placed, target);
+    return resultLine(resource, created, { action: "create" });
+  }
+}
+
 /**
  * `unknown option '--secret=value'`: commander repeats the value, which can be
  * a secret. Greedy up to the last quote, so a quote inside the value does not
@@ -1036,11 +1221,19 @@ export function addCrudVerbs<T extends ResourceRecord>(
     },
 
     create: () => {
+      const { createTarget } = resource;
+      const verb = addVerbCommand(parent, "create", resource).description(
+        `Create a ${noun.singular}, or many from stdin with -`,
+      );
       const command = addSpaceOption(
         addPayloadOptions(
-          addVerbCommand(parent, "create", resource)
-            .description(`Create a ${noun.singular}, or many from stdin with -`)
-            .argument("[-]", `read ${noun.plural} from stdin: ${STDIN_HELP}`),
+          createTarget
+            ? addTargetArgument(
+                verb,
+                createTarget.argument,
+                `${createTarget.description}, or - to read ${STDIN_HELP} from stdin`,
+              )
+            : verb.argument("[-]", `read ${noun.plural} from stdin: ${STDIN_HELP}`),
           resource,
           {
             unset: false,
@@ -1050,7 +1243,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
           },
         ).option(
           "--if-not-exists",
-          `skip a ${noun.singular} whose ${resource.nameField ?? "name"} exists, so reruns pass`,
+          `skip a ${noun.singular} whose ${createTarget?.label ?? resource.nameField ?? "name"} exists, so reruns pass`,
         ),
       );
       command.action(
@@ -1058,8 +1251,26 @@ export function addCrudVerbs<T extends ResourceRecord>(
           resource,
           async (scrubber, input: string | undefined, _options: CreateOptions, cmd: Command) => {
             const options = optionsOf<CreateOptions>(cmd);
-            assertDashArgument(input);
+            if (!createTarget) {
+              assertDashArgument(input);
+            }
             const patch = readFlagPatch(resource, options);
+            if (createTarget) {
+              if (input === undefined) {
+                throw usageError(
+                  `Pass the ${createTarget.label} of the ${noun.singular} to create, or \`-\` to read ${noun.plural} from stdin.`,
+                );
+              }
+              if (input !== STDIN_ARGUMENT) {
+                assertTargetFieldsNotInFlags(createTarget, input, patch);
+              }
+              const context = connect(resource, options, "create");
+              if (input !== STDIN_ARGUMENT) {
+                noticeIgnoredStdin();
+              }
+              await createAtTargets(context, createTarget, scrubber, input, patch, options);
+              return;
+            }
             if (input === undefined && !hasFlagPatch(options)) {
               throw usageError(
                 `Pass fields with --set or --data, or \`-\` to read ${noun.plural} from stdin.`,

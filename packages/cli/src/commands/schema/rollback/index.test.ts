@@ -13,6 +13,7 @@ import { resolveCommandPath } from "../../../utils/filesystem";
 import type { ChangesetData } from "../types";
 import { delay } from "../../../utils/fetch";
 import { RENAME_STALL_MS } from "../rename-block";
+import { latestPushChanging } from "../../migrations/generate/actions";
 
 vi.mock("../../../utils/fetch", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/fetch")>()),
@@ -651,6 +652,71 @@ describe("schema rollback command", () => {
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("component 'hero'"));
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("nothing to roll back"));
     expect(savedChangesets()).toEqual([stripDriveLetter(CHANGESET_PATH)]);
+  });
+
+  it("should leave blocks a failed rollback didn't restore to their pre-push state for migrations", async () => {
+    const pushedTeaser = makeMockComponent({ name: "teaser" });
+    const pushedHero = makeMockComponent({ name: "hero" });
+    const flags = { is_root: false, is_nestable: true };
+    const teaserBefore = {
+      ...pushedTeaser,
+      ...flags,
+      schema: { headline: { type: "text" as const, pos: 0 } },
+    };
+    const heroBefore = {
+      ...pushedHero,
+      ...flags,
+      schema: { subtitle: { type: "text" as const, pos: 0 } },
+    };
+    preconditions.hasChangeset(
+      makeChangeset(
+        [
+          {
+            type: "component",
+            name: "teaser",
+            action: "update",
+            before: teaserBefore,
+            after: { ...pushedTeaser },
+          },
+          {
+            type: "component",
+            name: "hero",
+            action: "update",
+            before: heroBefore,
+            after: { ...pushedHero },
+          },
+        ],
+        {
+          remote: { components: [teaserBefore, heroBefore], componentFolders: [], datasources: [] },
+        },
+      ),
+    );
+    preconditions.hasRemoteComponents([pushedTeaser, pushedHero]);
+    preconditions.hasRemoteFolders();
+    preconditions.hasRemoteDatasources();
+    preconditions.hasRemoteTags();
+    server.use(
+      http.put(
+        `https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/components/:id`,
+        async ({ params, request }) => {
+          if (String(params.id) === String(pushedHero.id)) {
+            return HttpResponse.json({ message: "Internal Server Error" }, { status: 500 });
+          }
+          const body = (await request.json()) as { component: MockComponent };
+          return HttpResponse.json({ component: body.component });
+        },
+      ),
+    );
+
+    await rollBack(CHANGESET_PATH, "--yes");
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Failed to apply rollback"));
+    const hero = await latestPushChanging(undefined, DEFAULT_SPACE, "hero");
+    expect(hero?.components.find(({ name }) => name === "hero")?.schema).toEqual(heroBefore.schema);
+    const teaser = await latestPushChanging(undefined, DEFAULT_SPACE, "teaser");
+    expect(teaser?.components.find(({ name }) => name === "teaser")?.schema).toEqual(
+      pushedTeaser.schema,
+    );
   });
 
   it("should save the rollback changeset when the rollback fails midway", async () => {

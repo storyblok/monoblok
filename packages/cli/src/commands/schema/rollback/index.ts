@@ -10,7 +10,7 @@ import { session } from "../../../session";
 import { resolvePath } from "../../../utils/filesystem";
 import { schemaCommand } from "../command";
 import { fetchRemoteSchema } from "../actions";
-import { saveChangeset } from "../changeset";
+import { saveChangeset, updateChangeset } from "../changeset";
 import { displayPath } from "../utils";
 import { renameRepair, shellQuote } from "../rename-block";
 import type { SchemaRollbackOptions } from "./constants";
@@ -204,7 +204,7 @@ schemaCommand
       }
 
       // 9. Save the rollback changeset before applying, so a rollback failing midway can be rolled back.
-      const rollbackChangesetPath = await saveChangeset(resolvedBase, {
+      const rollbackChangeset = {
         timestamp: new Date().toISOString(),
         spaceId,
         remote: {
@@ -213,7 +213,8 @@ schemaCommand
           datasources: remoteResult.rawDatasources,
         },
         changes: rollbackEntries,
-      });
+      };
+      const rollbackChangesetPath = await saveChangeset(resolvedBase, rollbackChangeset);
       logger.info("Rollback changeset saved", {
         path: displayPath(rollbackChangesetPath, basePath),
       });
@@ -221,8 +222,10 @@ schemaCommand
       // 10. Execute rollback
       const rollbackSpinner = ui.createSpinner("Applying rollback...");
       let result: Awaited<ReturnType<typeof executeRollback>>;
+      const rolledBackComponents = new Set<string>();
       try {
         result = await executeRollback(space, resolved.ops, remote, {
+          onComponentRolledBack: (name) => rolledBackComponents.add(name),
           onRenameWaiting: ({ from, to }, stories) =>
             ui.info(
               `Waiting for the space to rename ${from} → ${to} in ${stories === 1 ? "1 story" : `${stories} stories`}...`,
@@ -237,6 +240,21 @@ schemaCommand
         });
       } catch (error) {
         rollbackSpinner.failed("Failed to apply rollback");
+        // `migrations generate --snapshot before-push` reads the changeset, so it
+        // must not take a block the rollback failed to change for changed.
+        await updateChangeset(rollbackChangesetPath, {
+          ...rollbackChangeset,
+          changes: rollbackEntries.map((entry) =>
+            entry.type === "component" && !rolledBackComponents.has(entry.name)
+              ? { ...entry, failed: true as const }
+              : entry,
+          ),
+        }).catch((maybeError: unknown) => {
+          logger.warn("Failed to mark failed changes in the rollback changeset", {
+            path: displayPath(rollbackChangesetPath, basePath),
+            error: toError(maybeError).message,
+          });
+        });
         const rollBackCommand = (file: string) =>
           `storyblok schema rollback ${shellQuote(displayPath(file, basePath))} --space ${space}${basePath ? ` --path ${shellQuote(basePath)}` : ""}`;
         ui.warn(

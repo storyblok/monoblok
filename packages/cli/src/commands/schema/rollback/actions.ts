@@ -454,6 +454,8 @@ export async function executeRollback(
     onRenameStalled?: (rename: BlockRename, stories: number) => void;
     /** The content migration that renames a block in stories the space leaves on its old name. */
     renameRepair?: (rename: BlockRename) => RenameRepair;
+    /** Called once a block is written, with the name it has after the rollback. */
+    onComponentRolledBack?: (name: string) => void;
   } = {},
 ): Promise<{ created: number; updated: number; deleted: number; renamedBack: BlockRename[] }> {
   const client = getMapiClient();
@@ -530,6 +532,7 @@ export async function executeRollback(
           throwOnError: true,
         });
         created++;
+        options.onComponentRolledBack?.(op.name);
       } catch (error) {
         handleAPIError("push_component", error as Error, `Failed to create component ${op.name}`);
       }
@@ -546,6 +549,7 @@ export async function executeRollback(
             throwOnError: true,
           });
           updated++;
+          options.onComponentRolledBack?.(op.name);
         } catch (error) {
           handleAPIError(
             "update_component",
@@ -623,6 +627,7 @@ export async function executeRollback(
           throwOnError: true,
         });
         deleted++;
+        options.onComponentRolledBack?.(op.name);
       } catch (error) {
         handleAPIError("delete_component", error as Error, `Failed to delete component ${op.name}`);
       }
@@ -687,6 +692,7 @@ export async function executeRollback(
       );
     }
     updated++;
+    options.onComponentRolledBack?.(rename.to);
     try {
       const stories = await waitUntilStoriesRenamed(spaceId, rename, {
         onWaiting: (waitingFor) => options.onRenameWaiting?.(rename, waitingFor),

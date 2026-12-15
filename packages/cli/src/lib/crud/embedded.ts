@@ -48,10 +48,12 @@ export function embeddedCollection<T extends ResourceRecord, E>({
 
   /**
    * The run's latest copy of `record`. A write can change entries besides its
-   * own, such as clearing a fallback to a deleted language.
+   * own, such as clearing a fallback to a deleted language. With a key several
+   * entries share, `record` itself is matched by value.
    */
   function latest(record: T): T {
-    return known?.find((entry) => entry[keyField] === record[keyField]) ?? record;
+    const sameKey = known?.filter((entry) => entry[keyField] === record[keyField]) ?? [];
+    return sameKey.length === 1 ? sameKey[0] : record;
   }
 
   /**

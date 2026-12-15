@@ -91,6 +91,14 @@ const preconditions = {
       }
     };
   },
+  someoneRenamesAPreviewUrlAfterTheFirstRead(name: string, renamed: FakePreviewUrl) {
+    api.afterRead = (space, reads) => {
+      if (reads === 1) {
+        const index = space.environments.findIndex((entry) => entry.name === name);
+        space.environments[index] = renamed;
+      }
+    };
+  },
   stdinCarries(text: string) {
     vi.mocked(getStdinTarget).mockReturnValue("pipe");
     const stdin = Readable.from([text]);
@@ -357,5 +365,18 @@ describe("preview-urls command", () => {
 
     expect(previewUrlsOfTheSpace()).toEqual([previewUrl("QA", "https://qa.example.com/")]);
     expect(process.exitCode).toBeUndefined();
+  });
+
+  it("should delete the piped preview URL, not one someone else gives its name during the run", async () => {
+    const staging = previewUrl("Staging", "https://staging.example.com/");
+    const pr = previewUrl("PR", "https://pr-1.preview.example.com/");
+    const othersPr = previewUrl("PR", "https://pr-2.preview.example.com/");
+    preconditions.spaceHasPreviewUrls(previewUrl("QA", "https://qa.example.com/"), staging, pr);
+    preconditions.someoneRenamesAPreviewUrlAfterTheFirstRead("QA", othersPr);
+    preconditions.stdinCarries(`${JSON.stringify(staging)}\n${JSON.stringify(pr)}\n`);
+
+    await run("delete", "-", "--yes", "-s", SPACE);
+
+    expect(previewUrlsOfTheSpace()).toEqual([othersPr]);
   });
 });

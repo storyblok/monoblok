@@ -160,25 +160,6 @@ export function assertSupportedOptions(options: FindOptions): void {
   }
 }
 
-/**
- * Reads `--limit` as a positive whole number of results.
- *
- * Commander hands every option over as a string, and the failure this guards
- * against is quiet: `--limit 0` or `--limit abc` would become `NaN` or `0`, and
- * a run that stopped at the first line would look like a search that matched
- * almost nothing.
- */
-export function parseLimit(raw: string | undefined): number | undefined {
-  if (raw === undefined) {
-    return undefined;
-  }
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
-    throw new CommandError(`--limit expects a whole number of 1 or more, and got: ${raw}`);
-  }
-  return value;
-}
-
 const SORT_DIRECTIONS = new Set(["asc", "desc"]);
 const SORT_CASTS = new Set(["int", "float"]);
 const SORT_NULLS = new Set(["nulls_first", "nulls_last"]);

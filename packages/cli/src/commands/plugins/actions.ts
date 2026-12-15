@@ -77,7 +77,7 @@ export async function getSpacePlugin(spaceId: number, appId: number) {
 }
 
 export async function installSpacePlugin(spaceId: number, appId: number): Promise<void> {
-  await getMapiClient().appProvisions.install({
+  await getMapiClient().appProvisions.create({
     path: { space_id: spaceId },
     body: { app_provision: { app_id: appId } },
     throwOnError: true,
@@ -98,7 +98,7 @@ export async function updateSpacePlugin(
 }
 
 export async function uninstallSpacePlugin(spaceId: number, appId: number): Promise<void> {
-  await getMapiClient().appProvisions.uninstall(appId, {
+  await getMapiClient().appProvisions.delete(appId, {
     path: { space_id: spaceId },
     throwOnError: true,
   });

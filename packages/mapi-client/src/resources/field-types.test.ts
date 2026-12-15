@@ -81,6 +81,20 @@ describe("fieldTypes.get()", () => {
     expect(requestedId).toBe("9");
     expect(result.data?.field_type).toEqual(FIELD_TYPE);
   });
+
+  it("should retrieve a single field type by name", async () => {
+    let requestedId: string | undefined;
+    server.use(
+      http.get(`${BASE_URL}/:id`, ({ params }) => {
+        requestedId = String(params.id);
+        return HttpResponse.json({ field_type: FIELD_TYPE });
+      }),
+    );
+
+    await createClient().fieldTypes.get("my-field");
+
+    expect(requestedId).toBe("my-field");
+  });
 });
 
 describe("fieldTypes.update()", () => {

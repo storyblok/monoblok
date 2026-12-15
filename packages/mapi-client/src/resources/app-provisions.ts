@@ -61,7 +61,7 @@ export function createAppProvisionsResource<DefaultThrowOnError extends boolean 
       );
     },
     /** Installs an app in the space. Installing an installed app returns its existing provision. */
-    install<ThrowOnError extends boolean = DefaultThrowOnError>(
+    create<ThrowOnError extends boolean = DefaultThrowOnError>(
       options: {
         body: CreateAppProvisionData["body"];
         signal?: AbortSignal;
@@ -106,7 +106,7 @@ export function createAppProvisionsResource<DefaultThrowOnError extends boolean 
         throwOnError,
       );
     },
-    uninstall<ThrowOnError extends boolean = DefaultThrowOnError>(
+    delete<ThrowOnError extends boolean = DefaultThrowOnError>(
       appId: number,
       options: {
         signal?: AbortSignal;

@@ -8,7 +8,7 @@ import type {
 import type { ApiResponse, FetchOptions, MapiResourceDeps } from "../client";
 import { buildCallOptions } from "./shared";
 
-/** Plugins (apps) in the Storyblok marketplace. */
+/** Plugins (apps): the marketplace, and those the user, their org or partner owns. */
 export function createAppsResource<DefaultThrowOnError extends boolean = false>(
   deps: Omit<MapiResourceDeps<DefaultThrowOnError>, "spaceId">,
 ) {

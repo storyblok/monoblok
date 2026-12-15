@@ -106,7 +106,7 @@ describe("appProvisions.get()", () => {
   });
 });
 
-describe("appProvisions.install()", () => {
+describe("appProvisions.create()", () => {
   it("should send the app id and return the created provision", async () => {
     let requestedSpaceId: string | undefined;
     let requestBody: unknown;
@@ -119,7 +119,7 @@ describe("appProvisions.install()", () => {
     );
     const body = { app_provision: { app_id: 42 } };
 
-    const result = await createClient(123).appProvisions.install({ body });
+    const result = await createClient(123).appProvisions.create({ body });
 
     expect(requestedSpaceId).toBe("123");
     expect(requestBody).toEqual(body);
@@ -151,7 +151,7 @@ describe("appProvisions.update()", () => {
   });
 });
 
-describe("appProvisions.uninstall()", () => {
+describe("appProvisions.delete()", () => {
   it("should delete the provision of the app", async () => {
     let requestedId: string | undefined;
     server.use(
@@ -161,7 +161,7 @@ describe("appProvisions.uninstall()", () => {
       }),
     );
 
-    const result = await createClient(123).appProvisions.uninstall(42);
+    const result = await createClient(123).appProvisions.delete(42);
 
     expect(requestedId).toBe("42");
     expect(result.error).toBeUndefined();

@@ -37,8 +37,9 @@ export function createFieldTypesResource<DefaultThrowOnError extends boolean = f
         throwOnError,
       );
     },
+    /** Gets a field type by ID, or by its name, which is unique across Storyblok. */
     get<ThrowOnError extends boolean = DefaultThrowOnError>(
-      fieldTypeId: number,
+      idOrName: number | string,
       options: {
         signal?: AbortSignal;
         throwOnError?: ThrowOnError;
@@ -50,7 +51,8 @@ export function createFieldTypesResource<DefaultThrowOnError extends boolean = f
         () =>
           mapi.getFieldType({
             client,
-            path: { id: fieldTypeId },
+            // The spec lists only the numeric ID.
+            path: { id: idOrName as number },
             signal,
             ...buildCallOptions(client, throwOnError, fetchOptions),
           }),

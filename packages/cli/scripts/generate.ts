@@ -35,5 +35,12 @@ await generate({
       read: "getSpace",
       write: "updateSpace",
     },
+    {
+      name: "appProvision",
+      envelope: "app_provision",
+      create: "createAppProvision",
+      update: "updateAppProvision",
+      read: "getAppProvision",
+    },
   ],
 });

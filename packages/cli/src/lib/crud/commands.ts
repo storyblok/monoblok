@@ -30,9 +30,16 @@ import { announce, createResultWriter, runBatch } from "./run";
 import type { BatchContext, BatchItem } from "./run";
 import { ambiguousName, findByTarget, resolveTarget, targetId, targetNotFound } from "./target";
 import { addHelpFooter, commandPath, usageHint } from "./help";
-import type { CrudOperations, CrudResource, CrudVerb, HelpExample, ResourceRecord } from "./types";
+import type {
+  CrudOperations,
+  CrudResource,
+  CrudVerb,
+  HelpExample,
+  ResourceRecord,
+  VerbHelp,
+} from "./types";
 
-const STDIN_ARGUMENT = "-";
+export const STDIN_ARGUMENT = "-";
 
 /** Commands built here, so the program can report their errors the CRUD way. */
 const crudCommands = new WeakSet<Command>();
@@ -52,7 +59,7 @@ const DRY_RUN_UPDATED_AT = "changed by an earlier line of this dry run";
 /** What a payload flag holds: a redacting value from the command line, or a value from a config file. */
 type FlagValue = RedactedOption | string;
 
-type CommonOptions = {
+export type CommonOptions = {
   space?: string;
   verbose?: boolean;
 };
@@ -100,10 +107,8 @@ function lookUpOnce<T extends ResourceRecord>(operations: CrudOperations<T>): Cr
   return { ...operations, allowedValues: Object.fromEntries(lookups) };
 }
 
-function connect<T extends ResourceRecord>(
-  resource: CrudResource<T>,
-  options: CommonOptions,
-): RunContext<T> {
+/** The space a verb runs against, once the caller is logged in. Exit 2 otherwise. */
+export function requireSpace(options: CommonOptions): number {
   const { state } = session();
   if (!state.isLoggedIn || !sessionCredential(state) || !state.region) {
     // Exit 2 like a usage error, but the command's help doesn't fix it.
@@ -119,18 +124,26 @@ function connect<T extends ResourceRecord>(
   if (!Number.isInteger(spaceId) || spaceId <= 0) {
     throw usageError("--space takes a numeric space ID.");
   }
+  return spaceId;
+}
+
+function connect<T extends ResourceRecord>(
+  resource: CrudResource<T>,
+  options: CommonOptions,
+): RunContext<T> {
+  const spaceId = requireSpace(options);
   return { resource, operations: lookUpOnce(resource.connect({ spaceId })) };
 }
 
-const CANCELED = "Canceled. Nothing was written.";
+export const CANCELED = "Canceled. Nothing was written.";
 
 /**
  * Runs a verb, reporting whatever stops it through the CRUD error path.
  * Ctrl+C at a prompt is the person's answer, not a failure: exit 0, as for
  * every other command.
  */
-function action<T extends ResourceRecord, Args extends unknown[]>(
-  resource: CrudResource<T>,
+export function action<Args extends unknown[]>(
+  resource: { secretFields: readonly string[] },
   run: (scrubber: SecretScrubber, ...args: Args) => Promise<void>,
 ) {
   return async (...args: Args) => {
@@ -157,7 +170,7 @@ function action<T extends ResourceRecord, Args extends unknown[]>(
 }
 
 /** Options as the action sees them, merged with the global ones (`--space` from config). */
-function optionsOf<T>(command: Command): T {
+export function optionsOf<T>(command: Command): T {
   return command.optsWithGlobals<T & Record<string, unknown>>();
 }
 
@@ -188,7 +201,7 @@ function hasFlagPatch(options: PayloadOptions): boolean {
   );
 }
 
-async function readItems(scrubber: SecretScrubber): Promise<BatchItem<InputRecord>[]> {
+export async function readItems(scrubber: SecretScrubber): Promise<BatchItem<InputRecord>[]> {
   if (getStdinTarget() === "terminal") {
     throw usageError(
       "`-` reads records from stdin, but stdin is a terminal. Pipe records in, or redirect a file with `< records.jsonl`.",
@@ -209,7 +222,7 @@ async function readItems(scrubber: SecretScrubber): Promise<BatchItem<InputRecor
 }
 
 /** Stdin is read only with `-` (ADR-0021), so data piped in without it would go unnoticed. */
-function noticeIgnoredStdin(): void {
+export function noticeIgnoredStdin(): void {
   const stdin = getStdinTarget();
   if (stdin === "pipe" || stdin === "file") {
     announce("Stdin is ignored: pass `-` to read records from it.");
@@ -217,7 +230,7 @@ function noticeIgnoredStdin(): void {
 }
 
 /** Never repeats the argument: it may be a misplaced secret. */
-function assertDashArgument(argument: string | undefined): void {
+export function assertDashArgument(argument: string | undefined): void {
   if (argument !== undefined && argument !== STDIN_ARGUMENT) {
     throw usageError("Unexpected argument. Pass `-` to read records from stdin.");
   }
@@ -391,14 +404,14 @@ async function validateForDryRun<T extends ResourceRecord>(
   }
 }
 
-function announceDryRun(dryRun: boolean | undefined): void {
+export function announceDryRun(dryRun: boolean | undefined): void {
   if (dryRun) {
     announce("Dry run: nothing is written.");
   }
 }
 
 /** A 404: the record is not there, or went away after this run listed it. */
-function isGone(maybeError: unknown): boolean {
+export function isGone(maybeError: unknown): boolean {
   return toCrudError(maybeError).status === 404;
 }
 
@@ -526,7 +539,7 @@ function withCrudErrors(command: Command): Command {
  * A target argument that is optional to commander but required in help: a
  * missing one gets the hint about `-` instead of commander's error.
  */
-function addTargetArgument(command: Command, noun: string, description: string): Command {
+export function addTargetArgument(command: Command, noun: string, description: string): Command {
   const name = argumentName(noun);
   return command.argument(`[${name}]`, description).usage(`[options] <${name}>`);
 }
@@ -536,10 +549,11 @@ function argumentName(noun: string): string {
   return noun.replaceAll(" ", "-").toLowerCase();
 }
 
-function addVerbCommand(
+/** A verb of a resource command; a resource's own verbs, such as `install`, use it too. */
+export function addVerbCommand(
   parent: Command,
-  name: CrudVerb,
-  { docsUrl, examples, notes }: CrudResource["help"],
+  name: string,
+  { docsUrl, examples, notes }: VerbHelp,
 ): Command {
   const command = addHelpFooter(withCrudErrors(new Command(name)), {
     examples: examples[name] ?? [],
@@ -551,11 +565,11 @@ function addVerbCommand(
   return command;
 }
 
-function addSpaceOption(command: Command): Command {
+export function addSpaceOption(command: Command): Command {
   return command.option("-s, --space <space>", "space ID");
 }
 
-function addDryRunOption(command: Command, description: string): Command {
+export function addDryRunOption(command: Command, description: string): Command {
   return command.option("-d, --dry-run", description);
 }
 
@@ -616,7 +630,7 @@ function addPayloadOptions(
   return addDryRunOption(command, dryRunHelp);
 }
 
-const STDIN_HELP = "JSONL, a JSON object, or objects back to back";
+export const STDIN_HELP = "JSONL, a JSON object, or objects back to back";
 
 /**
  * A top-level command for a resource that has none yet, such as `webhooks`.

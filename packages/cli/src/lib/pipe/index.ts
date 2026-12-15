@@ -12,7 +12,7 @@ export {
   SECRET_CHANGED,
   SIDECAR_PREFIX,
 } from "./contract";
-export type { Diff, ResourceLine, ResultLine, StoryLine } from "./contract";
+export type { Diff, PendingStep, ResourceLine, ResultLine, StoryLine } from "./contract";
 export { MalformedInputError, readRecords } from "./input";
 export type { InputRecord } from "./input";
 export {

@@ -71,13 +71,21 @@ export type ResultLine = {
    */
   id?: number | null;
   name?: unknown;
-  action: "create" | "update" | "delete" | "skip";
+  action: "create" | "update" | "delete" | "install" | "uninstall" | "skip";
   _skipped?: true;
   _reason?: "exists" | "unchanged" | "not_found";
   _dry_run?: true;
+  /** What is left to do in the Storyblok UI before an installed plugin works. */
+  _pending?: PendingStep[];
   _diff?: Diff;
   [keyField: string]: unknown;
 };
+
+/**
+ * `accept_terms`: the space hasn't accepted the plugin's terms.
+ * `grant_access`: the plugin asks for access to the space when first opened.
+ */
+export type PendingStep = "accept_terms" | "grant_access";
 
 /** How a diff shows a changed secret field: never by value. */
 export const SECRET_CHANGED = "[changed]";

@@ -1,8 +1,9 @@
 // The consuming end of the pipe: records read from stdin when a command is
 // passed `-`. Accepts what producers and people send: JSONL from another CLI
 // command, one pretty-printed object from `jq .` or a hand-written file, or
-// objects written back to back. All of stdin is read before anything is
-// returned, so a malformed record fails the run before its first write.
+// objects written back to back. `streamRecords` yields each record as soon as
+// it closes, so a run holds one record at a time; `readRecords` reads all of
+// stdin first, so a malformed record fails the run before its first write.
 
 import type { Readable } from "node:stream";
 import { isRecord } from "../../utils/object";
@@ -33,89 +34,136 @@ export class MalformedInputError extends Error {
 const OPENING = new Set(["{", "["]);
 const CLOSING = new Set(["}", "]"]);
 
-/** Splits text into the JSON values it holds back to back. */
-function parseRecords(text: string): InputItem[] {
-  const records: InputItem[] = [];
-  let line = 1;
-  let index = 0;
+const ARRAY_INPUT = "is a JSON array, not one object per record: pipe it through `jq -c '.[]'`";
 
-  while (index < text.length) {
-    const char = text[index];
-    if (/\s/.test(char)) {
-      if (char === "\n") {
+/**
+ * A record that could not be read. Reading goes on at the next line, so the
+ * records after it can still be counted.
+ */
+export type MalformedItem = { line: number; error: MalformedInputError };
+
+/**
+ * Yields the JSON objects `input` holds back to back, each as soon as it
+ * closes, and reads on only as fast as the caller asks. A malformed record is
+ * yielded as a {@link MalformedItem}, never thrown.
+ */
+export async function* streamRecords(
+  input: Readable = process.stdin,
+): AsyncGenerator<InputItem | MalformedItem> {
+  input.setEncoding?.("utf8");
+  const chunks = input[Symbol.asyncIterator]();
+  let text = "";
+  let index = 0;
+  let line = 1;
+  let record = 0;
+
+  /** Reads chunks until `text[index]` exists, or returns false at the end of the input. */
+  const readMore = async (): Promise<boolean> => {
+    while (index >= text.length) {
+      const next = await chunks.next();
+      if (next.done) {
+        return false;
+      }
+      text += String(next.value);
+    }
+    return true;
+  };
+  const malformed = (startLine: number, reason: string): MalformedItem => ({
+    line: startLine,
+    error: new MalformedInputError(record, startLine, reason),
+  });
+
+  // Each loop checks `text` before it awaits `readMore`: an await per character is slow.
+  while (true) {
+    // Drop what was read, so the text holds one record at most.
+    text = text.slice(index);
+    index = 0;
+    while ((index < text.length || (await readMore())) && /\s/.test(text[index])) {
+      if (text[index] === "\n") {
         line += 1;
       }
       index += 1;
-      continue;
+    }
+    if (!(index < text.length || (await readMore()))) {
+      return;
     }
 
-    const recordNumber = records.length + 1;
+    record += 1;
     const startLine = line;
-    if (char === "[" && recordNumber === 1) {
-      throw new MalformedInputError(
-        recordNumber,
-        startLine,
-        "is a JSON array, not one object per record: pipe it through `jq -c '.[]'`",
-      );
-    }
-    if (char !== "{") {
-      throw new MalformedInputError(recordNumber, startLine, "is not a JSON object");
+    if (text[index] !== "{") {
+      const reason = text[index] === "[" && record === 1 ? ARRAY_INPUT : "is not a JSON object";
+      // Nothing tells where a value that isn't an object ends: go on at the next line.
+      while ((index < text.length || (await readMore())) && text[index] !== "\n") {
+        index += 1;
+      }
+      yield malformed(startLine, reason);
+      continue;
     }
 
     const start = index;
     let depth = 0;
     let inString = false;
-    let end = -1;
-    for (; index < text.length; index += 1) {
+    let escaped = false;
+    let closed = false;
+    while (!closed && (index < text.length || (await readMore()))) {
       const current = text[index];
+      index += 1;
       if (current === "\n") {
         line += 1;
       }
       if (inString) {
-        if (current === "\\") {
-          index += 1;
+        if (current === "\n") {
+          // JSON strings never hold a raw newline: the string is unterminated, so go on at this line.
+          break;
+        }
+        if (escaped) {
+          escaped = false;
+        } else if (current === "\\") {
+          escaped = true;
         } else if (current === '"') {
           inString = false;
         }
-        continue;
-      }
-      if (current === '"') {
+      } else if (current === '"') {
         inString = true;
       } else if (OPENING.has(current)) {
         depth += 1;
       } else if (CLOSING.has(current)) {
         depth -= 1;
-        if (depth === 0) {
-          end = index + 1;
-          index += 1;
-          break;
-        }
+        closed = depth === 0;
       }
     }
-    if (end === -1) {
-      throw new MalformedInputError(recordNumber, startLine, "ends before its object closes");
+    if (!closed) {
+      yield malformed(
+        startLine,
+        inString ? "has a string that never ends" : "ends before its object closes",
+      );
+      if (inString) {
+        continue;
+      }
+      return;
     }
 
     let value: unknown;
     try {
-      value = JSON.parse(text.slice(start, end));
+      value = JSON.parse(text.slice(start, index));
     } catch {
-      throw new MalformedInputError(recordNumber, startLine, "is not valid JSON");
+      yield malformed(startLine, "is not valid JSON");
+      continue;
     }
-    if (!isRecord(value)) {
-      throw new MalformedInputError(recordNumber, startLine, "is not a JSON object");
-    }
-    records.push({ line: startLine, value });
+    yield isRecord(value)
+      ? { line: startLine, value }
+      : malformed(startLine, "is not a JSON object");
   }
-
-  return records;
 }
 
+/** Every record of `input`, read in full. Throws on the first malformed record. */
 export async function readRecords(input: Readable = process.stdin): Promise<InputItem[]> {
-  let text = "";
-  input.setEncoding?.("utf8");
-  for await (const chunk of input) {
-    text += String(chunk);
+  const records: InputItem[] = [];
+  for await (const item of streamRecords(input)) {
+    if ("error" in item) {
+      throw item.error;
+    }
+    records.push(item);
   }
-  return parseRecords(text);
+  return records;
 }

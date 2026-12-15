@@ -75,10 +75,10 @@ that `generate:openapi` writes to `src/generated/mapi/resource-fields.gen.ts`.
 - A piped `updated_at` must be the string `list` printed. Leave it out to skip the staleness check.
 - A record without an `id` is an entry of an array on a parent, such as the space's `languages`.
   Each write reads the parent, changes that one entry, and writes the whole array back. It fails the
-  record when its own entry changed or was removed since the run read it. A change that lands
-  between a write's read and its write is lost, so parallel writers to one parent can overwrite each
-  other. Such resources have no `updated_at` and no `--force`. Their `connect` returns
-  `embeddedCollection()` from `embedded.ts`; `adr/adr-0045.md` records why.
+  record when its own entry changed or was removed since the run last read the parent. A change that
+  lands between a write's read and its write is lost, so parallel writers to one parent can
+  overwrite each other. Such resources have no `updated_at` and no `--force`. Their `connect`
+  returns `embeddedCollection()` from `embedded.ts`; `adr/adr-0045.md` records why.
 
 ## Safety
 

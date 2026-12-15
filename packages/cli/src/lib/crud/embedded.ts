@@ -2,7 +2,7 @@
 // languages. The entries have no `id` and no endpoints of their own: every
 // write reads the parent, changes one entry, and writes the whole array back.
 // The API has no conditional write: a write starts from a fresh read and fails
-// when its own entry changed since the run read it. Changes to other entries
+// when its own entry changed since the run last read it. Changes to other entries
 // are kept, but a change between the read and the write is lost.
 
 import { isDeepStrictEqual } from "node:util";
@@ -70,13 +70,13 @@ export function embeddedCollection<T extends ResourceRecord, E>({
 
   /**
    * The entry's position, found by value: the array may hold entries that share
-   * a key, and a changed entry means someone else wrote it since this run read it.
+   * a key, and a changed entry means someone else wrote it since this run last read it.
    */
   function positionOf(entries: readonly T[], record: T): number {
     const index = entries.findIndex((entry) => isDeepStrictEqual(entry, record));
     if (index === -1) {
       throw new CrudError(
-        `The ${noun.singular} changed or was removed since this run read it. Run the command again.`,
+        `The ${noun.singular} changed or was removed since this run last read it. Run the command again.`,
       );
     }
     return index;

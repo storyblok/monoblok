@@ -53,10 +53,10 @@ other languages stay as they are, except that a deleted language is cleared as t
 others. The command sends no other space settings. A change to other space settings doesn’t stop the
 write.
 
-A write fails when its own language changed or was removed since the run read it, with the error
-`The language changed or was removed since this run read it. Run the command again.` The command
-writes nothing for that language. Changes someone else makes to other languages during the run are
-kept.
+A write fails when its own language changed or was removed since the run last read the space, with
+the error `The language changed or was removed since this run last read it. Run the command again.`
+The command writes nothing for that language. Changes someone else makes to other languages during
+the run are kept.
 
 A change that lands between a write’s read and its write is lost, so writes to one space from
 parallel jobs can overwrite each other. Run them one after another.
@@ -350,7 +350,7 @@ storyblok languages update - [flags]
 | Flag              | Type    | Description                                                                                                                                                                              |
 | ----------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--space`, `-s`   | integer | _Required._ The ID of the Storyblok space the languages are in.                                                                                                                          |
-| `--set`           | string  | _Optional._ Set a field as `<field>=<value>`. Repeat the flag for each field. The fields are `code`, `name`, `ai_translation_code`, and `fallback_lang`.                                 |
+| `--set`           | string  | _Optional._ Set a field as `<field>=<value>`. Repeat the flag for each field. The fields are `name`, `ai_translation_code`, and `fallback_lang`: `code` can’t be changed.                |
 | `--unset`         | string  | _Optional._ Clear a field. Repeat the flag for each field. You can clear `fallback_lang`. `--unset ai_translation_code` resets it to the value the Management API derives from the code. |
 | `--data`          | string  | _Optional._ Fields as a JSON object, merged into the language as a JSON Merge Patch. `--set` and `--unset` take precedence.                                                              |
 | `--dry-run`, `-d` | boolean | _Optional._ Check required fields and print what would change, as `_diff`, without writing the changes. The Management API’s own checks run only on a real write.                        |

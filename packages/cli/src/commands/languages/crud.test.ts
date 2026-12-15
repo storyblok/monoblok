@@ -489,7 +489,7 @@ describe("languages command", () => {
       expect(stderrErrors()).toEqual([
         expect.objectContaining({
           error:
-            "The language changed or was removed since this run read it. Run the command again.",
+            "The language changed or was removed since this run last read it. Run the command again.",
         }),
       ]);
     });

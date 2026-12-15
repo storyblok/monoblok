@@ -5,7 +5,8 @@ import type { Diff, MachineOutput } from "../pipe";
 import { getStderrTarget, getUI } from "../ui";
 import type { TableColumn } from "../ui";
 import { EXIT_CODE_USAGE_ERROR } from "../../utils/error/exit-code";
-import { reportError, stopsBatch, toCrudError } from "./errors";
+import type { MalformedItem } from "../pipe/input";
+import { reportError, stopsBatch, toCrudError, usageError } from "./errors";
 import type { AllowedValues } from "./errors";
 import type { SecretScrubber } from "./redact";
 import type { ResultLine } from "../pipe";
@@ -145,7 +146,8 @@ export async function runBatch<T>({
   noun: Noun;
   /** Set for records without an `id`; see `CrudResource.keyField`. */
   keyField?: string;
-  items: BatchItem<T>[];
+  /** Read in full, or streamed from stdin, where a malformed record stops the run. */
+  items: Iterable<BatchItem<T>> | AsyncIterable<BatchItem<T> | MalformedItem>;
   dryRun: boolean;
   operations: Pick<CrudOperations, "allowedValues">;
   scrubber: SecretScrubber;
@@ -160,12 +162,28 @@ export async function runBatch<T>({
   let unprocessed = 0;
   let usageFailed = false;
 
-  for (const [index, item] of items.entries()) {
+  let total = 0;
+  let stopped = false;
+
+  // Counted as they arrive: after a stop, the rest is only read to be counted.
+  for await (const item of items) {
+    total += 1;
+    if (stopped) {
+      unprocessed += 1;
+      continue;
+    }
+    if ("error" in item) {
+      // The input is wrong: exit 2, but earlier writes stand, so the summary still prints.
+      failed += 1;
+      reportError(usageError(item.error.message), { scrubber, verbose, line: item.line });
+      stopped = true;
+      continue;
+    }
     const context: BatchContext = {};
     try {
       const result = await handle(item, context);
-      // Result lines carry no field values beyond ID and name, and a diff marks a
-      // secret only as changed, so they are written unscrubbed.
+      // Result lines carry no field values beyond the resource's result fields, and
+      // a diff marks a secret only as changed, so they are written unscrubbed.
       await writer.write(dryRun ? { ...result, _dry_run: true } : result);
       logger.info(`${noun.singular} ${result.action}`, {
         ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
@@ -189,10 +207,7 @@ export async function runBatch<T>({
         keyField,
       });
       usageFailed ||= error.exitCode === EXIT_CODE_USAGE_ERROR;
-      if (stopsBatch(error)) {
-        unprocessed = items.length - index - 1;
-        break;
-      }
+      stopped = stopsBatch(error);
     }
   }
   await writer.end();
@@ -211,7 +226,7 @@ export async function runBatch<T>({
 
   getReporter()
     .addSummary(`${verb}Results`, {
-      total: items.length,
+      total,
       succeeded: done,
       skipped,
       failed,

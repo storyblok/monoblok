@@ -1,6 +1,6 @@
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { MalformedInputError, readRecords } from "./input";
+import { MalformedInputError, readRecords, streamRecords } from "./input";
 
 const stdin = (...chunks: string[]) => Readable.from(chunks);
 
@@ -57,5 +57,57 @@ describe("readRecords", () => {
 
   it("should reject an unterminated object", async () => {
     await expect(readRecords(stdin('{"id":1'))).rejects.toThrow(/record 1/);
+  });
+});
+
+describe("streamRecords", () => {
+  const collect = async (...chunks: string[]) => {
+    const items = [];
+    for await (const item of streamRecords(stdin(...chunks))) {
+      items.push("error" in item ? { line: item.line, error: item.error.message } : item);
+    }
+    return items;
+  };
+
+  it("should yield a malformed record and go on at the next line", async () => {
+    expect(await collect('{"id":1}\nnope {"id":9}\n{"id":2,}\n{"id":3}\n')).toEqual([
+      { line: 1, value: { id: 1 } },
+      { line: 2, error: "Malformed input: record 2 (line 2) is not a JSON object." },
+      { line: 3, error: "Malformed input: record 3 (line 3) is not valid JSON." },
+      { line: 4, value: { id: 3 } },
+    ]);
+  });
+
+  it("should suggest splitting a JSON array given as the first record, and go on", async () => {
+    expect(await collect('[{"id":1}]\n{"id":2}\n')).toEqual([
+      {
+        line: 1,
+        error:
+          "Malformed input: record 1 (line 1) is a JSON array, not one object per record: pipe it through `jq -c '.[]'`.",
+      },
+      { line: 2, value: { id: 2 } },
+    ]);
+  });
+
+  it("should go on at the next line after a string that never ends", async () => {
+    expect(await collect('{"id":1}\n{"a":"x}\n{"id":2}\n')).toEqual([
+      { line: 1, value: { id: 1 } },
+      { line: 2, error: "Malformed input: record 2 (line 2) has a string that never ends." },
+      { line: 3, value: { id: 2 } },
+    ]);
+  });
+
+  it("should read an escaped quote split across chunks", async () => {
+    expect(await collect('{"name":"a\\', '"}"}')).toEqual([{ line: 1, value: { name: 'a"}' } }]);
+  });
+
+  it("should yield a record before the input ends", async () => {
+    const input = new PassThrough();
+    const records = streamRecords(input);
+    input.write('{"id":1}\n');
+
+    expect(await records.next()).toEqual({ done: false, value: { line: 1, value: { id: 1 } } });
+    input.end();
+    expect(await records.next()).toEqual({ done: true, value: undefined });
   });
 });

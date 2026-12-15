@@ -8,6 +8,9 @@ import { CrudError, usageError } from "./errors";
 
 export type FieldType = "string" | "boolean" | "number" | "string[]" | "json";
 
+/** The type of a value inside a `json` field: also a number written as a string. */
+export type PathType = FieldType | "numeric string";
+
 export type FieldDescriptor = {
   readonly type: FieldType;
   readonly required: boolean;
@@ -22,12 +25,24 @@ export type ResourceFields = {
 
 export type Payload = Record<string, unknown>;
 
+/** A `--set` or `--unset` of a path inside a `json` field, such as `content.body.0.title`. */
+export type PathAssignment = {
+  /** The whole path, as given. */
+  name: string;
+  field: string;
+  path: readonly string[];
+  /** The `--set` value, typed once the record shows what the path holds. Unset for `--unset`. */
+  value?: string;
+};
+
 /** What the flags ask for, parsed once per run and applied to every record. */
 export type FlagPatch = {
   /** `--data`, applied as a JSON Merge Patch. */
   data?: Payload;
   /** `--set` and `--unset`, each replacing its field. */
   assignments: Payload;
+  /** `--set` and `--unset` of paths, applied last, in order. */
+  paths: readonly PathAssignment[];
 };
 
 const SET_SYNTAX = "<field>=<value>";
@@ -80,9 +95,12 @@ function assertNullable(fields: ResourceFields, field: string, flag: string): vo
   throw usageError(`${flag}: "${field}" cannot be cleared. ${clearableFields(fields)}`);
 }
 
+/** Digits with an optional sign and decimal point, as a number a string holds. */
+const NUMERIC = /^-?(\d+(\.\d*)?|\.\d+)$/;
+
 /** Coerces a `--set` value. Errors never repeat the value. */
-function coerce(field: string, descriptor: FieldDescriptor, value: string): unknown {
-  switch (descriptor.type) {
+function coerce(field: string, type: PathType, value: string): unknown {
+  switch (type) {
     case "string":
       return value;
     case "boolean":
@@ -97,6 +115,11 @@ function coerce(field: string, descriptor: FieldDescriptor, value: string): unkn
       }
       return number;
     }
+    case "numeric string":
+      if (!NUMERIC.test(value)) {
+        throw usageError(`--set: "${field}" takes a number.`);
+      }
+      return value;
     case "string[]":
       return value
         .split(",")
@@ -132,15 +155,46 @@ function parseData(fields: ResourceFields, raw: string): Payload {
   return data;
 }
 
+// Writing them would change an object's prototype, not one of its fields.
+const RESERVED_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * `content.body.0.title` as a path into the `json` field `content`, or
+ * `undefined` for a top-level field.
+ */
+function parsePath(
+  fields: ResourceFields,
+  name: string,
+  flag: string,
+): Omit<PathAssignment, "value"> | undefined {
+  const [field, ...path] = name.split(".");
+  if (path.length === 0) {
+    return undefined;
+  }
+  const descriptor = assertWritable(fields, field, flag);
+  if (descriptor.type !== "json") {
+    throw usageError(`${flag}: "${field}" is not a JSON field, so it takes no path.`);
+  }
+  if (path.includes("")) {
+    throw usageError(`${flag}: "${name}" has an empty segment.`);
+  }
+  const reserved = path.find((segment) => RESERVED_SEGMENTS.has(segment));
+  if (reserved) {
+    throw usageError(`${flag}: "${name}" names "${reserved}", which no field can be.`);
+  }
+  return { name, field, path };
+}
+
 /** Parses the payload flags of one run. Throws a usage error (exit 2) on any mistake. */
 export function parseFlagPatch(
   fields: ResourceFields,
   flags: { set: readonly string[]; unset: readonly string[]; data?: string },
 ): FlagPatch {
   const assignments: Payload = {};
+  const paths: PathAssignment[] = [];
   // A second value would silently replace the first, even for a list field.
   const assertOnce = (field: string): void => {
-    if (Object.hasOwn(assignments, field)) {
+    if (Object.hasOwn(assignments, field) || paths.some((path) => path.name === field)) {
       throw usageError(`"${field}" is given more than once.`);
     }
   };
@@ -150,11 +204,22 @@ export function parseFlagPatch(
       throw usageError(`--set takes ${SET_SYNTAX}.`);
     }
     const field = assignment.slice(0, separator);
-    const descriptor = assertWritable(fields, field, "--set");
+    const path = parsePath(fields, field, "--set");
     assertOnce(field);
-    assignments[field] = coerce(field, descriptor, assignment.slice(separator + 1));
+    if (path) {
+      paths.push({ ...path, value: assignment.slice(separator + 1) });
+      continue;
+    }
+    const descriptor = assertWritable(fields, field, "--set");
+    assignments[field] = coerce(field, descriptor.type, assignment.slice(separator + 1));
   }
   for (const field of flags.unset) {
+    const path = parsePath(fields, field, "--unset");
+    if (path) {
+      assertOnce(field);
+      paths.push(path);
+      continue;
+    }
     if (!writableField(fields, field) && !fields.readOnly.includes(field)) {
       throw unknownFieldError("--unset", clearableFields(fields));
     }
@@ -163,10 +228,99 @@ export function parseFlagPatch(
     assertOnce(field);
     assignments[field] = null;
   }
+  // Which would win depends on the order: the call is ambiguous.
+  const whole = paths.find((path) => Object.hasOwn(assignments, path.field));
+  if (whole) {
+    throw usageError(`"${whole.field}" is given both whole and as the path "${whole.name}".`);
+  }
+  // Under a removed path, a path names nothing.
+  for (const removed of paths.filter((path) => path.value === undefined)) {
+    const inside = paths.find((path) => path.name.startsWith(`${removed.name}.`));
+    if (inside) {
+      throw usageError(`"${inside.name}" is inside "${removed.name}", which --unset removes.`);
+    }
+  }
   return {
     data: flags.data === undefined ? undefined : parseData(fields, flags.data),
     assignments,
+    paths,
   };
+}
+
+const isContainer = (value: unknown): value is Payload | unknown[] =>
+  typeof value === "object" && value !== null;
+
+/** The array index a segment names, if it is one. */
+function indexIn(container: Payload | unknown[], segment: string): number | undefined {
+  if (!Array.isArray(container)) {
+    return undefined;
+  }
+  const index = Number(segment);
+  return /^\d+$/.test(segment) && index < container.length ? index : undefined;
+}
+
+/**
+ * Applies `--set` and `--unset` paths to a composed record. Every path names a
+ * place in the record as it is before any of them applies, so removals from one
+ * array don't shift each other. The value of a `--set` path gets the type
+ * `typeAt` gives for it, a string by default. A path the record does not have
+ * fails the record: every segment but the last must exist, and in an array,
+ * the last one too.
+ */
+export async function applyPaths(
+  payload: Payload,
+  paths: readonly PathAssignment[],
+  typeAt: (parent: unknown, key: string) => Promise<PathType | undefined> = async () => undefined,
+): Promise<Payload> {
+  if (paths.length === 0) {
+    return payload;
+  }
+  const composed = { ...payload };
+  // Copied once per field: the server's record must stay as it was fetched, to diff against.
+  for (const field of new Set(paths.map((path) => path.field))) {
+    composed[field] = structuredClone(composed[field]);
+  }
+  const removals: { parent: Payload | unknown[]; key: string }[] = [];
+  for (const { name, field, path, value } of paths) {
+    const flag = value === undefined ? "--unset" : "--set";
+    const missing = () => new CrudError(`${flag}: the record has no "${name}".`);
+    let parent: unknown = composed[field];
+    for (const segment of path.slice(0, -1)) {
+      if (!isContainer(parent)) {
+        throw missing();
+      }
+      parent = Array.isArray(parent)
+        ? parent[indexIn(parent, segment) ?? parent.length]
+        : Object.hasOwn(parent, segment)
+          ? parent[segment]
+          : undefined;
+    }
+    const key = path[path.length - 1];
+    if (!isContainer(parent) || (Array.isArray(parent) && indexIn(parent, key) === undefined)) {
+      throw missing();
+    }
+    if (value === undefined) {
+      removals.push({ parent, key });
+      continue;
+    }
+    const type = (await typeAt(parent, key)) ?? "string";
+    const typed = coerce(name, type, value);
+    if (Array.isArray(parent)) {
+      parent[Number(key)] = typed;
+    } else {
+      parent[key] = typed;
+    }
+  }
+  // The highest index first, so a removal never moves an element another one names.
+  removals.sort((a, b) => Number(b.key) - Number(a.key) || 0);
+  for (const { parent, key } of removals) {
+    if (Array.isArray(parent)) {
+      parent.splice(Number(key), 1);
+    } else {
+      delete parent[key];
+    }
+  }
+  return composed;
 }
 
 /** RFC 7386: `null` removes a key, objects merge, anything else replaces. */

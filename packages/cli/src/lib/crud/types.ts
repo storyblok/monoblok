@@ -1,5 +1,5 @@
 import type { TableColumn } from "../ui";
-import type { Payload, ResourceFields } from "./fields";
+import type { PathType, Payload, ResourceFields } from "./fields";
 
 /** A record as the API returns it: with a numeric `id`, or identified by the resource's `keyField`. */
 export type ResourceRecord = Record<string, unknown>;
@@ -20,6 +20,17 @@ export type CrudVerb = "list" | "get" | "create" | "update" | "delete";
  */
 export type CrudScope = {
   spaceId: number;
+  /** The values of the verb's {@link ResourceOption}s, by attribute name, such as `release`. */
+  options?: Record<string, unknown>;
+};
+
+/** A flag a resource adds to a verb. Its value reaches `connect` in `scope.options`. */
+export type ResourceOption = {
+  /** As commander takes them, such as `--release <id>`. */
+  flags: string;
+  description: string;
+  /** Checks and converts the value; throw commander's `InvalidArgumentError` to reject it. */
+  parse?: (value: string) => unknown;
 };
 
 /**
@@ -56,6 +67,18 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * own fixed columns.
    */
   columns?: TableColumn<ListedRecord<T>>[];
+  /**
+   * The fields of a write's result line, so the next command can read it.
+   * Defaults to `id` and `nameField`, as `name`.
+   */
+  resultFields?: readonly (keyof T & string)[];
+  /**
+   * For a resource with `find`: the fields a piped line names its record by,
+   * the first one present winning. Each is passed to `find` as its `key`.
+   */
+  lineKeys?: readonly (keyof T & string)[];
+  /** Flags the resource adds per verb. */
+  options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
   /** What `get` shows on a terminal. Defaults to every field. */
   view?: {
     fields: (record: ListedRecord<T>) => Record<string, unknown>;
@@ -96,15 +119,30 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */
   get?: (id: number) => Promise<T>;
   create: (payload: Payload) => Promise<T>;
-  /** Writes the changed fields of `record`, the record as this run last read it. */
-  update: (record: T, payload: Payload) => Promise<T>;
+  /**
+   * Writes the changed fields of `record`, the record as this run last read it.
+   * `force` is for a resource whose API checks the record was not changed since,
+   * and tells whether `--force` skips that.
+   */
+  update: (record: T, payload: Payload, write: { force: boolean }) => Promise<T>;
   delete: (record: T) => Promise<void>;
   /**
    * The record a target names, with the resource's own lookup, in place of
    * `get` by ID and a search through `list`. `undefined` when the space has
-   * none. For a resource too large to list.
+   * none. For a resource too large to list: `update` then fetches each
+   * record, and stdin is streamed rather than read in full. `key` is the
+   * line field the target comes from, one of `lineKeys`; it is unset for a
+   * target from the command line.
    */
-  find?: (target: string) => Promise<T | undefined>;
+  find?: (target: string, key?: string) => Promise<T | undefined>;
+  /** Checks the fields a write would send, before the write. Throws to fail the record. */
+  check?: (changes: Payload) => Promise<void>;
+  /**
+   * The type of `parent[key]`, where `parent` is a value inside a `json`
+   * field, for a `--set` path such as `content.body.0.title`. Without it, or
+   * when it returns `undefined`, the value is a string.
+   */
+  pathType?: (parent: unknown, key: string) => Promise<PathType | undefined>;
   /**
    * Values a field accepts, for dry-run validation and for `allowed_values`
    * next to a 422 on that field. Called at most once per run.

@@ -1,11 +1,22 @@
+import { Readable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { vol } from "memfs";
 import { resetLogger } from "../../lib/logger/logger";
 import { resetReporter } from "../../lib/reporter/reporter";
+import { getStdinTarget } from "../../lib/ui/stream-target";
+import { getReport } from "../__tests__/helpers";
 import "./index";
 import { storiesCommand } from "./command";
+
+// Whether stdin carries data is an `fstat` on fd 0, which the test runner's own
+// stdin decides. Pinned per test.
+vi.mock("../../lib/ui/stream-target", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/ui/stream-target")>()),
+  getStdinTarget: vi.fn(() => "terminal"),
+}));
 
 const SPACE = "12345";
 const BASE = `https://mapi.storyblok.com/v1/spaces/${SPACE}`;
@@ -60,7 +71,27 @@ const api = {
   stories: [] as FakeStory[],
   spaceStatus: 200,
   requests: [] as string[],
+  /** Each write as the API received it. */
+  writes: [] as { id: number; query: Record<string, string>; story: Record<string, unknown> }[],
+  /** Someone else saves this story between the CLI's fetch and its write. */
+  editedDuringRun: undefined as number | undefined,
+  writeCount: 0,
 };
+
+/** The space's blocks: `page` and `teaser`. */
+const COMPONENTS = [
+  {
+    name: "page",
+    schema: {
+      title: { type: "text" },
+      price: { type: "number" },
+      featured: { type: "boolean" },
+      body: { type: "bloks" },
+      legacy: { type: "text" },
+    },
+  },
+  { name: "teaser", schema: { headline: { type: "text" }, count: { type: "number" } } },
+];
 
 const spaceError = () =>
   api.spaceStatus === 200
@@ -96,6 +127,30 @@ const server = setupServer(
       ? HttpResponse.json({ story })
       : HttpResponse.json({ error: "Not found" }, { status: 404 });
   }),
+  http.get(`${BASE}/components`, () => HttpResponse.json({ components: COMPONENTS })),
+  // Keeps the fields the body leaves out, replaces `content` whole, and refuses a
+  // story whose `updated_at` is not the one sent, unless `force_update`.
+  http.put(`${BASE}/stories/:id`, async ({ request, params }) => {
+    const query = Object.fromEntries(new URL(request.url).searchParams);
+    const { story: body } = (await request.json()) as { story: Record<string, unknown> };
+    const story = api.stories.find((candidate) => candidate.id === Number(params.id));
+    if (!story) {
+      return HttpResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    if (api.editedDuringRun === story.id) {
+      story.updated_at = "2026-12-02T08:00:00.000Z";
+    }
+    if (!query.force_update && body.updated_at !== story.updated_at) {
+      return HttpResponse.json({ conflict: true, story: "has been changed" }, { status: 422 });
+    }
+    api.writes.push({ id: story.id, query, story: body });
+    api.writeCount += 1;
+    const { updated_at: _sent, ...fields } = body;
+    Object.assign(story, fields, {
+      updated_at: `2026-12-03T10:00:0${api.writeCount}.000Z`,
+    });
+    return HttpResponse.json({ story });
+  }),
 );
 
 const cleanups: (() => void)[] = [];
@@ -126,6 +181,27 @@ const preconditions = {
   spaceAnswers(status: number) {
     api.spaceStatus = status;
   },
+  /** stdin is a pipe carrying `text`, as in `… | storyblok stories update -`. */
+  stdinCarries(text: string) {
+    vi.mocked(getStdinTarget).mockReturnValue("pipe");
+    const original = Object.getOwnPropertyDescriptor(process, "stdin");
+    Object.defineProperty(process, "stdin", {
+      value: Readable.from([text]),
+      configurable: true,
+    });
+    cleanups.push(() => {
+      if (original) {
+        Object.defineProperty(process, "stdin", original);
+      }
+    });
+  },
+  /** stdin carries these stories as JSONL, as `stories find` prints them. */
+  stdinCarriesStories(...lines: object[]) {
+    preconditions.stdinCarries(lines.map((line) => JSON.stringify(line)).join("\n"));
+  },
+  storyIsEditedDuringTheRun(story: FakeStory) {
+    api.editedDuringRun = story.id;
+  },
 };
 
 const stdoutWrites: string[] = [];
@@ -146,40 +222,45 @@ function run(...args: string[]) {
   return storiesCommand.parseAsync(["node", "test", ...args]);
 }
 
-describe("stories get", () => {
-  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
-  beforeEach(() => {
-    resetLogger();
-    resetReporter();
-    nextId = 1;
-    api.stories = [];
-    api.spaceStatus = 200;
-    api.requests = [];
-    stdoutWrites.length = 0;
-    process.exitCode = undefined;
-    server.events.on("request:start", ({ request }) => {
-      const url = new URL(request.url);
-      api.requests.push(`${url.pathname}${url.search}`);
-    });
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
-      stdoutWrites.push(String(chunk));
-      return true;
-    });
+beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeEach(() => {
+  resetLogger();
+  resetReporter();
+  nextId = 1;
+  api.stories = [];
+  api.spaceStatus = 200;
+  api.requests = [];
+  api.writes = [];
+  api.editedDuringRun = undefined;
+  api.writeCount = 0;
+  vol.reset();
+  vi.mocked(getStdinTarget).mockReturnValue("terminal");
+  stdoutWrites.length = 0;
+  process.exitCode = undefined;
+  server.events.on("request:start", ({ request }) => {
+    const url = new URL(request.url);
+    api.requests.push(`${url.pathname}${url.search}`);
   });
-  afterEach(() => {
-    for (const cleanup of cleanups.splice(0).reverse()) {
-      cleanup();
-    }
-    server.events.removeAllListeners();
-    vi.restoreAllMocks();
-    vi.unstubAllEnvs();
-    server.resetHandlers();
-    process.exitCode = undefined;
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(process.stdout, "write").mockImplementation((chunk: unknown) => {
+    stdoutWrites.push(String(chunk));
+    return true;
   });
-  afterAll(() => server.close());
+});
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) {
+    cleanup();
+  }
+  server.events.removeAllListeners();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  server.resetHandlers();
+  process.exitCode = undefined;
+});
+afterAll(() => server.close());
 
+describe("stories get", () => {
   it("should print a story by full slug, with its content", async () => {
     const [, story] = preconditions.hasStories(
       { slug: "blog", full_slug: "blog", is_folder: true },
@@ -377,6 +458,554 @@ describe("stories get", () => {
 
   it("should show examples and the docs page in the help of get", async () => {
     await run("get", "--help").catch(() => {});
+
+    expect(stdoutText()).toMatchSnapshot();
+    expect(
+      stdoutText()
+        .split("\n")
+        .filter((line) => line.length > 80),
+    ).toEqual([]);
+  });
+});
+
+describe("stories update", () => {
+  const STORIES = `/v1/spaces/${SPACE}/stories`;
+  const writtenStory = () => api.writes.map(({ story }) => story);
+  const resultLines = () =>
+    stdoutText()
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+  it("should set, unset and merge fields of one story, keeping the content it doesn't name", async () => {
+    const [story] = preconditions.hasStories({
+      slug: "home",
+      content: { _uid: "u1", component: "page", title: "Hi", legacy: "old", price: 1 },
+    });
+    const fetchedAt = story.updated_at;
+
+    await run(
+      "update",
+      "home",
+      "--space",
+      SPACE,
+      "--set",
+      "name=Home",
+      "--unset",
+      "content.legacy",
+      "--data",
+      '{"content":{"price":2},"tag_list":["a"]}',
+    );
+
+    expect(process.exitCode).toBeFalsy();
+    expect(writtenStory()).toEqual([
+      {
+        name: "Home",
+        tag_list: ["a"],
+        content: { _uid: "u1", component: "page", title: "Hi", price: 2 },
+        updated_at: fetchedAt,
+      },
+    ]);
+  });
+
+  it("should update a story from one piped line, sending only what differs", async () => {
+    const [story] = preconditions.hasStories({});
+    const line = { ...story, name: "Renamed", content: { ...story.content, title: "Changed" } };
+    preconditions.stdinCarriesStories(line);
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(writtenStory()).toEqual([
+      {
+        name: "Renamed",
+        content: line.content,
+        updated_at: line.updated_at,
+      },
+    ]);
+  });
+
+  it.each([
+    ["price=10", "10"],
+    ["title=10", "10"],
+    ["featured=true", true],
+    ["body.0.headline=true", "true"],
+    ["body.0.count=3", "3"],
+  ])("should type --set content.%s by the block's field", async (assignment, value) => {
+    const [story] = preconditions.hasStories({
+      content: {
+        _uid: "u1",
+        component: "page",
+        title: "Hi",
+        body: [{ _uid: "u2", component: "teaser", headline: "x", count: 1 }],
+      },
+    });
+
+    await run("update", String(story.id), "--space", SPACE, "--set", `content.${assignment}`);
+
+    const [path] = assignment.split("=");
+    const written = writtenStory()[0].content as Record<string, unknown>;
+    const at = path
+      .split(".")
+      .reduce<unknown>((parent, key) => (parent as Record<string, unknown>)[key], written);
+    expect(at).toEqual(value);
+  });
+
+  it("should fail with exit 2 when --set gives a number field something else", async () => {
+    const [story] = preconditions.hasStories({});
+
+    await run("update", String(story.id), "--space", SPACE, "--set", "content.price=ten");
+
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: '--set: "content.price" takes a number.' }),
+    ]);
+    expect(api.writes).toEqual([]);
+  });
+
+  it("should fail with exit 2 on a path after a field that isn't JSON", async () => {
+    await run("update", "home", "--space", SPACE, "--set", "name.first=x");
+
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: '--set: "name" is not a JSON field, so it takes no path.' }),
+    ]);
+  });
+
+  it("should remove an array element with --unset, and show the shift in _diff on a dry run", async () => {
+    const body = [
+      { _uid: "u2", component: "teaser", headline: "a" },
+      { _uid: "u3", component: "teaser", headline: "b" },
+    ];
+    const [story] = preconditions.hasStories({
+      slug: "home",
+      content: { _uid: "u1", component: "page", body },
+    });
+    const fetchedAt = story.updated_at;
+
+    await run("update", "home", "--space", SPACE, "--dry-run", "--unset", "content.body.0");
+
+    expect(api.writes).toEqual([]);
+    expect(resultLines()).toEqual([
+      expect.objectContaining({
+        _dry_run: true,
+        _diff: {
+          "content.body.0._uid": { from: "u2", to: "u3" },
+          "content.body.0.headline": { from: "a", to: "b" },
+          "content.body.1": { from: body[1], to: null },
+        },
+      }),
+    ]);
+
+    stdoutWrites.length = 0;
+    await run("update", "home", "--space", SPACE, "--unset", "content.body.0");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(writtenStory()).toEqual([
+      {
+        content: { _uid: "u1", component: "page", body: [body[1]] },
+        updated_at: fetchedAt,
+      },
+    ]);
+  });
+
+  it("should fail a story that lacks a --set path's parent, naming the path", async () => {
+    preconditions.hasStories({ slug: "home" });
+
+    await run("update", "home", "--space", SPACE, "--set", "content.body.0.headline=x");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: '--set: the record has no "content.body.0.headline".' }),
+    ]);
+    expect(api.writes).toEqual([]);
+  });
+
+  it.each([
+    [
+      ["--set", "content={}", "--set", "content.title=x"],
+      '"content" is given both whole and as the path "content.title".',
+    ],
+    [
+      ["--set", "content.title=a", "--set", "content.title=b"],
+      '"content.title" is given more than once.',
+    ],
+  ])("should fail with exit 2 before any request on %j", async (flags, error) => {
+    await run("update", "home", "--space", SPACE, ...flags);
+
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([expect.objectContaining({ error })]);
+    expect(api.requests).toEqual([]);
+  });
+
+  it.each(["abc", "0"])(
+    "should fail with exit 2 before any request on --release %s",
+    async (release) => {
+      await run(
+        "update",
+        "home",
+        "--space",
+        SPACE,
+        "--set",
+        "name=Home",
+        "--release",
+        release,
+      ).catch(() => {});
+
+      expect(process.exitCode).toBe(2);
+      expect(stderrErrors()).toEqual([
+        expect.objectContaining({
+          error: expect.stringContaining("Pass the numeric ID of a release."),
+        }),
+      ]);
+      expect(api.requests).toEqual([]);
+    },
+  );
+
+  it("should rename a story whose content doesn't fit the space's blocks, leaving the content alone", async () => {
+    const [story] = preconditions.hasStories({
+      slug: "home",
+      content: { _uid: "u1", component: "page", subtitle: "drift" },
+    });
+    const fetchedAt = story.updated_at;
+
+    await run("update", "home", "--space", SPACE, "--set", "name=Home");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(writtenStory()).toEqual([{ name: "Home", updated_at: fetchedAt }]);
+  });
+
+  it.each([
+    [{ name: "A" }, "The record has none of id, uuid, full_slug."],
+    [{ id: "1", name: "A" }, '"id" takes a number.'],
+  ])("should fail the piped line %j, going on with the next", async (bad, error) => {
+    const [story] = preconditions.hasStories({});
+    preconditions.stdinCarriesStories(bad, { id: story.id, name: "B" });
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([expect.objectContaining({ error, line: 1 })]);
+    expect(api.writes.map(({ id, story: written }) => [id, written.name])).toEqual([
+      [story.id, "B"],
+    ]);
+  });
+
+  it("should skip an unchanged story under --publish without writing, so it isn't published", async () => {
+    const [story] = preconditions.hasStories({ slug: "home" });
+
+    await run("update", "home", "--space", SPACE, "--set", `name=${story.name}`, "--publish");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(api.writes).toEqual([]);
+    expect(resultLines()).toEqual([
+      expect.objectContaining({ id: story.id, action: "skip", _reason: "unchanged" }),
+    ]);
+  });
+
+  it("should show each piped line's changes in _diff on a dry run, writing nothing", async () => {
+    const [a, b] = preconditions.hasStories({}, {});
+    preconditions.stdinCarriesStories(
+      { id: a.id, name: "A" },
+      { id: b.id, content: { ...b.content, title: "B" } },
+    );
+
+    await run("update", "--space", SPACE, "--dry-run", "-");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(api.writes).toEqual([]);
+    expect(resultLines()).toEqual([
+      expect.objectContaining({
+        id: a.id,
+        action: "update",
+        _dry_run: true,
+        _diff: { name: { from: a.name, to: "A" } },
+      }),
+      expect.objectContaining({
+        id: b.id,
+        action: "update",
+        _dry_run: true,
+        _diff: { "content.title": { from: "Hello", to: "B" } },
+      }),
+    ]);
+  });
+
+  it("should write only the piped stories that change, skipping the rest as unchanged", async () => {
+    const [same, changed] = preconditions.hasStories({}, {});
+    preconditions.stdinCarriesStories(same, { ...changed, name: "New" });
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(api.writes.map(({ id }) => id)).toEqual([changed.id]);
+    expect(resultLines()).toEqual([
+      {
+        id: same.id,
+        uuid: same.uuid,
+        full_slug: same.full_slug,
+        name: same.name,
+        updated_at: same.updated_at,
+        action: "skip",
+        _skipped: true,
+        _reason: "unchanged",
+      },
+      {
+        id: changed.id,
+        uuid: changed.uuid,
+        full_slug: changed.full_slug,
+        name: "New",
+        updated_at: "2026-12-03T10:00:01.000Z",
+        action: "update",
+      },
+    ]);
+  });
+
+  it("should find piped lines by uuid and by full slug when they have no id", async () => {
+    const [byUuid, bySlug] = preconditions.hasStories({}, { slug: "2026" });
+    preconditions.hasStories({ id: 2026 });
+    preconditions.stdinCarriesStories(
+      { uuid: byUuid.uuid, name: "A" },
+      { full_slug: "2026", name: "B" },
+    );
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(api.writes.map(({ id, story }) => [id, story.name])).toEqual([
+      [byUuid.id, "A"],
+      [bySlug.id, "B"],
+    ]);
+  });
+
+  it("should refuse a stale line, and write it with force_update under --force", async () => {
+    const [story] = preconditions.hasStories({});
+    const stale = { ...story, name: "New", updated_at: "2026-11-01T10:00:00.000Z" };
+    preconditions.stdinCarriesStories(stale);
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: expect.stringContaining("The story changed since this record was read"),
+        line: 1,
+        id: story.id,
+      }),
+    ]);
+    expect(api.writes).toEqual([]);
+
+    process.exitCode = undefined;
+    preconditions.stdinCarriesStories(stale);
+    await run("update", "--space", SPACE, "--force", "-");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(api.writes).toEqual([expect.objectContaining({ query: { force_update: "true" } })]);
+  });
+
+  it("should fail a story edited between its fetch and its write, through the API's check", async () => {
+    const [story] = preconditions.hasStories({ slug: "home" });
+    preconditions.storyIsEditedDuringTheRun(story);
+
+    await run("update", "home", "--space", SPACE, "--set", "name=Home");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: "The story changed after this run fetched it. Get the story again, then update it.",
+        status: 422,
+      }),
+    ]);
+    expect(api.writes).toEqual([]);
+  });
+
+  it("should fail a story whose content doesn't fit the space's blocks, naming the field", async () => {
+    const [story] = preconditions.hasStories({});
+    preconditions.stdinCarriesStories({
+      ...story,
+      content: { ...story.content, subtitle: "x", body: [{ component: "hero" }] },
+    });
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error:
+          'The content doesn\'t fit the space\'s blocks: the space has no block "hero"; "page" has no field "subtitle".',
+      }),
+    ]);
+    expect(api.writes).toEqual([]);
+  });
+
+  it("should list the space's blocks once per run", async () => {
+    const [a, b] = preconditions.hasStories({}, {});
+    preconditions.stdinCarriesStories(
+      { id: a.id, content: { ...a.content, title: "A" } },
+      { id: b.id, content: { ...b.content, title: "B" } },
+    );
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(api.writes).toHaveLength(2);
+    expect(api.requests.filter((request) => request.endsWith("/components"))).toHaveLength(1);
+  });
+
+  it("should show every change in _diff on a dry run, writing nothing", async () => {
+    const [story] = preconditions.hasStories({ slug: "home" });
+
+    await run(
+      "update",
+      "home",
+      "--space",
+      SPACE,
+      "--dry-run",
+      "--set",
+      "name=Home",
+      "--set",
+      "content.title=Welcome",
+    );
+
+    expect(api.writes).toEqual([]);
+    expect(resultLines()).toEqual([
+      expect.objectContaining({
+        id: story.id,
+        action: "update",
+        _dry_run: true,
+        _diff: {
+          name: { from: story.name, to: "Home" },
+          "content.title": { from: "Hello", to: "Welcome" },
+        },
+      }),
+    ]);
+  });
+
+  it("should stop at a malformed line with exit 2, keeping earlier writes and counting the rest", async () => {
+    const [a, b, c] = preconditions.hasStories({}, {}, {});
+    preconditions.stdinCarries(
+      [
+        JSON.stringify({ id: a.id, name: "A" }),
+        '{"id": 2,}',
+        JSON.stringify({ id: b.id, name: "B" }),
+        JSON.stringify({ id: c.id, name: "C" }),
+      ].join("\n"),
+    );
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(2);
+    expect(api.writes.map(({ id }) => id)).toEqual([a.id]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: "Malformed input: record 2 (line 2) is not valid JSON.",
+        line: 2,
+      }),
+    ]);
+    expect(getReport("storyblok-stories-update-", SPACE)?.summary).toMatchObject({
+      updateResults: { total: 4, succeeded: 1, failed: 1, unprocessed: 2 },
+    });
+  });
+
+  it("should check the space once, when a line first matches nothing", async () => {
+    preconditions.spaceAnswers(200);
+    preconditions.stdinCarriesStories({ id: 98, name: "A" }, { id: 99, name: "B" });
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(stderrErrors().map(({ error }) => error)).toEqual([
+      "No story matches the record's id.",
+      "No story matches the record's id.",
+    ]);
+    expect(api.requests.filter((request) => request === `/v1/spaces/${SPACE}`)).toHaveLength(1);
+  });
+
+  it("should stop the run once when the space is missing", async () => {
+    preconditions.stdinCarriesStories({ id: 98, name: "A" }, { id: 99, name: "B" });
+    server.use(http.get(BASE, () => HttpResponse.json({ error: "Not found" }, { status: 404 })));
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: "No space has this ID, or the access token cannot see it.",
+      }),
+    ]);
+    expect(getReport("storyblok-stories-update-", SPACE)?.summary).toMatchObject({
+      updateResults: { total: 2, failed: 1, unprocessed: 1 },
+    });
+  });
+
+  it("should publish, in the given languages, and read and write a release", async () => {
+    const [story] = preconditions.hasStories({ slug: "home" });
+
+    await run(
+      "update",
+      "home",
+      "--space",
+      SPACE,
+      "--set",
+      "content.title=Home",
+      "--publish",
+      "--language",
+      "de,fr",
+      "--release",
+      "7",
+    );
+
+    expect(api.requests).toContain(`${STORIES}/${story.id}?release_id=7`);
+    expect(api.writes).toEqual([
+      expect.objectContaining({ query: { publish: "true", lang: "de,fr", release_id: "7" } }),
+    ]);
+  });
+
+  it("should fail a story with --release when a field other than content would change", async () => {
+    const [story] = preconditions.hasStories({});
+    preconditions.stdinCarriesStories({ ...story, name: "Renamed" });
+
+    await run("update", "--space", SPACE, "-", "--release", "7", "--dry-run");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: expect.stringContaining('--release writes only content, but "name" would change'),
+      }),
+    ]);
+    expect(api.writes).toEqual([]);
+  });
+
+  it("should go on after a story that was saved but not published", async () => {
+    const [a, b] = preconditions.hasStories({}, {});
+    preconditions.stdinCarriesStories({ id: a.id, name: "A" }, { id: b.id, name: "B" });
+    const saved: unknown[] = [];
+    server.use(
+      http.put(`${BASE}/stories/:id`, ({ params }) => {
+        saved.push(Number(params.id));
+        return HttpResponse.json(
+          { error: "Publishing is not allowed", draft_saved: true, story: {} },
+          { status: 403 },
+        );
+      }),
+    );
+
+    await run("update", "--space", SPACE, "-", "--publish");
+
+    expect(process.exitCode).toBe(1);
+    expect(saved).toEqual([a.id, b.id]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: "The story was saved but not published: Publishing is not allowed",
+        id: a.id,
+      }),
+      expect.objectContaining({ id: b.id }),
+    ]);
+  });
+
+  it("should fail with exit 2 on --language without --publish", async () => {
+    await run("update", "home", "--space", SPACE, "--set", "name=Home", "--language", "de");
+
+    expect(process.exitCode).toBe(2);
+    expect(api.requests).toEqual([]);
+  });
+
+  it("should show examples and the docs page in the help of update", async () => {
+    await run("update", "--help").catch(() => {});
 
     expect(stdoutText()).toMatchSnapshot();
     expect(

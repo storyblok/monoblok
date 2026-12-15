@@ -7,9 +7,10 @@
 // package harness and every one-off script in .claude/tmp/ reuses one login.
 //
 // Completion is detected from the BROWSER, not from the terminal: the script
-// polls for a session cookie and a URL that is no longer the login screen. That
-// means an agent can start this while a person only interacts with the browser
-// window; a terminal prompt would need a TTY the agent does not have.
+// polls for the app's login token in local storage and a URL that is no longer
+// the login screen. That means an agent can start this while a person only
+// interacts with the browser window; a terminal prompt would need a TTY the
+// agent does not have.
 //
 // Usage:
 //   node .agents/skills/qa-engineer-manual/scripts/save-storyblok-session.mjs
@@ -23,6 +24,9 @@ const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encodin
 const statePath = process.env.STORYBLOK_QA_SESSION ?? join(repoRoot, ".storyblok-qa/session.json");
 const TIMEOUT_MS = 15 * 60 * 1000;
 const POLL_MS = 2000;
+// The app keeps its login in local storage, not in a cookie.
+const LOGIN_TOKEN_STORAGE_KEY = "token";
+const appOrigin = new URL(appBaseUrl).origin;
 
 mkdirSync(dirname(statePath), { recursive: true });
 
@@ -49,11 +53,13 @@ while (Date.now() - startedAt < TIMEOUT_MS) {
     break;
   }
 
-  const cookies = await context.cookies();
-  const hasSession = cookies.some((cookie) => /session|auth|token/i.test(cookie.name));
+  const { origins } = await context.storageState();
+  const hasLoginToken = origins
+    .find(({ origin }) => origin === appOrigin)
+    ?.localStorage.some(({ name, value }) => name === LOGIN_TOKEN_STORAGE_KEY && value !== "");
   const onLoginScreen = /login|sign_?in/i.test(url);
 
-  if (hasSession && !onLoginScreen) {
+  if (hasLoginToken && !onLoginScreen) {
     // Let the app finish writing anything else it sets on first render.
     await new Promise((r) => setTimeout(r, POLL_MS));
     await context.storageState({ path: statePath });

@@ -527,7 +527,13 @@ function withCrudErrors(command: Command): Command {
  * missing one gets the hint about `-` instead of commander's error.
  */
 function addTargetArgument(command: Command, noun: string, description: string): Command {
-  return command.argument(`[${noun}]`, description).usage(`[options] <${noun}>`);
+  const name = argumentName(noun);
+  return command.argument(`[${name}]`, description).usage(`[options] <${name}>`);
+}
+
+/** A noun as an argument name: `preview URL` → `preview-url`. */
+function argumentName(noun: string): string {
+  return noun.replaceAll(" ", "-").toLowerCase();
 }
 
 function addVerbCommand(
@@ -696,7 +702,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
       const command = addSpaceOption(
         addVerbCommand(parent, "get", resource.help)
           .description(`Print one ${noun.singular}`)
-          .argument(`<${noun.singular.replaceAll(" ", "-")}>`, targetHelp),
+          .argument(`<${argumentName(noun.singular)}>`, targetHelp),
       );
       command.action(
         action(

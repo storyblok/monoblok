@@ -311,6 +311,9 @@ describe("preview-urls command", () => {
 
       expect(api.puts).toEqual([]);
       expect(process.exitCode).toBeUndefined();
+      expect(stdoutLines()).toEqual([
+        { name: "PR", action: "skip", _skipped: true, _reason: "not_found" },
+      ]);
     });
   });
 
@@ -344,7 +347,7 @@ describe("preview-urls command", () => {
     });
   });
 
-  it("should fail a write when someone else changed the preview URLs during the run", async () => {
+  it("should keep a preview URL someone else adds during the run", async () => {
     preconditions.spaceHasPreviewUrls(previewUrl("Staging", "https://staging.example.com/"));
     preconditions.someoneAddsAPreviewUrlAfterTheFirstRead(
       previewUrl("QA", "https://qa.example.com/"),
@@ -352,12 +355,7 @@ describe("preview-urls command", () => {
 
     await run("delete", "Staging", "--yes", "-s", SPACE);
 
-    expect(api.puts).toEqual([]);
-    expect(process.exitCode).toBe(1);
-    expect(stderrErrors()).toEqual([
-      expect.objectContaining({
-        error: expect.stringContaining("The space's preview URLs changed during this run"),
-      }),
-    ]);
+    expect(previewUrlsOfTheSpace()).toEqual([previewUrl("QA", "https://qa.example.com/")]);
+    expect(process.exitCode).toBeUndefined();
   });
 });

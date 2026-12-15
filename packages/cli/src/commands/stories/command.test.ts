@@ -280,6 +280,15 @@ describe("stories get", () => {
     expect(api.requests).toEqual([`/v1/spaces/${SPACE}/stories?with_slug=blog%2Fhello`]);
   });
 
+  it("should fail as the token when only the space read rejects it", async () => {
+    server.use(http.get(BASE, () => HttpResponse.json({ error: "Nope" }, { status: 403 })));
+
+    await run("get", "blog/missing", "--space", SPACE);
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([expect.objectContaining({ status: 403 })]);
+  });
+
   it("should fail as the space when the space is missing", async () => {
     preconditions.spaceAnswers(404);
 

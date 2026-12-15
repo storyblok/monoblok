@@ -30,16 +30,12 @@ export type StoryblokClientOptions = Pick<
 /**
  * The `storyblok-js-client` options of version 11.
  *
- * @deprecated Use `clientOptions` instead. Only `accessToken`, `region`,
- * `headers` and `endpoint` (as `baseUrl`) still take effect; every other
- * option is ignored. Removed in the next major version.
+ * @deprecated Use `clientOptions` instead. Only `accessToken` and `region` still
+ * take effect; every other option is ignored. Removed in the next major version.
  */
 export interface StoryblokApiOptions {
   accessToken?: string;
   region?: ClientConfig["region"];
-  headers?: Record<string, string>;
-  /** The API URL including its version path, such as `https://api.storyblok.com/v2`. */
-  endpoint?: string;
   [option: string]: unknown;
 }
 

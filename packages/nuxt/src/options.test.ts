@@ -36,29 +36,21 @@ describe("getDeprecationWarnings", () => {
   });
 
   it("warns about apiOptions, naming what moves and what is ignored", () => {
-    const warnings = getDeprecationWarnings({
-      ...defaults,
-      apiOptions: {
-        region: "us",
-        endpoint: "https://api-us.storyblok.com/v2",
-        timeout: 10,
-        version: "draft",
-        resolveNestedRelations: true,
-      },
-    });
-
-    expect(warnings).toHaveLength(2);
-    expect(warnings[0]).toMatch(/`storyblok.apiOptions` is deprecated/);
-    expect(warnings[0]).toContain("Move `region`, `endpoint` (as `baseUrl`) there.");
-    expect(warnings[1]).toBe(
-      "These `storyblok.apiOptions` have no effect and are ignored: `timeout` (set `clientOptions.timeout`, now in milliseconds), `version` (pass `version` in the `api` option of `useAsyncStoryblok`), `resolveNestedRelations`.",
-    );
+    expect(
+      getDeprecationWarnings({
+        ...defaults,
+        apiOptions: { region: "us", endpoint: "https://proxy.example.com/v2", timeout: 10 },
+      }),
+    ).toEqual([
+      "`storyblok.apiOptions` is deprecated and will be removed in the next major version. Use `storyblok.clientOptions`, which takes the `@storyblok/api-client` options. Only `accessToken` and `region` still take effect. Ignored: `endpoint`, `timeout`.",
+    ]);
   });
 
-  it("lists an endpoint that isn't a URL as ignored", () => {
-    const warnings = getDeprecationWarnings({ ...defaults, apiOptions: { endpoint: "nope" } });
+  it("lists no ignored apiOptions when all of them still take effect", () => {
+    const [warning] = getDeprecationWarnings({ ...defaults, apiOptions: { region: "us" } });
 
-    expect(warnings[1]).toContain("ignored: `endpoint`.");
+    expect(warning).toContain("`storyblok.apiOptions` is deprecated");
+    expect(warning).not.toContain("Ignored");
   });
 });
 
@@ -75,7 +67,7 @@ describe("toRuntimeConfig", () => {
       enableServerClient: true,
       accessToken: "top",
       clientOptions: { accessToken: "client", region: "us" },
-      apiOptions: { accessToken: "api", region: "us" },
+      apiOptions: { accessToken: "api", region: "us", oauthToken: "oauth" },
     });
 
     expect(server).toEqual({
@@ -86,8 +78,8 @@ describe("toRuntimeConfig", () => {
     expect(publicConfig).toMatchObject({
       accessToken: "",
       clientOptions: { accessToken: "", region: "us" },
-      apiOptions: { region: "us" },
     });
-    expect(JSON.stringify(publicConfig)).not.toMatch(/top|client"|api"/);
+    expect(publicConfig.apiOptions).toEqual({ region: "us" });
+    expect(JSON.stringify(publicConfig)).not.toMatch(/top|client"|api"|oauth/);
   });
 });

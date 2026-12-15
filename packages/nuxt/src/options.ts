@@ -1,20 +1,8 @@
 import type { ClientConfigSources } from "./runtime/client-config";
-import { endpointOrigin } from "./runtime/client-config";
 import type { AllModuleOptions, StoryblokClientOptions } from "./types";
 
 /** The `apiOptions` that still take effect, read by `resolveClientConfig`. */
-const CARRIED_OVER_API_OPTIONS = new Set(["accessToken", "region", "headers", "endpoint"]);
-
-/** What replaces the version 11 `apiOptions` that are ignored. */
-const IGNORED_API_OPTION_HINTS: Record<string, string> = {
-  timeout: "set `clientOptions.timeout`, now in milliseconds",
-  version: "pass `version` in the `api` option of `useAsyncStoryblok`",
-  cache: "see `clientOptions.cache`",
-  maxRetries: "set `clientOptions.retry.limit`",
-  rateLimit: "set `clientOptions.rateLimit`",
-  fetch: "set `enableSudoMode: true` and create your own client",
-  responseInterceptor: "set `enableSudoMode: true` and create your own client",
-};
+const CARRIED_OVER_API_OPTIONS = new Set(["accessToken", "region"]);
 
 const REMOVAL = "will be removed in the next major version";
 
@@ -39,29 +27,13 @@ export const getDeprecationWarnings = (options: Partial<AllModuleOptions>): stri
   const apiOptions = options.apiOptions ?? {};
   const keys = Object.keys(apiOptions).filter((key) => apiOptions[key] !== undefined);
   if (keys.length > 0) {
-    const carried = keys
-      .filter((key) => CARRIED_OVER_API_OPTIONS.has(key))
-      .map((key) => (key === "endpoint" ? "`endpoint` (as `baseUrl`)" : `\`${key}\``));
-    const move = carried.length > 0 ? ` Move ${carried.join(", ")} there.` : "";
-    warnings.push(
-      `\`storyblok.apiOptions\` is deprecated and ${REMOVAL}. Use \`storyblok.clientOptions\`, which takes the \`@storyblok/api-client\` options.${move}`,
-    );
-
     const ignored = keys
-      .filter(
-        (key) =>
-          !CARRIED_OVER_API_OPTIONS.has(key) ||
-          (key === "endpoint" && endpointOrigin(apiOptions.endpoint) === undefined),
-      )
-      .map((key) => {
-        const hint = IGNORED_API_OPTION_HINTS[key];
-        return hint ? `\`${key}\` (${hint})` : `\`${key}\``;
-      });
-    if (ignored.length > 0) {
-      warnings.push(
-        `These \`storyblok.apiOptions\` have no effect and are ignored: ${ignored.join(", ")}.`,
-      );
-    }
+      .filter((key) => !CARRIED_OVER_API_OPTIONS.has(key))
+      .map((key) => `\`${key}\``);
+    const ignoredHint = ignored.length > 0 ? ` Ignored: ${ignored.join(", ")}.` : "";
+    warnings.push(
+      `\`storyblok.apiOptions\` is deprecated and ${REMOVAL}. Use \`storyblok.clientOptions\`, which takes the \`@storyblok/api-client\` options. Only \`accessToken\` and \`region\` still take effect.${ignoredHint}`,
+    );
   }
 
   return warnings;
@@ -105,11 +77,10 @@ export const toRuntimeConfig = (options: AllModuleOptions): StoryblokRuntimeConf
     clientOptions: { ...clientOptions, accessToken: "" },
   };
   if (apiOptions) {
-    const { accessToken: apiAccessToken, ...publicApiOptions } = apiOptions;
-    if (apiAccessToken) {
-      server.apiOptions = { accessToken: apiAccessToken };
+    if (apiOptions.accessToken) {
+      server.apiOptions = { accessToken: apiOptions.accessToken };
     }
-    publicOptions.apiOptions = publicApiOptions;
+    publicOptions.apiOptions = { region: apiOptions.region };
   }
   return { server, public: publicOptions };
 };

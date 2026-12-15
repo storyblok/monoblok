@@ -45,35 +45,25 @@ describe("resolveClientConfig", () => {
     ).toMatchObject({ accessToken: "api" });
   });
 
-  it("takes region, headers and endpoint from apiOptions, unless clientOptions sets them", () => {
-    const apiOptions = {
-      region: "us" as const,
-      headers: { "x-proxy": "a" },
-      endpoint: "https://api-us.storyblok.com/v2",
-    };
+  it("takes region from apiOptions, unless clientOptions sets it", () => {
+    const apiOptions = { region: "us" as const };
 
     expect(resolveClientConfig({ accessToken: "token", apiOptions })).toMatchObject({
       region: "us",
-      headers: { "x-proxy": "a" },
-      baseUrl: "https://api-us.storyblok.com",
     });
     expect(
-      resolveClientConfig({
-        clientOptions: {
-          accessToken: "token",
-          region: "eu",
-          headers: { "x-proxy": "b" },
-          baseUrl: "https://example.com",
-        },
-        apiOptions,
-      }),
-    ).toMatchObject({ region: "eu", headers: { "x-proxy": "b" }, baseUrl: "https://example.com" });
+      resolveClientConfig({ clientOptions: { accessToken: "token", region: "eu" }, apiOptions }),
+    ).toMatchObject({ region: "eu" });
   });
 
   it("ignores every other apiOptions key, such as timeout in seconds", () => {
     const config = resolveClientConfig({
       accessToken: "token",
-      apiOptions: { timeout: 10, version: "draft", cache: { type: "memory" }, endpoint: "nope" },
+      apiOptions: {
+        timeout: 10,
+        headers: { "x-proxy": "a" },
+        endpoint: "https://proxy.example.com/storyblok/v2",
+      },
     });
 
     expect(config).toEqual({ accessToken: "token", inlineRelations: true, inlineLinks: true });

@@ -11,28 +11,13 @@ export interface ClientConfigSources {
 }
 
 /**
- * The origin of a version 11 `endpoint`, which `baseUrl` takes without the
- * version path.
- */
-export const endpointOrigin = (endpoint: unknown): string | undefined => {
-  if (typeof endpoint !== "string") {
-    return undefined;
-  }
-  try {
-    return new URL(endpoint).origin;
-  } catch {
-    return undefined;
-  }
-};
-
-/**
  * The `createApiClient` config for the module's clients, or `undefined`
  * without an access token.
  *
  * `clientOptions` comes first, then the deprecated top-level `accessToken`,
- * then the deprecated `apiOptions`, of which only `accessToken`, `region`,
- * `headers` and `endpoint` (as `baseUrl`) take effect. It runs at runtime, so
- * runtime config overrides from environment variables apply.
+ * then the deprecated `apiOptions`, of which only `accessToken` and `region`
+ * take effect. It runs at runtime, so runtime config overrides from environment
+ * variables apply.
  *
  * Relations and links are inlined unless `clientOptions` turns them off, as
  * `storyblok-js-client` did in version 11. Live updates inline them too, so
@@ -51,8 +36,6 @@ export const resolveClientConfig = ({
     ...clientOptions,
     accessToken,
     region: clientOptions.region ?? apiOptions.region,
-    headers: clientOptions.headers ?? apiOptions.headers,
-    baseUrl: clientOptions.baseUrl ?? endpointOrigin(apiOptions.endpoint),
     inlineRelations: clientOptions.inlineRelations ?? true,
     inlineLinks: clientOptions.inlineLinks ?? true,
   };

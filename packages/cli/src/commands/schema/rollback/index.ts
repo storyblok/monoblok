@@ -170,18 +170,29 @@ schemaCommand
         return;
       }
 
-      // 6. Dry run stops here
-      if (options.dryRun) {
-        ui.info("Dry run — no changes applied.");
-        logger.info("Dry run completed", { ops: ops.length });
+      // 6. Skip the ops the live space no longer needs
+      if (resolved.skipped.length > 0) {
+        const names = resolved.skipped.map((op) => `${op.type} '${op.name}'`).join(", ");
+        ui.info(`Skipped ${resolved.skipped.length} change(s), no longer in the space: ${names}.`);
+      }
+      const rollbackEntries = buildRollbackChangesetEntries(resolved.ops, remote);
+      if (rollbackEntries.length === 0) {
+        ui.ok("Nothing left to roll back.");
         return;
       }
 
-      // 7. Confirm (unless --yes)
+      // 7. Dry run stops here
+      if (options.dryRun) {
+        ui.info("Dry run — no changes applied.");
+        logger.info("Dry run completed", { ops: rollbackEntries.length });
+        return;
+      }
+
+      // 8. Confirm (unless --yes)
       if (!options.yes) {
         const confirmed = await confirm(
           {
-            message: `Apply rollback of ${ops.length} change(s) from ${basename(resolvedFile)}?`,
+            message: `Apply rollback of ${rollbackEntries.length} change(s) from ${basename(resolvedFile)}?`,
             default: false,
           },
           stderrPromptContext,
@@ -190,17 +201,6 @@ schemaCommand
           ui.info("Rollback cancelled.");
           return;
         }
-      }
-
-      // 8. Skip the ops the live space no longer needs
-      if (resolved.skipped.length > 0) {
-        const names = resolved.skipped.map((op) => `${op.type} '${op.name}'`).join(", ");
-        ui.info(`Skipped ${resolved.skipped.length} change(s), no longer in the space: ${names}.`);
-      }
-      const rollbackEntries = buildRollbackChangesetEntries(resolved.ops, remote);
-      if (rollbackEntries.length === 0) {
-        ui.ok("The space already matches the changeset — nothing to roll back.");
-        return;
       }
 
       // 9. Save the rollback changeset before applying, so a rollback failing midway can be rolled back.
@@ -258,7 +258,7 @@ schemaCommand
         const rollBackCommand = (file: string) =>
           `storyblok schema rollback ${shellQuote(displayPath(file, basePath))} --space ${space}${basePath ? ` --path ${shellQuote(basePath)}` : ""}`;
         ui.warn(
-          `The rollback stopped partway. Rollback changeset ${basename(rollbackChangesetPath)} records the changes it applied, and --latest now selects it. To finish the rollback, run ${rollBackCommand(resolvedFile)}. To undo the applied changes, run ${rollBackCommand(rollbackChangesetPath)}.`,
+          `The rollback stopped partway. Rollback changeset ${basename(rollbackChangesetPath)} records the space as it was before the rollback, and --latest now selects it. To finish the rollback, run ${rollBackCommand(resolvedFile)}. To undo the applied changes, run ${rollBackCommand(rollbackChangesetPath)}.`,
         );
         throw error;
       }

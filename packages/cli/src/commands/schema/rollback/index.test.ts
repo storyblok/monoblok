@@ -118,7 +118,10 @@ const preconditions = {
     );
   },
   hasEmptyRemote() {
-    this.hasRemoteComponents([]);
+    this.hasRemoteSchema([]);
+  },
+  hasRemoteSchema(components: MockComponent[]) {
+    this.hasRemoteComponents(components);
     this.hasRemoteFolders();
     this.hasRemoteDatasources();
     this.hasRemoteTags();
@@ -213,7 +216,7 @@ describe("schema rollback command", () => {
     preconditions.hasChangeset(
       makeChangeset([{ type: "component", name: "hero", action: "create", after: { ...comp } }]),
     );
-    preconditions.hasEmptyRemote();
+    preconditions.hasRemoteSchema([comp]);
 
     await schemaCommand.parseAsync([
       "node",
@@ -315,7 +318,7 @@ describe("schema rollback command", () => {
       makeChangeset([{ type: "component", name: "hero", action: "create", after: { ...comp } }]),
     );
     preconditions.cancelsPrompt();
-    preconditions.hasEmptyRemote();
+    preconditions.hasRemoteSchema([comp]);
 
     await schemaCommand.parseAsync([
       "node",
@@ -636,7 +639,9 @@ describe("schema rollback command", () => {
       { name: "landing", updateContent: true },
     ]);
     expect(usage).toEqual({ landing: 138, page: 0 });
-    expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining("nothing to roll back"));
+    expect(console.error).not.toHaveBeenCalledWith(
+      expect.stringContaining("Nothing left to roll back"),
+    );
   });
 
   it("should skip a block that no longer exists and save no changeset", async () => {
@@ -650,8 +655,47 @@ describe("schema rollback command", () => {
     await rollBack(CHANGESET_PATH, "--yes");
 
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining("component 'hero'"));
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("nothing to roll back"));
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("Nothing left to roll back."),
+    );
     expect(savedChangesets()).toEqual([stripDriveLetter(CHANGESET_PATH)]);
+  });
+
+  it("should list the changes it would skip in dry-run mode", async () => {
+    preconditions.hasChangeset(
+      makeChangeset([
+        { type: "component", name: "hero", action: "create", after: { name: "hero" } },
+      ]),
+    );
+    preconditions.hasEmptyRemote();
+
+    await rollBack(CHANGESET_PATH, "--dry-run");
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("component 'hero'"));
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining("Nothing left to roll back."),
+    );
+  });
+
+  it("should count only the changes it will apply in the confirmation prompt", async () => {
+    const teaser = makeMockComponent({ name: "teaser" });
+    preconditions.hasChangeset(
+      makeChangeset([
+        { type: "component", name: "hero", action: "create", after: { name: "hero" } },
+        { type: "component", name: "teaser", action: "create", after: { ...teaser } },
+      ]),
+    );
+    preconditions.hasRemoteSchema([teaser]);
+    preconditions.cancelsPrompt();
+
+    await rollBack(CHANGESET_PATH);
+
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: `Apply rollback of 1 change(s) from ${basename(CHANGESET_PATH)}?`,
+      }),
+      expect.anything(),
+    );
   });
 
   it("should leave blocks a failed rollback didn't restore to their pre-push state for migrations", async () => {
@@ -737,7 +781,7 @@ describe("schema rollback command", () => {
     const changesetsDir = relative(process.cwd(), resolveCommandPath(CHANGESETS_DIR));
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining(
-        `The rollback stopped partway. Rollback changeset ${rollbackChangeset} records the changes it applied, and --latest now selects it. To finish the rollback, run storyblok schema rollback ${join(changesetsDir, basename(CHANGESET_PATH))} --space ${DEFAULT_SPACE}. To undo the applied changes, run storyblok schema rollback ${join(changesetsDir, rollbackChangeset)} --space ${DEFAULT_SPACE}.`,
+        `The rollback stopped partway. Rollback changeset ${rollbackChangeset} records the space as it was before the rollback, and --latest now selects it. To finish the rollback, run storyblok schema rollback ${join(changesetsDir, basename(CHANGESET_PATH))} --space ${DEFAULT_SPACE}. To undo the applied changes, run storyblok schema rollback ${join(changesetsDir, rollbackChangeset)} --space ${DEFAULT_SPACE}.`,
       ),
     );
   });
@@ -929,7 +973,7 @@ describe("schema rollback command", () => {
       [CHANGESET_PATH]: JSON.stringify(changeset),
     });
     vi.mocked(select).mockResolvedValue(CHANGESET_PATH);
-    preconditions.hasEmptyRemote();
+    preconditions.hasRemoteSchema([comp]);
     await schemaCommand.parseAsync([
       "node",
       "test",
@@ -1012,7 +1056,7 @@ describe("schema rollback command", () => {
     vol.fromJSON({
       [CHANGESET_PATH]: JSON.stringify(changeset),
     });
-    preconditions.hasEmptyRemote();
+    preconditions.hasRemoteSchema([comp]);
 
     await schemaCommand.parseAsync([
       "node",

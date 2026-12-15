@@ -298,6 +298,24 @@ const preconditions = {
       ),
     );
   },
+  lacksPermissionToUpdateStories() {
+    this.canFetchStories();
+    this.canFetchStory();
+    this.canLoadMigrationFunction();
+    vi.mocked(updateStory).mockRejectedValue(
+      new APIError(
+        "generic",
+        "update_story",
+        new FetchError("Forbidden", {
+          status: 403,
+          statusText: "Forbidden",
+          data: { error: "Insufficient scope: stories:write is required" },
+        }),
+        undefined,
+        { kind: "pat" },
+      ),
+    );
+  },
   failsToUpdateOneStory() {
     vi.mocked(fetchStories).mockResolvedValue({
       stories: [unpublishableStory, mockStory],
@@ -1025,6 +1043,24 @@ describe("migrations run command", () => {
       status: "FAILURE",
       meta: { error: "The user is not authorized to access the API" },
     });
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should stop the run and print the remedy once when the credential lacks a permission", async () => {
+    preconditions.lacksPermissionToUpdateStories();
+    resetLogger();
+
+    await migrationsCommand.parseAsync(["node", "test", "run", "--space", "12345"]);
+
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Run stopped after 1 of 1 stories."),
+    );
+    const output = [...vi.mocked(console.error).mock.calls, ...vi.mocked(console.warn).mock.calls]
+      .flat()
+      .join("\n");
+    expect(
+      output.match(/Your personal access token is missing the "stories:write" scope/g),
+    ).toHaveLength(1);
     expect(process.exitCode).toBe(1);
   });
 

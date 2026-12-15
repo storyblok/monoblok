@@ -11,6 +11,8 @@ import { getMapiClient } from "../../api";
 import { chunk, chunkByWeight } from "../../utils/array";
 import { handleAPIError } from "../../utils/error/api-error";
 
+type StoryFetchAction = "pull_stories" | "fetch_stories_for_push";
+
 /**
  * Fetches a single page of stories from Storyblok Management API
  * @param spaceId - The space ID
@@ -20,6 +22,7 @@ import { handleAPIError } from "../../utils/error/api-error";
 export const fetchStories = async (
   spaceId: string,
   params?: StoriesQueryParams,
+  action: StoryFetchAction = "pull_stories",
 ): Promise<FetchStoriesResult | undefined> => {
   try {
     const client = getMapiClient();
@@ -40,7 +43,7 @@ export const fetchStories = async (
       headers: response.headers,
     };
   } catch (error) {
-    handleAPIError("pull_stories", error as Error);
+    handleAPIError(action, error as Error);
   }
 };
 
@@ -187,10 +190,15 @@ const fetchChunkAllPages = async (
   spaceId: string,
   params: StoriesQueryParams,
   onPageStories: (stories: Story[]) => void,
+  action: StoryFetchAction,
 ): Promise<void> => {
   let page = 1;
   while (true) {
-    const response = await fetchStories(spaceId, { ...params, page, per_page: PREFETCH_PER_PAGE });
+    const response = await fetchStories(
+      spaceId,
+      { ...params, page, per_page: PREFETCH_PER_PAGE },
+      action,
+    );
     if (!response) {
       return;
     }
@@ -220,6 +228,7 @@ export const prefetchTargetStoriesByKeys = async (
   options?: {
     onTotal?: (total: number) => void;
     onIncrement?: (count: number) => void;
+    action?: StoryFetchAction;
   },
 ): Promise<ExistingTargetStories> => {
   const result: ExistingTargetStories = {
@@ -281,11 +290,16 @@ export const prefetchTargetStoriesByKeys = async (
   for (const slugs of slugChunks) {
     requests.push(
       (async () => {
-        await fetchChunkAllPages(spaceId, { by_slugs: slugs.join(",") }, (stories) => {
-          for (const story of stories) {
-            addRef(result, story);
-          }
-        });
+        await fetchChunkAllPages(
+          spaceId,
+          { by_slugs: slugs.join(",") },
+          (stories) => {
+            for (const story of stories) {
+              addRef(result, story);
+            }
+          },
+          options?.action ?? "pull_stories",
+        );
         options?.onIncrement?.(slugs.length);
       })(),
     );
@@ -294,11 +308,16 @@ export const prefetchTargetStoriesByKeys = async (
   for (const ids of idChunks) {
     requests.push(
       (async () => {
-        await fetchChunkAllPages(spaceId, { by_ids: ids.join(",") }, (stories) => {
-          for (const story of stories) {
-            addRef(result, story);
-          }
-        });
+        await fetchChunkAllPages(
+          spaceId,
+          { by_ids: ids.join(",") },
+          (stories) => {
+            for (const story of stories) {
+              addRef(result, story);
+            }
+          },
+          options?.action ?? "pull_stories",
+        );
         options?.onIncrement?.(ids.length);
       })(),
     );

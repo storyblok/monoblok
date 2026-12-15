@@ -209,3 +209,5 @@ Where:
   - Component tags
   - Component whitelists
   - Datasources (excluding datasource entries)
+- The push stops at the first permission error, such as a missing scope or an expired login, instead
+  of repeating it for every component, and exits with code 1

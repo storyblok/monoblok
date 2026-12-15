@@ -41,8 +41,7 @@ import type {
   UnmappedAssetInternalTag,
 } from "./types";
 import { getMapiClient } from "../../api";
-import { handleAPIError } from "../../utils/error/api-error";
-import { FetchError } from "../../utils/fetch";
+import { handleAPIError, requestFailure } from "../../utils/error/api-error";
 import { createPipelineBackpressureLock } from "../../utils/backpressure-lock";
 import {
   extractAssetSizeFromFilename,
@@ -156,12 +155,15 @@ export const downloadAssetStream = ({
   onIncrement,
   onAssetSuccess,
   onAssetError,
+  shouldStop,
 }: {
   assetToken?: string;
   region?: RegionCode;
   onIncrement?: () => void;
   onAssetSuccess?: (asset: Asset) => void;
   onAssetError?: (error: Error, asset: Asset) => void;
+  /** Checked once a download has a pipeline slot. Once it returns `true`, the asset is dropped. */
+  shouldStop?: () => boolean;
 }) => {
   const processing = new Set<Promise<unknown>>();
 
@@ -169,6 +171,11 @@ export const downloadAssetStream = ({
     objectMode: true,
     async transform(asset: Asset, _encoding, callback) {
       await getPipelineSlot().acquire();
+      if (shouldStop?.()) {
+        getPipelineSlot().release();
+        callback();
+        return;
+      }
 
       const task = downloadAssetFile(asset, { assetToken, region })
         .then((fileBuffer) => {
@@ -485,14 +492,14 @@ export type GetAssetFolderTransport = (folderId: number) => Promise<AssetFolder 
 export const makeGetAssetFolderAPITransport =
   ({ spaceId }: { spaceId: string }): GetAssetFolderTransport =>
   async (folderId) => {
-    const { data, response } = await getMapiClient().assetFolders.get(folderId, {
+    const { data, error, response } = await getMapiClient().assetFolders.get(folderId, {
       path: {
         space_id: Number(spaceId),
       },
     });
 
     if (!response.ok && response.status !== 404) {
-      handleAPIError("pull_asset_folder", new FetchError(response.statusText, response));
+      handleAPIError("pull_asset_folder", requestFailure({ error, response }));
     }
 
     return data?.asset_folder;
@@ -772,14 +779,14 @@ export type GetAssetTransport = (assetId: number) => Promise<Asset | undefined>;
 export const makeGetAssetAPITransport =
   ({ spaceId }: { spaceId: string }): GetAssetTransport =>
   async (assetId: number) => {
-    const { data, response } = await getMapiClient().assets.get(assetId, {
+    const { data, error, response } = await getMapiClient().assets.get(assetId, {
       path: {
         space_id: Number(spaceId),
       },
     });
 
     if (!response.ok && response.status !== 404) {
-      handleAPIError("pull_asset", new FetchError(response.statusText, response));
+      handleAPIError("pull_asset", requestFailure({ error, response }));
     }
 
     if (data?.deleted_at) {

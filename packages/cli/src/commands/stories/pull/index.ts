@@ -15,6 +15,8 @@ import {
 } from "../streams";
 import { buildStoryScopeParams } from "../query-params";
 import { requireAuthentication } from "../../../utils/auth";
+import type { LogContext } from "../../../lib/logger/logger";
+import { CREDENTIAL_STOP_MESSAGE, isFatalCredentialError } from "../../../utils/error/api-error";
 import { handleError, toError } from "../../../utils/error/error";
 import { CommandError } from "../../../utils/error/command-error";
 
@@ -61,6 +63,17 @@ pullCmd.action(async (options, command) => {
     fetchStories: { total: 0, succeeded: 0, failed: 0 },
     save: { total: 0, succeeded: 0, failed: 0 },
   };
+  // Stops the listing and the story fetches, including those queued or in flight.
+  const credentialFailure = new AbortController();
+  const reportUnlessStopped = (error: Error, context: LogContext): void => {
+    if (credentialFailure.signal.aborted) {
+      return;
+    }
+    handleError(error, verbose, context);
+    if (isFatalCredentialError(error)) {
+      credentialFailure.abort(error);
+    }
+  };
   try {
     const fetchStoryPagesProgress = ui.createProgressBar({
       title: "Fetching Story Pages...".padEnd(23),
@@ -93,11 +106,13 @@ pullCmd.action(async (options, command) => {
         },
         onPageError: (error, page, total) => {
           summary.fetchStoryPages.failed += 1;
-          handleError(error, verbose, { page, total });
+          reportUnlessStopped(error, { page, total });
         },
+        signal: credentialFailure.signal,
       }),
       fetchStoryStream({
         spaceId: space,
+        signal: credentialFailure.signal,
         onIncrement: () => {
           fetchStoriesProgress.increment();
         },
@@ -109,7 +124,7 @@ pullCmd.action(async (options, command) => {
           summary.fetchStories.failed += 1;
           summary.save.total -= 1;
           saveProgress.setTotal(summary.save.total);
-          handleError(error, verbose, { storyId: story.id });
+          reportUnlessStopped(error, { storyId: story.id });
         },
       }),
       writeStoryStream({
@@ -146,6 +161,9 @@ pullCmd.action(async (options, command) => {
       `Fetching stories: ${summary.fetchStories.succeeded}/${summary.fetchStories.total} succeeded, ${summary.fetchStories.failed} failed.`,
       `Saving stories: ${summary.save.succeeded}/${summary.save.total} succeeded, ${summary.save.failed} failed.`,
     ]);
+    if (credentialFailure.signal.aborted) {
+      ui.warn(CREDENTIAL_STOP_MESSAGE);
+    }
 
     reporter.addSummary("fetchStoryPagesResults", summary.fetchStoryPages);
     reporter.addSummary("fetchStoriesResults", summary.fetchStories);

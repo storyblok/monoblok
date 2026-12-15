@@ -7,9 +7,11 @@ import { assetsCommand } from "../command";
 import { getUI } from "../../../lib/ui";
 import { session } from "../../../session";
 import { resolveCommandPath } from "../../../utils/filesystem";
+import type { LogContext } from "../../../lib/logger/logger";
 import { getLogger } from "../../../lib/logger/logger";
 import { getReporter } from "../../../lib/reporter/reporter";
 import { requireAuthentication } from "../../../utils/auth";
+import { CREDENTIAL_STOP_MESSAGE, isFatalCredentialError } from "../../../utils/error/api-error";
 import { CommandError } from "../../../utils/error/command-error";
 import { handleError, logOnlyError, toError } from "../../../utils/error/error";
 import {
@@ -108,6 +110,21 @@ pullCmd.action(async (options, command) => {
   const summary = createSummary();
   let fatalError = false;
 
+  // A credential failure stops the pull and reaches the user instead of only the log file.
+  let credentialFailure: Error | undefined;
+  const logOrHoldCredentialFailure = (error: Error, context?: LogContext): void => {
+    if (isFatalCredentialError(error)) {
+      credentialFailure ??= error;
+      return;
+    }
+    logOnlyError(error, context);
+  };
+  const stopOnCredentialFailure = (): void => {
+    if (credentialFailure) {
+      throw credentialFailure;
+    }
+  };
+
   /** Pulls a full scope: its folders and all of its assets. */
   const pullScopeFull = async (scope: Scope): Promise<Set<number>> => {
     const directoryPath = resolveScopeBaseDir(scope, basePath);
@@ -193,7 +210,7 @@ pullCmd.action(async (options, command) => {
       },
       onPageError: (error: Error, page: number, totalPages: number) => {
         summary.fetchAssetPages.failed += 1;
-        logOnlyError(error, { page, totalPages });
+        logOrHoldCredentialFailure(error, { page, totalPages });
       },
     };
     const assetsStream =
@@ -206,6 +223,7 @@ pullCmd.action(async (options, command) => {
       downloadAssetStream({
         assetToken,
         region,
+        shouldStop: () => credentialFailure !== undefined,
         onIncrement: () => fetchAssetsProgress.increment(),
         onAssetSuccess: (asset) => {
           logger.info("Fetched asset", { assetId: asset.id });
@@ -216,7 +234,7 @@ pullCmd.action(async (options, command) => {
           summary.fetchAssets.failed += 1;
           summary.save.total -= 1;
           saveProgress.setTotal(summary.save.total);
-          logOnlyError(error, { assetId: asset.id });
+          logOrHoldCredentialFailure(error, { assetId: asset.id });
         },
       }),
       writeAssetStream({
@@ -234,6 +252,7 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
+    stopOnCredentialFailure();
 
     return collectedIds;
   };
@@ -282,6 +301,7 @@ pullCmd.action(async (options, command) => {
       downloadAssetStream({
         assetToken,
         region,
+        shouldStop: () => credentialFailure !== undefined,
         onAssetSuccess: (asset) => {
           logger.info("Fetched library asset", { assetId: asset.id });
           summary.fetchAssets.succeeded += 1;
@@ -290,7 +310,7 @@ pullCmd.action(async (options, command) => {
           summary.fetchAssets.failed += 1;
           summary.save.total -= 1;
           saveProgress.setTotal(summary.save.total);
-          logOnlyError(error, { assetId: asset.id });
+          logOrHoldCredentialFailure(error, { assetId: asset.id });
         },
       }),
       writeAssetStream({
@@ -308,6 +328,7 @@ pullCmd.action(async (options, command) => {
         },
       }),
     );
+    stopOnCredentialFailure();
   };
 
   try {
@@ -344,7 +365,13 @@ pullCmd.action(async (options, command) => {
             [...referenced].map(async (id) => {
               await lock.acquire();
               try {
+                stopOnCredentialFailure();
                 return await getSharedAsset(id, { spaceId: space });
+              } catch (error) {
+                if (isFatalCredentialError(error)) {
+                  credentialFailure ??= error as Error;
+                }
+                throw error;
               } finally {
                 lock.release();
               }
@@ -387,6 +414,9 @@ pullCmd.action(async (options, command) => {
       `Fetching assets: ${summary.fetchAssets.succeeded}/${summary.fetchAssets.total} succeeded, ${summary.fetchAssets.failed} failed.`,
       `Saving assets: ${summary.save.succeeded}/${summary.save.total} succeeded, ${summary.save.failed} failed.`,
     ]);
+    if (credentialFailure) {
+      ui.warn(CREDENTIAL_STOP_MESSAGE);
+    }
 
     const reporter = getReporter();
     reporter.addSummary("folderResults", folderSummary);

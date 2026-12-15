@@ -2,6 +2,7 @@ import { getUser } from "./actions";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { setCredentialContext } from "../../utils";
 
 const handlers = [
   http.get("https://mapi.storyblok.com/v1/users/me", async ({ request }) => {
@@ -49,5 +50,22 @@ describe("user actions", () => {
       }),
     );
     await expect(getUser("any-token", "eu")).rejects.toThrow("The server returned an error");
+  });
+});
+
+describe("getUser with the session's credential", () => {
+  afterEach(() => {
+    setCredentialContext(undefined);
+  });
+
+  it("should name the remedy when the API rejects the token", async () => {
+    setCredentialContext({ kind: "pat" });
+    server.use(
+      http.get("https://mapi.storyblok.com/v1/users/me", () =>
+        HttpResponse.json({ error: "Unauthorized" }, { status: 401 }),
+      ),
+    );
+
+    await expect(getUser("sb_pat_revoked", "eu")).rejects.toThrow("Your stored login was rejected");
   });
 });

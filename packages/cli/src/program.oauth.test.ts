@@ -31,14 +31,34 @@ const setEnvPat = (): void => {
   process.env.STORYBLOK_REGION = "eu";
 };
 
-const runCommand = async (name = "oauth-test"): Promise<{ ran: boolean }> => {
+const runCommand = async (
+  name = "oauth-test",
+  ...globalArgs: string[]
+): Promise<{ ran: boolean }> => {
   const { getProgram } = await import("./program");
   const program = getProgram();
   const result = { ran: false };
   program.command(name).action(() => {
     result.ran = true;
   });
-  await program.parseAsync(["node", "test", name]);
+  await program.parseAsync(["node", "test", ...globalArgs, name]);
+  return result;
+};
+
+const runSubcommand = async (
+  parent: string,
+  name: string,
+  ...globalArgs: string[]
+): Promise<{ ran: boolean }> => {
+  const { getProgram } = await import("./program");
+  const result = { ran: false };
+  getProgram()
+    .command(parent)
+    .command(name)
+    .action(() => {
+      result.ran = true;
+    });
+  await getProgram().parseAsync(["node", "test", ...globalArgs, parent, name]);
   return result;
 };
 
@@ -104,6 +124,16 @@ describe("program preAction with an OAuth login", () => {
       );
     });
 
+    it("should not print the warning with the UI disabled", async () => {
+      seedOAuthSession();
+      storePat();
+      const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      await runCommand("oauth-test", "--no-ui-enabled");
+
+      expect(consoleWarn).not.toHaveBeenCalled();
+    });
+
     it("should not warn without an OAuth login", async () => {
       storePat();
       const warn = await warnings();
@@ -125,6 +155,36 @@ describe("program preAction with an OAuth login", () => {
 
       expect(ran).toBe(true);
       expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("with --region", () => {
+    beforeEach(() => {
+      seedOAuthSession();
+    });
+
+    it("should refuse China before the command runs", async () => {
+      await expect(runCommand("oauth-test", "--region", "cn")).rejects.toThrow(
+        /but region China \(cn\) was requested/,
+      );
+    });
+
+    it("should run a command for a region the login covers", async () => {
+      const { ran } = await runCommand("oauth-test", "--region", "us");
+
+      expect(ran).toBe(true);
+    });
+
+    it("should refuse China for a subcommand that shares a name with an exempt command", async () => {
+      await expect(runSubcommand("hooks", "create", "--region", "cn")).rejects.toThrow(
+        /but region China \(cn\) was requested/,
+      );
+    });
+
+    it.each(["create", "login"])("should let %s pick China itself", async (name) => {
+      const { ran } = await runCommand(name, "--region", "cn");
+
+      expect(ran).toBe(true);
     });
   });
 });

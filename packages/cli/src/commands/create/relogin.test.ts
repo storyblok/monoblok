@@ -9,6 +9,8 @@ import { getUser } from "../user/actions";
 import { performInteractiveLogin } from "../login/helpers";
 import { credentialsPath } from "../../credentials-file";
 import { seedOAuthSession } from "../../../test/oauth";
+import { handleAPIError, setCredentialContext } from "../../utils";
+import { FetchError } from "../../utils/fetch";
 
 vi.mock("node:fs");
 vi.mock("node:fs/promises");
@@ -114,5 +116,34 @@ describe("create re-login after a rejected stored token", () => {
       "eu",
       "react",
     );
+  });
+
+  it("should not word a token typed at the prompt as the rejected stored login", async () => {
+    vol.reset();
+    preconditions.hasDeadStoredToken();
+    preconditions.rejectsStoredTokenButAcceptsOAuth();
+    setCredentialContext({ kind: "pat", region: "eu" });
+    vi.mocked(confirm).mockResolvedValue(true);
+    let promptError: string | undefined;
+    vi.mocked(performInteractiveLogin).mockImplementation(async () => {
+      try {
+        handleAPIError(
+          "get_user",
+          new FetchError("Unauthorized", {
+            status: 401,
+            statusText: "",
+            data: { error: "Unauthorized" },
+          }),
+          "The token provided is invalid.",
+        );
+      } catch (error) {
+        promptError = (error as Error).message;
+      }
+      return null;
+    });
+
+    await createCommand.parseAsync(["node", "test", "my-project", "--template", "react"]);
+
+    expect(promptError).toBe("The token provided is invalid.");
   });
 });

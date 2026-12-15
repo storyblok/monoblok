@@ -5,6 +5,7 @@ import {
   isRegion,
   requireAuthentication,
   sessionCredential,
+  setCredentialContext,
   toHumanReadable,
 } from "../../utils";
 import { colorPalette, commands, type RegionCode, regionNames, regions } from "../../constants";
@@ -288,6 +289,8 @@ export const createCommand = program
           userData = user;
         } catch {
           ui.error("Failed to fetch user info. Your session may have expired.");
+          // Errors from here on concern the new login, not the session's credential.
+          setCredentialContext(undefined);
           const loginResult = await promptForLogin(verbose);
           if (!loginResult) {
             ui.br();

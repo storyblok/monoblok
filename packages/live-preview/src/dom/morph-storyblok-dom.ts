@@ -31,11 +31,28 @@ export type DomMorphOptions = {
    * instead of applying the next tree's. Off by default: a server-driven
    * attribute change (a new image `src`, a toggled `class`) is applied like
    * any other content update. Turning this on blocks legitimate server
-   * attribute changes on every matched element; for protecting one specific
+   * attribute changes on every matched element; to keep only the client's
+   * changes, use `mergeClientAttributes` instead. For protecting one specific
    * element or subtree (e.g. a framework island), use
-   * `preserveStateAttribute` instead.
+   * `preserveStateAttribute`.
    */
   preserveElementAttributes?: boolean;
+  /**
+   * Keep attributes the client changed since the last server render (an
+   * opened `<details>`, a class added by a script). Attributes it didn't
+   * touch still follow the next render. `class` is merged per class name and
+   * `style` per declaration; for any other attribute both sides changed, the
+   * client wins. Takes precedence over `preserveElementAttributes`.
+   *
+   * The first update compares against the attributes recorded by
+   * `captureServerAttributes`. An element without a record is assumed to
+   * match the server render, so client changes made before the first update
+   * are only kept if they were recorded first.
+   *
+   * Off by default. To freeze a whole subtree (e.g. a framework island), use
+   * `preserveStateAttribute` instead.
+   */
+  mergeClientAttributes?: boolean;
   /** Additional element update policy applied after the default policy. */
   onBeforeElUpdated?: (fromEl: Element, toEl: Element) => boolean | void;
 };
@@ -63,8 +80,8 @@ export type DomMorphResult = {
  * match in document order is used.
  *
  * This mutates `nextRoot`: the focused element gets `focusedAttribute` set on
- * it, and, with `preserveElementAttributes` on, matching elements have their
- * attributes rewritten in place. Don't reuse or cache `nextRoot` afterwards.
+ * it, and, with `preserveElementAttributes` or `mergeClientAttributes` on,
+ * attributes of the current tree are written onto it. Don't reuse or cache `nextRoot` afterwards.
  *
  * Skips the morph entirely (no DOM mutations, no `onBeforeElUpdated` calls)
  * when the relevant subtree (the focused element, or `currentRoot`/`nextRoot`
@@ -80,6 +97,7 @@ export function morphStoryblokDom(
     focusedAttribute = DEFAULT_FOCUSED_ATTRIBUTE,
     preserveStateAttribute = DEFAULT_PRESERVE_STATE_ATTRIBUTE,
     preserveElementAttributes = false,
+    mergeClientAttributes = false,
     onBeforeElUpdated,
   } = options;
 
@@ -102,6 +120,7 @@ export function morphStoryblokDom(
         keyAttribute,
         preserveStateAttribute,
         preserveElementAttributes,
+        mergeClientAttributes,
         onBeforeElUpdated,
       });
       return { scope: "focused" };
@@ -112,13 +131,20 @@ export function morphStoryblokDom(
     keyAttribute,
     preserveStateAttribute,
     preserveElementAttributes,
+    mergeClientAttributes,
     onBeforeElUpdated,
   });
   return { scope: "root" };
 }
 
 type UpdateOptions = Required<
-  Pick<DomMorphOptions, "keyAttribute" | "preserveStateAttribute" | "preserveElementAttributes">
+  Pick<
+    DomMorphOptions,
+    | "keyAttribute"
+    | "preserveStateAttribute"
+    | "preserveElementAttributes"
+    | "mergeClientAttributes"
+  >
 > &
   Pick<DomMorphOptions, "onBeforeElUpdated">;
 
@@ -129,6 +155,10 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
   // `isEqualNode` instead of a string comparison (not sensitive to attribute
   // order, and avoids building the serialized strings).
   if (currentRoot.isEqualNode(nextRoot)) {
+    if (options.mergeClientAttributes) {
+      // The server now renders what the client shows: that's the new base.
+      recordServerAttributes(currentRoot, (element) => readAttributes(element), true);
+    }
     return;
   }
 
@@ -147,12 +177,30 @@ function updateDom(currentRoot: Element, nextRoot: Element, options: UpdateOptio
         return false;
       }
       preserveInteractiveState(fromEl, toEl);
-      if (options.preserveElementAttributes) {
-        preserveMatchingElementAttributes(fromEl, toEl, options.keyAttribute);
+      if (!options.mergeClientAttributes) {
+        if (options.preserveElementAttributes) {
+          preserveMatchingElementAttributes(fromEl, toEl, options.keyAttribute);
+        }
+        return options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
       }
-      return options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
+      // Read before `preserveClientAttributes` writes client state onto `toEl`.
+      const nextServerAttributes = readAttributes(toEl);
+      preserveClientAttributes(fromEl, toEl, options.keyAttribute);
+      const shouldUpdate = options.onBeforeElUpdated?.(fromEl, toEl) ?? true;
+      // A skipped element keeps the attributes of its last render, so that
+      // render stays its base.
+      if (shouldUpdate !== false) {
+        serverAttributes.set(fromEl, nextServerAttributes);
+      }
+      return shouldUpdate;
     },
-    onNodeAdded: reviveInsertedScript,
+    onNodeAdded: (node) => {
+      if (options.mergeClientAttributes && node.nodeType === ELEMENT_NODE) {
+        serverAttributes.set(node as Element, readAttributes(node as Element));
+      }
+      reviveInsertedScript(node);
+      return node;
+    },
   });
 }
 
@@ -245,6 +293,48 @@ function preserveInteractiveState(fromEl: Element, toEl: Element): void {
 /** Attributes whose live state lives on properties handled by `preserveInteractiveState`, not on the attribute copied here. */
 const INTERACTIVE_STATE_ATTRIBUTES = new Set(["value", "checked", "selected"]);
 
+/** Each live element's attributes as the server last rendered them: the base of the merge in `preserveClientAttributes`. */
+const serverAttributes = new WeakMap<Element, ReadonlyMap<string, string>>();
+
+function readAttributes(element: Element): Map<string, string> {
+  return new Map(Array.from(element.attributes, (attribute) => [attribute.name, attribute.value]));
+}
+
+/**
+ * Attributes of each element as the server rendered it, keyed by attribute
+ * name. A `WeakMap<Element, Map<string, string>>` fits.
+ */
+export type ServerAttributeSnapshot = {
+  get: (element: Element) => ReadonlyMap<string, string> | undefined;
+};
+
+/**
+ * Records the attributes of `root` and its descendants as the server render,
+ * the base `mergeClientAttributes` compares the client against. Call it
+ * before client scripts change the DOM: attributes they set before the call
+ * count as server-rendered and are reset by the first update.
+ *
+ * `snapshot` supplies attributes recorded earlier, for example by an inline
+ * script that runs before the page's scripts. Elements missing from it are
+ * recorded as they are now. Elements that already have a record keep it.
+ */
+export function captureServerAttributes(root: Element, snapshot?: ServerAttributeSnapshot): void {
+  recordServerAttributes(root, (element) => snapshot?.get(element) ?? readAttributes(element));
+}
+
+function recordServerAttributes(
+  root: Element,
+  read: (element: Element) => ReadonlyMap<string, string>,
+  overwrite = false,
+): void {
+  for (const element of [root, ...Array.from(root.querySelectorAll("*"))]) {
+    if (overwrite || !serverAttributes.has(element)) {
+      serverAttributes.set(element, read(element));
+    }
+  }
+}
+
+/** Writes every attribute of `fromEl` onto `toEl`, so morphdom keeps them. */
 function preserveMatchingElementAttributes(
   fromEl: Element,
   toEl: Element,
@@ -253,18 +343,120 @@ function preserveMatchingElementAttributes(
   if (fromEl.getAttribute(keyAttribute) !== toEl.getAttribute(keyAttribute)) {
     return;
   }
-
-  Array.from(fromEl.attributes).forEach((attribute) => {
-    if (attribute.name === keyAttribute || INTERACTIVE_STATE_ATTRIBUTES.has(attribute.name)) {
-      return;
+  for (const { name, value } of Array.from(fromEl.attributes)) {
+    if (name !== keyAttribute && !INTERACTIVE_STATE_ATTRIBUTES.has(name)) {
+      toEl.setAttribute(name, value);
     }
-    if (
-      !toEl.hasAttribute(attribute.name) ||
-      toEl.getAttribute(attribute.name) !== attribute.value
-    ) {
-      toEl.setAttribute(attribute.name, attribute.value);
+  }
+}
+
+/** Writes client changes since the last server render onto `toEl`, so morphdom keeps them. */
+function preserveClientAttributes(fromEl: Element, toEl: Element, keyAttribute: string): void {
+  // A different block reusing this element: none of its state applies.
+  if (fromEl.getAttribute(keyAttribute) !== toEl.getAttribute(keyAttribute)) {
+    return;
+  }
+  const isStyleMerged = hasStyle(fromEl) && hasStyle(toEl);
+  const isMergeable = (name: string) =>
+    name !== keyAttribute &&
+    name !== "class" &&
+    !(name === "style" && isStyleMerged) &&
+    !INTERACTIVE_STATE_ATTRIBUTES.has(name);
+  // No stored render: assume no client changes, so the next render applies as is.
+  const base = serverAttributes.get(fromEl) ?? readAttributes(fromEl);
+
+  for (const { name, value } of Array.from(fromEl.attributes)) {
+    if (isMergeable(name) && base.get(name) !== value) {
+      toEl.setAttribute(name, value);
+    }
+  }
+
+  // Attributes the client removed stay removed, unless the server changed them too.
+  base.forEach((value, name) => {
+    if (isMergeable(name) && !fromEl.hasAttribute(name) && toEl.getAttribute(name) === value) {
+      toEl.removeAttribute(name);
     }
   });
+
+  // Merged per class name, so a class a script toggled doesn't block field-derived ones.
+  const baseClasses = new Set(base.get("class")?.split(/\s+/).filter(Boolean));
+  for (const className of Array.from(fromEl.classList)) {
+    if (!baseClasses.has(className)) {
+      toEl.classList.add(className);
+    }
+  }
+  baseClasses.forEach((className) => {
+    if (!fromEl.classList.contains(className)) {
+      toEl.classList.remove(className);
+    }
+  });
+  removeIfEmpty(toEl, "class");
+
+  if (isStyleMerged) {
+    preserveClientStyle(fromEl, toEl, base.get("style"));
+  }
+}
+
+type StyledElement = Element & ElementCSSInlineStyle;
+
+function hasStyle(element: Element): element is StyledElement {
+  return "style" in element;
+}
+
+/**
+ * Merged per declaration, like `class`: a property a script animates (`opacity`,
+ * `transform`) doesn't block a field-derived one (`background-color`).
+ */
+function preserveClientStyle(
+  fromEl: StyledElement,
+  toEl: StyledElement,
+  baseStyle: string | undefined,
+): void {
+  if ((fromEl.getAttribute("style") ?? undefined) === baseStyle) {
+    return;
+  }
+  const base = readStyle(fromEl.ownerDocument, baseStyle);
+  const client = readStyle(fromEl.ownerDocument, fromEl.getAttribute("style") ?? undefined);
+
+  client.forEach((declaration, property) => {
+    if (base.get(property) !== declaration) {
+      const [value, priority] = declaration.split(PRIORITY_SEPARATOR);
+      toEl.style.setProperty(property, value, priority);
+    }
+  });
+  base.forEach((declaration, property) => {
+    if (!client.has(property) && readDeclaration(toEl.style, property) === declaration) {
+      toEl.style.removeProperty(property);
+    }
+  });
+  removeIfEmpty(toEl, "style");
+}
+
+/** Separates a declaration's value from its priority (`important`); can't occur in either. */
+const PRIORITY_SEPARATOR = "\u0000";
+
+function readDeclaration(style: CSSStyleDeclaration, property: string): string {
+  return `${style.getPropertyValue(property)}${PRIORITY_SEPARATOR}${style.getPropertyPriority(property)}`;
+}
+
+/** Each longhand property of a `style` attribute, mapped to its value and priority. */
+function readStyle(document: Document, style: string | undefined): Map<string, string> {
+  const declarations = new Map<string, string>();
+  if (!style) {
+    return declarations;
+  }
+  const element = document.createElement("div");
+  element.setAttribute("style", style);
+  for (const property of Array.from(element.style)) {
+    declarations.set(property, readDeclaration(element.style, property));
+  }
+  return declarations;
+}
+
+function removeIfEmpty(element: Element, name: string): void {
+  if (element.getAttribute(name)?.trim() === "") {
+    element.removeAttribute(name);
+  }
 }
 
 /** Escapes a value for interpolation into an attribute-value CSS selector. */

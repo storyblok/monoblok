@@ -5,6 +5,7 @@ import { createPreviewHandler } from "../src/live-preview/preview-handler";
 describe("createPreviewHandler", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     document.body.innerHTML = "";
   });
@@ -20,6 +21,9 @@ describe("createPreviewHandler", () => {
         </details>
       </main>
     `;
+    // Created before the user interacts, while the page matches the server render.
+    const handler = createPreviewHandler({ debounceMs: 0 });
+
     const details = document.querySelector("details") as HTMLDetailsElement;
     details.open = true;
     details.setAttribute("aria-expanded", "true");
@@ -42,7 +46,6 @@ describe("createPreviewHandler", () => {
       ),
     );
 
-    const handler = createPreviewHandler({ debounceMs: 0 });
     await handler.handle({
       action: "input",
       story: { id: 1, content: { component: "page", _uid: "1" } },
@@ -57,5 +60,104 @@ describe("createPreviewHandler", () => {
     expect(after.getAttribute("aria-expanded")).toBe("true");
     expect(after.classList.contains("client-added")).toBe(true);
     expect(after.querySelector("p")?.textContent).toBe("Updated content");
+  });
+
+  it("keeps attributes page scripts set before the handler existed, using the inline snapshot", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<main data-blok-uid="main"><section data-blok-uid="carousel" class="swiper"><h2>Old</h2></section></main>`;
+    // What `<StoryblokPreview liveUpdate />`'s inline script records at parse time.
+    const snapshot = new WeakMap<Element, Map<string, string>>();
+    for (const element of Array.from(document.body.querySelectorAll("*"))) {
+      snapshot.set(element, new Map(Array.from(element.attributes, (a) => [a.name, a.value])));
+    }
+    vi.stubGlobal("__storyblokServerAttributes", snapshot);
+    // A carousel script initializes before the handler is created.
+    const section = document.querySelector("section")!;
+    section.classList.add("swiper-initialized");
+    section.setAttribute("aria-roledescription", "carousel");
+    const handler = createPreviewHandler({ debounceMs: 0 });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            `<main data-blok-uid="main"><section data-blok-uid="carousel" class="swiper"><h2>New</h2></section></main>`,
+          ),
+        ),
+    );
+
+    await handler.handle({
+      action: "input",
+      story: { id: 1, content: { component: "page", _uid: "1" } },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const after = document.querySelector("section")!;
+    expect(after.querySelector("h2")!.textContent).toBe("New");
+    expect(after.getAttribute("class")).toBe("swiper swiper-initialized");
+    expect(after.getAttribute("aria-roledescription")).toBe("carousel");
+  });
+
+  it("stops the inline script's recording before reading its snapshot", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<main data-blok-uid="main"><section data-blok-uid="carousel" class="swiper"><h2>Old</h2></section></main>`;
+    const section = document.querySelector("section")!;
+    const snapshot = new WeakMap<Element, Map<string, string>>();
+    vi.stubGlobal("__storyblokServerAttributes", snapshot);
+    // The observer's pending records land in the snapshot when it stops.
+    const stopRecording = vi.fn(() => {
+      snapshot.set(
+        section,
+        new Map([
+          ["data-blok-uid", "carousel"],
+          ["class", "swiper"],
+        ]),
+      );
+    });
+    vi.stubGlobal("__storyblokStopRecordingServerAttributes", stopRecording);
+    section.classList.add("swiper-initialized");
+    const handler = createPreviewHandler({ debounceMs: 0 });
+    expect(stopRecording).toHaveBeenCalledOnce();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            `<main data-blok-uid="main"><section data-blok-uid="carousel" class="swiper"><h2>New</h2></section></main>`,
+          ),
+        ),
+    );
+
+    await handler.handle({
+      action: "input",
+      story: { id: 1, content: { component: "page", _uid: "1" } },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelector("section")!.getAttribute("class")).toBe(
+      "swiper swiper-initialized",
+    );
+  });
+
+  it("keeps a hydrated island's attributes, so it doesn't hydrate again mid-morph", async () => {
+    vi.useFakeTimers();
+    const island = (props: string, ssr = "") =>
+      `<main data-blok-uid="main"><astro-island uid="u" component-url="/Counter.jsx" client="load" props='${props}' ${ssr}><p>${props}</p></astro-island></main>`;
+    // Hydrated: the renderer removed `ssr`.
+    document.body.innerHTML = island('{"h":"0"}');
+    const handler = createPreviewHandler({ debounceMs: 0 });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(island('{"h":"1"}', "ssr"))));
+
+    await handler.handle({
+      action: "input",
+      story: { id: 1, content: { component: "page", _uid: "1" } },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const live = document.querySelector("astro-island")!;
+    expect(live.getAttribute("props")).toBe('{"h":"0"}');
+    expect(live.hasAttribute("ssr")).toBe(false);
   });
 });

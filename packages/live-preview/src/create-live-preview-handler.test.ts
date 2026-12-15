@@ -54,6 +54,81 @@ describe("createLivePreviewHandler", () => {
     expect(onUpdated).toHaveBeenCalledWith(story);
   });
 
+  it("applies server attribute changes but keeps earlier client changes with mergeClientAttributes (issue #805)", async () => {
+    document.body.innerHTML = `<details data-blok-uid="hero" class="base"><summary>Q</summary></details>`;
+    const handler = createLivePreviewHandler({
+      currentRoot: () => document.body,
+      update: async () =>
+        createNextRoot(
+          `<details data-blok-uid="hero" class="raised"><summary>Q2</summary></details>`,
+        ),
+      morph: { mergeClientAttributes: true },
+    });
+    // The user opens the disclosure after the handler was created, before any edit.
+    document.querySelector("details")!.setAttribute("open", "");
+
+    await handler.handle({ action: "input", story });
+    await vi.advanceTimersByTimeAsync(500);
+
+    const details = document.querySelector("details")!;
+    expect(details.getAttribute("class")).toBe("raised");
+    expect(details.hasAttribute("open")).toBe(true);
+    expect(details.textContent).toBe("Q2");
+  });
+
+  it("uses the serverAttributes snapshot as the server render with mergeClientAttributes", async () => {
+    document.body.innerHTML = `<section data-blok-uid="hero" class="swiper">A</section>`;
+    const section = document.querySelector("section")!;
+    const serverAttributes = new WeakMap<Element, Map<string, string>>([
+      [
+        section,
+        new Map([
+          ["data-blok-uid", "hero"],
+          ["class", "swiper"],
+        ]),
+      ],
+    ]);
+    // A page script ran before the handler was created.
+    section.classList.add("swiper-initialized");
+    const handler = createLivePreviewHandler({
+      currentRoot: () => document.body,
+      update: async () =>
+        createNextRoot(`<section data-blok-uid="hero" class="swiper">B</section>`),
+      morph: { mergeClientAttributes: true },
+      serverAttributes,
+    });
+
+    await handler.handle({ action: "input", story });
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(section.getAttribute("class")).toBe("swiper swiper-initialized");
+    expect(section.textContent).toBe("B");
+  });
+
+  it("reports a missing root to onError on the update instead of throwing on creation", async () => {
+    const onError = vi.fn();
+    let root: Element | null = null;
+    const create = () =>
+      createLivePreviewHandler({
+        // A JavaScript caller whose root isn't mounted yet.
+        currentRoot: () => root as Element,
+        update: async () => createNextRoot("<p>After</p>"),
+        morph: { mergeClientAttributes: true },
+        onError,
+      });
+
+    expect(create).not.toThrow();
+    const handler = create();
+    await handler.handle({ action: "input", story });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onError).toHaveBeenCalledWith(expect.any(TypeError), story);
+
+    root = document.body;
+    await handler.handle({ action: "input", story });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(document.body.textContent).toBe("After");
+  });
+
   it("cancels an update before it reaches the update callback", async () => {
     const update = vi.fn(async () => createNextRoot("<p>After</p>"));
     const onBeforeUpdate = vi.fn(() => false);

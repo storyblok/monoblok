@@ -566,11 +566,36 @@ request. `storyblokPreviewMiddleware` captures it, and `getPayload()` returns it
   interactive state (`value`, `checked`, and others).
 - Elements with the `data-preserve-state` attribute keep their content across updates, regardless of
   focus.
-- Updates keep attribute changes made in the browser, such as an open `<details>` element.
+- Attributes derived from fields, such as `class`, `src`, or `data-*`, update as the editor types.
+- Updates keep attribute changes made in the browser, such as an open `<details>` element or the
+  classes, inline styles, and ARIA attributes that a carousel, tab, or accordion script sets on
+  load. `class` merges per class name, and `style` per CSS property. When the browser and the server
+  render both change any other attribute, the browser value wins.
 
 ```html
 <div data-preserve-state></div>
 ```
+
+### Scripts that run on load
+
+To tell browser changes from the server render, `StoryblokPreview` renders an inline script that
+records the attributes of every element before the page’s own scripts change them. The script runs
+only in the Visual Editor. It records the elements before `StoryblokPreview` as they are when the
+browser reaches it. For the elements after it, it records the value each attribute had before its
+first change, whichever script makes the change, until live preview starts.
+
+A classic script before `StoryblokPreview` that changes the DOM as the browser parses it changes
+elements the record already includes, and the first update resets those changes. Render
+`StoryblokPreview` at the start of `<body>` in the layout, so the record covers the whole page.
+
+A Content Security Policy (CSP) without `'unsafe-inline'` in `script-src` blocks the inline script,
+and Astro’s `security.csp` doesn’t add a hash for it. Live preview then records the page when it
+starts, and the first update resets the attributes that scripts set on load.
+
+### Hydrated islands
+
+An update keeps the attributes of a hydrated island (an `<astro-island>` with a `client:*`
+directive), its props included, so the component receives new props when saving reloads the page.
 
 ### Events
 

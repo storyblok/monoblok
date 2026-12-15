@@ -4,12 +4,33 @@ const ref = <T>(value: T) => ({ value });
 
 const mockRuntimeConfig: any = { public: { storyblok: {} } };
 
-const { storiesGet, useStoryblokBridge } = vi.hoisted(() => ({
+const { ClientError, scope, stopBridge, storiesGet, useStoryblokBridge } = vi.hoisted(() => ({
+  // Same shape as the `ClientError` of `@storyblok/api-client`.
+  ClientError: class extends Error {
+    constructor(
+      message: string,
+      public response: { status: number; statusText: string },
+    ) {
+      super(message);
+    }
+  },
+  scope: {
+    disposers: [] as (() => void)[],
+    /** Re-runs the active watchers, as Vue does when their source changes. */
+    watchers: new Set<() => void>(),
+  },
+  stopBridge: vi.fn(),
   storiesGet: vi.fn(async () => ({
     data: { story: { id: 1, content: { component: "page", title: "Fetched" } } },
   })),
   useStoryblokBridge: vi.fn(),
 }));
+
+const unmount = () => {
+  for (const dispose of scope.disposers) {
+    dispose();
+  }
+};
 
 vi.mock("#app", () => ({
   useAsyncData: vi.fn(async (_key: unknown, fetcher: () => Promise<unknown>) => ({
@@ -20,17 +41,20 @@ vi.mock("#app", () => ({
     execute: vi.fn(),
     clear: vi.fn(),
   })),
+  createError: (input: { statusCode: number; message: string }) =>
+    Object.assign(new Error(input.message), input),
   useRuntimeConfig: () => mockRuntimeConfig,
   onNuxtReady: vi.fn((callback: () => void) => callback()),
 }));
 
 vi.mock("@storyblok/vue", () => ({
+  ClientError,
   useStoryblokClient: () => ({ stories: { get: storiesGet } }),
   useStoryblokBridge,
 }));
 
 // Fakes just enough of Vue's API for this composable's own usage (a getter-backed
-// `computed`, an immediate-only `watch`, and a passthrough `toValue`) so the test
+// `computed`, a manually triggered `watch`, scope disposal, and `toValue`) so the test
 // doesn't need `vue` resolvable as a package of its own.
 vi.mock("vue", () => ({
   computed: (getter: () => unknown) => ({
@@ -44,11 +68,14 @@ vi.mock("vue", () => ({
     callback: (value: unknown) => void,
     options?: { immediate?: boolean },
   ) => {
+    const run = () => callback(source());
+    scope.watchers.add(run);
     if (options?.immediate) {
-      callback(source());
+      run();
     }
-    return () => {};
+    return () => scope.watchers.delete(run);
   },
+  onScopeDispose: (dispose: () => void) => scope.disposers.push(dispose),
 }));
 
 import { useAsyncStoryblok } from "./useAsyncStoryblok";
@@ -58,7 +85,10 @@ describe("useAsyncStoryblok", () => {
   beforeEach(() => {
     mockRuntimeConfig.public.storyblok = {};
     storiesGet.mockClear();
-    useStoryblokBridge.mockClear();
+    useStoryblokBridge.mockReset().mockReturnValue(stopBridge);
+    stopBridge.mockClear();
+    scope.disposers = [];
+    scope.watchers.clear();
     vi.mocked(useAsyncData).mockClear();
     vi.mocked(onNuxtReady).mockClear();
   });
@@ -95,6 +125,91 @@ describe("useAsyncStoryblok", () => {
 
     await expect(useAsyncStoryblok("home", { api: {} })).rejects.toThrow(/#storyblok\/server/);
     expect(storiesGet).not.toHaveBeenCalled();
+  });
+
+  it.each([{ enableSudoMode: true }, { usePlugin: false }])(
+    "fetches with the user's own client when enableServerClient is combined with %o",
+    async (options) => {
+      mockRuntimeConfig.public.storyblok = { enableServerClient: true, ...options };
+
+      const { story } = await useAsyncStoryblok("home", { api: {} });
+
+      expect(story.value).toMatchObject({ id: 1 });
+    },
+  );
+
+  it("keeps the API's status code on errors, so a missing story is a 404 (regression)", async () => {
+    const error = new ClientError("Not Found", { status: 404, statusText: "Not Found" });
+    storiesGet.mockRejectedValueOnce(error);
+
+    await expect(useAsyncStoryblok("missing", { api: {} })).rejects.toMatchObject({
+      statusCode: 404,
+      statusMessage: "Not Found",
+      cause: error,
+    });
+  });
+
+  it("reports a ClientError without an HTTP answer as a 500", async () => {
+    storiesGet.mockRejectedValueOnce(new ClientError("Failed", { status: 0, statusText: "" }));
+
+    await expect(useAsyncStoryblok("home", { api: {} })).rejects.toMatchObject({ statusCode: 500 });
+  });
+
+  it("passes other errors through unchanged", async () => {
+    const error = new Error("timeout");
+    storiesGet.mockRejectedValueOnce(error);
+
+    await expect(useAsyncStoryblok("home", { api: {} })).rejects.toBe(error);
+  });
+
+  it("accepts resolve_relations as an array, as in version 11 (regression)", async () => {
+    await useAsyncStoryblok("home", {
+      api: { version: "draft", resolve_relations: ["article.author", "article.categories"] },
+    });
+
+    expect(storiesGet).toHaveBeenCalledWith("home", {
+      query: { version: "draft", resolve_relations: "article.author,article.categories" },
+      throwOnError: true,
+    });
+    expect(useStoryblokBridge.mock.calls[0]![2].resolveRelations).toEqual([
+      "article.author",
+      "article.categories",
+    ]);
+  });
+
+  it("stops live updates when the component unmounts (regression)", async () => {
+    await useAsyncStoryblok("home", { api: {} });
+    expect(stopBridge).not.toHaveBeenCalled();
+
+    unmount();
+
+    expect(stopBridge).toHaveBeenCalledTimes(1);
+    expect(scope.watchers.size).toBe(0);
+  });
+
+  it("stops the previous subscription when the story changes", async () => {
+    const { data } = await useAsyncStoryblok("home", { api: {} });
+
+    data.value = { ...data.value!, id: 2 };
+    for (const run of scope.watchers) {
+      run();
+    }
+
+    expect(stopBridge).toHaveBeenCalledTimes(1);
+    expect(useStoryblokBridge.mock.calls.map(([id]) => id)).toEqual([1, 2]);
+  });
+
+  it("does not register live updates if the component unmounts before the app is ready", async () => {
+    let runWhenReady: (() => void) | undefined;
+    vi.mocked(onNuxtReady).mockImplementationOnce((callback: () => void) => {
+      runWhenReady = callback;
+    });
+    await useAsyncStoryblok("home", { api: {} });
+
+    unmount();
+    runWhenReady?.();
+
+    expect(useStoryblokBridge).not.toHaveBeenCalled();
   });
 
   it("registers live updates only once the app is ready, not during setup (regression)", async () => {

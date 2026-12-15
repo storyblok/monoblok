@@ -1,13 +1,22 @@
 import type { AsyncData, AsyncDataOptions, NuxtError } from "#app";
-import { onNuxtReady, useAsyncData, useRuntimeConfig } from "#app";
-import { useStoryblokBridge, useStoryblokClient } from "@storyblok/vue";
+import { createError, onNuxtReady, useAsyncData, useRuntimeConfig } from "#app";
+import { ClientError, useStoryblokBridge, useStoryblokClient } from "@storyblok/vue";
 import type {
   LivePreviewOptions,
   StoryblokResolveLinks,
   StoryblokStory,
   StoryblokStoryQuery,
 } from "@storyblok/vue";
-import { computed, type ComputedRef, type MaybeRefOrGetter, type Ref, toValue, watch } from "vue";
+import {
+  computed,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  onScopeDispose,
+  type Ref,
+  toValue,
+  watch,
+} from "vue";
+import type { AllModuleOptions } from "../../types";
 
 /**
  * The `query` that `useAsyncStoryblok` passes to `client.stories.get`, with
@@ -17,7 +26,8 @@ export type UseAsyncStoryblokQuery<
   TResolveRelations extends string | undefined = undefined,
   TResolveLinks extends StoryblokResolveLinks = undefined,
 > = Omit<StoryblokStoryQuery, "resolve_relations" | "resolve_links"> & {
-  resolve_relations?: TResolveRelations;
+  /** A comma-separated string or an array, such as `"article.author"` or `["article.author"]`. */
+  resolve_relations?: TResolveRelations | readonly NonNullable<TResolveRelations>[];
   resolve_links?: TResolveLinks;
 };
 
@@ -80,11 +90,25 @@ const stableStringify = (obj: Record<string, unknown>): string => {
   return JSON.stringify(sortedObj);
 };
 
-const toRelations = (value: string | undefined): string[] | undefined =>
-  value
-    ?.split(",")
-    .map((relation) => relation.trim())
+const toRelations = (value: string | readonly string[] | undefined): string[] | undefined =>
+  (typeof value === "string" ? value.split(",") : value)
+    ?.map((relation) => relation.trim())
     .filter(Boolean);
+
+/**
+ * Gives a `ClientError` the status code Nuxt reads, so a missing story is a 404.
+ * Nuxt reports an error without a top-level `statusCode` as a 500.
+ */
+const toNuxtError = (error: unknown): unknown =>
+  error instanceof ClientError
+    ? createError({
+        // The status is 0 when the API gave no HTTP answer.
+        statusCode: error.response.status || 500,
+        statusMessage: error.response.statusText,
+        message: error.message,
+        cause: error,
+      })
+    : error;
 
 /**
  * Composable for fetching a Storyblok story with async data handling and live preview support.
@@ -122,8 +146,13 @@ export async function useAsyncStoryblok<
 ): Promise<UseAsyncStoryblokResult<TResolveRelations, TResolveLinks>> {
   type TStory = StoryblokStory<TResolveRelations, TResolveLinks>;
 
-  const { storyblok } = useRuntimeConfig().public;
-  if (storyblok?.enableServerClient) {
+  // Nuxt types the runtime config from the module's defaults, which leave out
+  // the optional options.
+  const storyblok: Partial<AllModuleOptions> | undefined = useRuntimeConfig().public.storyblok;
+  // Without the module's plugin, the user installs `StoryblokVue` with their own
+  // client. `usePlugin: false` is the deprecated name for `enableSudoMode: true`.
+  const hasOwnClient = storyblok?.enableSudoMode || storyblok?.usePlugin === false;
+  if (storyblok?.enableServerClient && !hasOwnClient) {
     throw new Error(
       "useAsyncStoryblok has no client while storyblok.enableServerClient is enabled: it keeps the access token server-only. Fetch with the server-side client from '#storyblok/server' instead.",
     );
@@ -132,14 +161,33 @@ export async function useAsyncStoryblok<
   const { api, bridge, ...rest } = options;
   const uniqueKey = (): string => `${slug}::${stableStringify(toValue(api))}`;
 
+  // Vue ties `watch` and `onScopeDispose` to the component only before the first
+  // `await`, so register the cleanup of everything set up after it here.
+  let disposed = false;
+  let stopWatch: (() => void) | undefined;
+  let stopBridge: (() => void) | undefined;
+  if (import.meta.client && bridge !== false) {
+    onScopeDispose(() => {
+      disposed = true;
+      stopWatch?.();
+      stopBridge?.();
+    });
+  }
+
   const result = (await useAsyncData(
     uniqueKey,
     async (): Promise<TStory> => {
-      const { data } = await client.stories.get(slug, {
-        query: toValue(api),
-        throwOnError: true,
-      });
-      return data.story;
+      const { resolve_relations, ...query } = toValue(api);
+      try {
+        const { data } = await client.stories.get(slug, {
+          // The API takes a comma-separated string, not repeated parameters.
+          query: { ...query, resolve_relations: toRelations(resolve_relations)?.join(",") },
+          throwOnError: true,
+        });
+        return data.story;
+      } catch (error) {
+        throw toNuxtError(error);
+      }
     },
     rest,
   )) as AsyncData<TStory, NuxtError<unknown>>;
@@ -147,7 +195,7 @@ export async function useAsyncStoryblok<
   // Register live updates (client-side only). Use watch instead of onMounted:
   // lifecycle hooks must be registered before the first await in async setup,
   // but we need the story id, which is known only after it.
-  if (import.meta.client && bridge !== false) {
+  if (import.meta.client && bridge !== false && !disposed) {
     const query = toValue(api);
     // Inherit resolve_relations and resolve_links from the query, so live
     // updates resolve the same relations and links as the fetched story. The
@@ -162,19 +210,25 @@ export async function useAsyncStoryblok<
 
     let registeredId: number | undefined;
 
-    watch(
+    stopWatch = watch(
       () => result.data.value?.id,
       (storyId) => {
         if (!storyId || storyId === registeredId) {
           return;
         }
         registeredId = storyId;
+        stopBridge?.();
+        stopBridge = undefined;
         // Defer until the app is ready: on prerendered pages with a query string, Nuxt
         // hydrates on the bare path and only restores the real URL on `app:suspense:resolve`.
         // `useStoryblokBridge` checks the URL's `_storyblok` param when registering, so
         // registering earlier silently drops live updates.
         onNuxtReady(() => {
-          useStoryblokBridge<TStory>(
+          // The page unmounted, or shows another story, since this was scheduled.
+          if (disposed || storyId !== registeredId) {
+            return;
+          }
+          stopBridge = useStoryblokBridge<TStory>(
             storyId,
             (edited) => {
               const current = result.data.value;

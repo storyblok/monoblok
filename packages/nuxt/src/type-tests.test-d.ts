@@ -46,6 +46,16 @@ export const typedByQuery = async (): Promise<void> => {
   assertType<Equal<typeof story.value, StoryblokStory<"article.author", "url"> | undefined>>();
 };
 
+/** An array of relations types the story like the comma-separated string. */
+export const typedByRelationsArray = async (): Promise<void> => {
+  const { story } = await fetchStory("home", {
+    api: { resolve_relations: ["article.author", "article.categories"] },
+  });
+  assertType<
+    Equal<typeof story.value, StoryblokStory<"article.author" | "article.categories"> | undefined>
+  >();
+};
+
 /** Without `resolve_relations` and `resolve_links`, the story is the plain story type. */
 declare const untypedResult: UseAsyncStoryblokResult;
 export const untypedByDefault: StoryblokStory | undefined = untypedResult.story.value;

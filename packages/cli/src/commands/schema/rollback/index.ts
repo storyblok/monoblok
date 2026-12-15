@@ -222,10 +222,13 @@ schemaCommand
       // 10. Execute rollback
       const rollbackSpinner = ui.createSpinner("Applying rollback...");
       let result: Awaited<ReturnType<typeof executeRollback>>;
+      // A rename back and a delete can share a block name, so name alone doesn't identify a change.
       const rolledBackComponents = new Set<string>();
+      const componentChangeKey = (name: string, action: string) => `${action} ${name}`;
       try {
         result = await executeRollback(space, resolved.ops, remote, {
-          onComponentRolledBack: (name) => rolledBackComponents.add(name),
+          onComponentRolledBack: (name, action) =>
+            rolledBackComponents.add(componentChangeKey(name, action)),
           onRenameWaiting: ({ from, to }, stories) =>
             ui.info(
               `Waiting for the space to rename ${from} → ${to} in ${stories === 1 ? "1 story" : `${stories} stories`}...`,
@@ -245,7 +248,8 @@ schemaCommand
         await updateChangeset(rollbackChangesetPath, {
           ...rollbackChangeset,
           changes: rollbackEntries.map((entry) =>
-            entry.type === "component" && !rolledBackComponents.has(entry.name)
+            entry.type === "component" &&
+            !rolledBackComponents.has(componentChangeKey(entry.name, entry.action))
               ? { ...entry, failed: true as const }
               : entry,
           ),

@@ -763,6 +763,40 @@ describe("schema rollback command", () => {
     );
   });
 
+  it("should mark a failed rename back as failed when the rollback deleted a block of the same name", async () => {
+    const renamed = makeMockComponent({ name: "hero_v2" });
+    const created = makeMockComponent({ name: "hero" });
+    preconditions.hasChangeset(
+      makeChangeset([
+        {
+          type: "component",
+          name: "hero_v2",
+          action: "update",
+          before: { ...renamed, name: "hero" },
+          after: { ...renamed },
+        },
+        { type: "component", name: "hero", action: "create", after: { ...created } },
+      ]),
+    );
+    preconditions.hasRemoteSchema([renamed, created]);
+    preconditions.canDeleteComponents();
+    server.use(
+      http.put(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/components/:id`, () =>
+        HttpResponse.json({ message: "Internal Server Error" }, { status: 500 }),
+      ),
+    );
+
+    await rollBack(CHANGESET_PATH, "--yes");
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Failed to apply rollback"));
+    const saved = JSON.parse(String(vol.readFileSync(savedRollbackChangeset(), "utf-8")));
+    expect(saved.changes).toEqual([
+      expect.objectContaining({ name: "hero", action: "update", failed: true }),
+      expect.not.objectContaining({ failed: true }),
+    ]);
+    expect(saved.changes[1]).toMatchObject({ name: "hero", action: "delete" });
+  });
+
   it("should save the rollback changeset when the rollback fails midway", async () => {
     const comp = makeMockComponent({ name: "hero" });
     preconditions.hasChangeset(

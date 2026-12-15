@@ -59,7 +59,7 @@ The command writes nothing for that language. Changes someone else makes to othe
 the run are kept.
 
 A change that lands between a write’s read and its write is lost, so writes to one space from
-parallel jobs can overwrite each other. Run them one after another.
+parallel jobs can overwrite each other, and each still reports success. Run them one after another.
 
 ## Output and errors
 
@@ -294,8 +294,8 @@ storyblok languages list --space 12345 \
   | storyblok languages create --if-not-exists --space 67890 -
 ```
 
-The copy fails with `422` when the source lists a language before its fallback. Run the same command
-again: `--if-not-exists` skips the languages already copied and creates the rest.
+A language listed before its fallback fails with `422`. Run the same command again:
+`--if-not-exists` skips the languages already copied and creates the rest.
 
 `--if-not-exists` leaves an existing language unchanged, even if its name differs. To bring
 languages to the same settings on every run, follow it with `languages update`:

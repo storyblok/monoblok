@@ -3,7 +3,13 @@
  * be written.
  */
 import type { CompiledMigration } from "./define-migration";
-import { type MigrationRun, type PublishState, runId, type StoryInverse } from "./journal";
+import {
+  type MigrationRun,
+  type PublishState,
+  runId,
+  type StoryInverse,
+  storyVersionKey,
+} from "./journal";
 import { type IsTranslatable, runMigrationOnStory } from "./runner";
 import { isRecord } from "../utils/is-record";
 
@@ -13,6 +19,12 @@ export type StoryForMigration = {
   content: unknown;
   published?: boolean | null;
   unpublished_changes?: boolean | null;
+  /**
+   * The pending release this version of the story belongs to; absent for the
+   * main version. A release version is never published: deploying the release
+   * publishes it.
+   */
+  release?: number;
 };
 
 /**
@@ -41,6 +53,8 @@ export type ApplyMigrationInput = {
    */
   isTranslatable?: IsTranslatable;
   appliedAt?: Date;
+  /** The pending releases whose content the run migrates besides the main content. */
+  releases?: number[];
 };
 
 export type MigrationWrite = {
@@ -58,7 +72,7 @@ export type ApplyMigrationOutcome = {
   inverse: StoryInverse[];
   writes: MigrationWrite[];
   /** A story refused for several ops has one line per op in its reason. */
-  refusals: { slug: string; reason: string }[];
+  refusals: { slug: string; release?: number; reason: string }[];
   /**
    * Written stories that are published but whose write is not. Their live
    * version keeps the old shape until anyone publishes them, at which point the
@@ -131,7 +145,11 @@ export function applyMigration(input: ApplyMigrationInput): ApplyMigrationOutcom
     });
     const reason = refusalReason(input.migration, result);
     if (reason) {
-      refusals.push({ slug: story.slug, reason });
+      refusals.push({
+        slug: story.slug,
+        ...(story.release === undefined ? {} : { release: story.release }),
+        reason,
+      });
       continue;
     }
     if (!result.changed) {
@@ -145,8 +163,14 @@ export function applyMigration(input: ApplyMigrationInput): ApplyMigrationOutcom
     }
 
     const before = publishStateOf(story);
-    const publish = shouldPublish(before, input.publish);
-    inverse.push({ story: story.id, patches: result.inverse, before, publishedByRun: publish });
+    const publish = story.release === undefined && shouldPublish(before, input.publish);
+    inverse.push({
+      story: story.id,
+      ...(story.release === undefined ? {} : { release: story.release }),
+      patches: result.inverse,
+      before,
+      publishedByRun: publish,
+    });
     writes.push({ story, content: result.content, publish });
   }
 
@@ -159,17 +183,20 @@ export function applyMigration(input: ApplyMigrationInput): ApplyMigrationOutcom
       appliedAt: appliedAt.toISOString(),
       stories: inverse.length,
       blocks: inverse.reduce((total, entry) => total + entry.patches.length, 0),
+      ...(input.releases === undefined ? {} : { releases: input.releases }),
     },
     inverse,
     writes,
     refusals,
-    publishedDraftOnly: writes.filter((write) => write.story.published === true && !write.publish)
-      .length,
+    publishedDraftOnly: writes.filter(
+      (write) =>
+        write.story.release === undefined && write.story.published === true && !write.publish,
+    ).length,
   };
 }
 
 /** A write that saved the story's draft, and whether its publish succeeded too. */
-export type LandedWrite = { story: number; published: boolean };
+export type LandedWrite = { story: number; release?: number; published: boolean };
 
 /**
  * The journal entry and inverse for the writes that landed. A write whose
@@ -180,12 +207,12 @@ export function settleRun(
   outcome: ApplyMigrationOutcome,
   landed: readonly LandedWrite[],
 ): { run: MigrationRun; inverse: StoryInverse[] } {
-  const published = new Map(landed.map((write) => [write.story, write.published]));
+  const published = new Map(landed.map((write) => [storyVersionKey(write), write.published]));
   const inverse = outcome.inverse
-    .filter((entry) => published.has(entry.story))
+    .filter((entry) => published.has(storyVersionKey(entry)))
     .map((entry) => ({
       ...entry,
-      publishedByRun: entry.publishedByRun && published.get(entry.story) === true,
+      publishedByRun: entry.publishedByRun && published.get(storyVersionKey(entry)) === true,
     }));
   return {
     run: {

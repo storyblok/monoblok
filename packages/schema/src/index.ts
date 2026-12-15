@@ -130,7 +130,7 @@ export type { DerivedInverse, UnderivableOp } from "./migrations/derive-inverse"
 export { validateMigration } from "./migrations/validate-migration";
 export type { MigrationIssue, ValidateMigrationOptions } from "./migrations/validate-migration";
 
-export { runId } from "./migrations/journal";
+export { runId, storyVersionKey } from "./migrations/journal";
 export type { Journal, MigrationRun, PublishState, StoryInverse } from "./migrations/journal";
 
 export { applyMigration, settleRun } from "./migrations/apply-migration";

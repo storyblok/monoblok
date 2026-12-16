@@ -1997,7 +1997,7 @@ describe("stories create", () => {
       }),
     ]);
     expect(getReport("storyblok-stories-create-", SPACE)?.summary).toMatchObject({
-      createResults: { failed: 1, unprocessed: 1 },
+      createResults: { total: 1, failed: 1 },
     });
   });
 

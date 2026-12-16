@@ -356,6 +356,14 @@ describe("sbFetch", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     });
 
+    it("should reject StoryblokClient write requests with the original error", async () => {
+      const error = createDynamicServerError();
+      const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(error);
+      const client = new StoryblokClient({ oauthToken: "test-token", fetch });
+
+      await expect(client.post("spaces/1/stories", {})).rejects.toBe(error);
+    });
+
     it("should clear the request timer when rethrowing the original error", async () => {
       vi.useFakeTimers();
       try {

@@ -21,6 +21,8 @@ export interface SchemaFieldLike {
   conditional_settings?: readonly {
     modifications?: readonly { display?: string; required?: boolean }[];
   }[];
+  /** `tab`/`section`: names of the fields it holds, matched against the block's own fields. */
+  keys?: readonly string[];
   /** Normalized block-name, folder-path, or tag-name references for `bloks` fields. */
   allow?: readonly (string | { folder: string } | { tag: string })[];
   /**

@@ -435,6 +435,78 @@ describe("validateSchema", () => {
     expect(validateSchema({ blocks: [block] }).issues).toEqual([]);
   });
 
+  it.each([
+    ["tab", "tab"],
+    ["section", "group"],
+  ] as const)("warns about a %s whose keys name no field in the same block", (type, label) => {
+    const block: SchemaBlockLike = {
+      name: "page",
+      fields: [
+        { name: "layout", type, keys: ["title", "ghost"] },
+        { name: "title", type: "text" },
+      ],
+    };
+    const other = defineBlock({ name: "other", fields: [defineField("ghost", { type: "text" })] });
+    const result = validateSchema({ blocks: [block, other] });
+    // A warning, not an error: a space can hold the old name of a renamed field.
+    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual([
+      {
+        severity: "warning",
+        code: "unresolved_keys",
+        path: ["blocks", "page", "layout", "keys"],
+        entity: "block:page",
+        message: `Field "layout" in block "page" lists unknown field "ghost" in "keys". The editor shows a renamed or misspelled field outside this ${label}. Correct or remove the entry.`,
+      },
+    ]);
+  });
+
+  it("accepts a tab whose keys name a section", () => {
+    const block = defineBlock({
+      name: "page",
+      fields: [
+        defineField("tab-1", { type: "tab", keys: ["details"] }),
+        defineField("details", { type: "section", keys: ["title"] }),
+        defineField("title", { type: "text" }),
+        defineField("tab-empty", { type: "tab", keys: [] }),
+        defineField("tab-unset", { type: "tab" }),
+      ],
+    });
+    expect(validateSchema({ blocks: [block] }).issues).toEqual([]);
+  });
+
+  // Changing a field's type in a space keeps the old type's options.
+  it("ignores keys left over on a field that is not a tab or section", () => {
+    const block: SchemaBlockLike = {
+      name: "page",
+      fields: [
+        { name: "title", type: "text", keys: ["gone"] },
+        { name: "legacy", type: "group", keys: ["gone"] },
+      ],
+    };
+    expect(validateSchema({ blocks: [block] }).issues).toEqual([]);
+  });
+
+  it("ignores malformed keys", () => {
+    const block = {
+      name: "page",
+      fields: [
+        { name: "tab-1", type: "tab", keys: null },
+        { name: "tab-2", type: "tab", keys: { title: true } },
+        { name: "tab-3", type: "tab", keys: [1, null] },
+      ],
+    } as unknown as SchemaBlockLike;
+    expect(validateSchema({ blocks: [block] }).issues).toEqual([]);
+  });
+
+  it("does not throw on fields that are not an array", () => {
+    const block = {
+      name: "page",
+      fields: { title: { type: "text" } },
+    } as unknown as SchemaBlockLike;
+    expect(validateSchema({ blocks: [block] }).issues).toEqual([]);
+  });
+
   it("flags a deny reference to an unknown block", () => {
     const block = defineBlock({
       name: "page",

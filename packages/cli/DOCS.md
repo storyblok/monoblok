@@ -58,6 +58,12 @@ the error `The language changed or was removed since this run last read it. Run 
 The command writes nothing for that language. Changes someone else makes to other languages during
 the run are kept.
 
+A language without a name blocks writes to the other languages. The Management API accepts such a
+language, but the Storyblok app requires a name. The error names the incomplete language, for
+example
+``The language "de" in the space is incomplete, so no language can be written: The language lacks a required field. Fix it with `update` or in the Storyblok app.``
+`languages update de --set name=German` fixes it.
+
 A change that lands between a write’s read and its write is lost, so writes to one space from
 parallel jobs can overwrite each other, and each still reports success. Run them one after another.
 
@@ -321,13 +327,16 @@ command skips a language when nothing would change and prints one result line pe
 record leaves out stay as they are.
 
 A record from stdin addresses its language by `code`. The fields are the same as in
-[`languages create`](/docs/tooling/cli/languages/create). The command can’t change a code. It fails
-with the error
-`A language's code can't be changed here: the stories' translated values would stay under the old code. Change it in the space settings in the Storyblok app.`
+[`languages create`](/docs/tooling/cli/languages/create), except that `code` is read-only: the
+stories’ translated values would stay under the old code, so change a code in the space settings in
+the Storyblok app. `--set code=…` or `--data '{"code":…}'` fails before any request, also in a dry
+run, with a usage error (exit code `2`):
+`--set: "code" is read-only. Writable fields: name, ai_translation_code, fallback_lang.` A line from
+stdin still carries its `code` to name the language it updates.
 
 If you save the languages with `languages list > languages.jsonl`, edit a language in the Storyblok
 app, and then run `languages update - < languages.jsonl`, the command undoes that edit. Run
-`languages update --dry-run -` first: the diff shows changes the file would undo.
+`languages update --dry-run - < languages.jsonl` first: the diff shows changes the file would undo.
 
 For access, output, errors, and exit codes, refer to the
 [languages overview](/docs/tooling/cli/languages).

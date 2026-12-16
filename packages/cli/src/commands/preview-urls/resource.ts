@@ -54,6 +54,7 @@ export const previewUrlsResource: CrudResource<PreviewUrl> = {
       parent: "space",
       fields: previewUrlFields,
       keyField: "name",
+      sharedKeys: true,
       toEntry: (payload) => previewUrlBodies.create(payload),
       read: async () => {
         const { data } = await client.spaces.get({ path, throwOnError: true });

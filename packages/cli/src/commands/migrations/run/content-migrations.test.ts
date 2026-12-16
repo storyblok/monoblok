@@ -2584,6 +2584,34 @@ describe("migrations run command with migration functions and --releases", () =>
     expect(space.story(3)?.name).toBe("Contact us");
   });
 
+  const rollbackLines = () =>
+    Object.entries(vol.toJSON())
+      .find(([file]) => file.includes("/rollbacks/"))?.[1]
+      ?.split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+  it("should record the stories each release held before it writes the main content, so an interrupted run keeps them", async () => {
+    space.hasReleaseVersion(7, 1, pageWith());
+    let linesAtFirstMainWrite: unknown[] | undefined;
+    space.canUpdateStories((_id, release) => {
+      if (release === undefined) linesAtFirstMainWrite ??= rollbackLines() ?? [];
+    });
+
+    await apply("--releases", "all");
+
+    expect(linesAtFirstMainWrite).toContainEqual({ releases: [{ id: 7, stories: [1, 2] }] });
+  });
+
+  it("should leave no rollback file when the run changed no story", async () => {
+    space.hasStories(storyWithCard({ content: pageWith() }));
+    space.hasReleaseVersion(7, 1, pageWith());
+
+    await apply("--releases", "all");
+
+    expect(Object.keys(vol.toJSON()).filter((file) => file.includes("/rollbacks/"))).toEqual([]);
+  });
+
   it("should write release lines an older version of the CLI can't mistake for the main content", async () => {
     await apply("--releases", "all");
 

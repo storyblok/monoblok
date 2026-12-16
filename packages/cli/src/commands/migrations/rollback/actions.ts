@@ -7,7 +7,7 @@ import {
 } from "../../../utils/filesystem";
 import type { ReleaseCoverage } from "@storyblok/schema";
 import type { BlokContent } from "../../stories/constants";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { CommandError } from "../../../utils";
 
 export interface RollbackDataStory {
@@ -35,7 +35,7 @@ type ReleaseLine = Omit<RollbackDataStory, "storyId" | "releaseId"> & {
   release: { id: number; storyId: number };
 };
 
-/** The last line of a rollback file of a run with `--releases`. */
+/** The line of a rollback file of a run with `--releases` that names what each release held. */
 type ReleasesLine = { releases: ReleaseCoverage[] };
 const RELEASES_LINE_START = '{"releases":';
 
@@ -110,10 +110,7 @@ export async function saveRollbackData({
   );
 }
 
-/**
- * Records the releases a run with `--releases` covered in its rollback file,
- * if the run changed any story.
- */
+/** Records the releases a run with `--releases` covered in its rollback file. */
 export async function saveRollbackReleases({
   space,
   path,
@@ -127,10 +124,28 @@ export async function saveRollbackReleases({
   migrationNames: string[];
   releases: ReleaseCoverage[];
 }): Promise<void> {
+  await appendToFile(
+    rollbackFilePath(space, path, migrationNames, migrationTimestamp),
+    JSON.stringify({ releases } satisfies ReleasesLine),
+  );
+}
+
+/** Removes the rollback file of a run that changed no story, which would only list releases. */
+export async function removeRollbackFileWithoutStories({
+  space,
+  path,
+  migrationTimestamp,
+  migrationNames,
+}: {
+  space: string;
+  path: string;
+  migrationTimestamp: number;
+  migrationNames: string[];
+}): Promise<void> {
   const file = rollbackFilePath(space, path, migrationNames, migrationTimestamp);
-  if (await fileExists(file)) {
-    await appendToFile(file, JSON.stringify({ releases } satisfies ReleasesLine));
-  }
+  if (!(await fileExists(file))) return;
+  const lines = (await readFile(file, "utf-8")).split("\n").filter(Boolean);
+  if (lines.every((line) => line.startsWith(RELEASES_LINE_START))) await rm(file);
 }
 
 type RollbackLine = RollbackDataStory | ReleaseLine | ReleasesLine;

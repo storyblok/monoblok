@@ -289,7 +289,7 @@ export function createRemoteSpace(server: SetupServerApi) {
       );
     },
     /** `onWrite` runs before each write lands, to observe what a run did up to that point. */
-    canUpdateStories(onWrite?: (id: number) => void) {
+    canUpdateStories(onWrite?: (id: number, release?: number) => void) {
       server.use(
         http.put(`${MAPI}/stories/:id`, async ({ request, params }) => {
           const body = await request.json();
@@ -303,8 +303,8 @@ export function createRemoteSpace(server: SetupServerApi) {
           }
           const query = new URL(request.url).searchParams;
           const publish = query.get("publish") === "true";
-          onWrite?.(id);
           const release = query.get("release_id");
+          onWrite?.(id, release ? Number(release) : undefined);
           // Like the API, every write applies the name to the story itself, a release's write too.
           const named = stories.get(id);
           if (named && typeof body.story.name === "string") {

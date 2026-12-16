@@ -23,7 +23,7 @@ import { buildStoryScopeParams } from "../../stories/query-params";
 import type { StoryScopeParams } from "../../stories/query-params";
 import { createStoriesStream } from "./streams/stories-stream";
 import { readMigrationFiles } from "./actions";
-import { saveRollbackReleases } from "../rollback/actions";
+import { removeRollbackFileWithoutStories, saveRollbackReleases } from "../rollback/actions";
 import { MigrationStream } from "./streams/migrations-transform";
 import { isLegacyMigrationFilename, migrationTargetsComponent } from "../migration-filename";
 import { UpdateStream } from "./streams/update-stream";
@@ -332,12 +332,23 @@ async function runMigrationFunctions(
   const migrationResults = { total: 0, succeeded: 0, skipped: 0, failed: 0 };
   const updateResults = { total: 0, succeeded: 0, failed: 0 };
   let fatalError: Error | null = null;
-  let stoppedInRelease = false;
   const coverage: ReleaseCoverage[] = [];
   // Release versions go first: listing and reading them after the main content
   // was written would match `--query` against migrated content, and a story a
   // release only unpublishes reads as its main content.
+  const rollbackFile = {
+    space: options.space,
+    path: options.path,
+    migrationTimestamp: timestamp,
+    migrationNames: migrationFiles.map((file) => file.name),
+  };
   for (const release of [...releases, undefined]) {
+    // Recorded before the main content is written, so a rollback of a run
+    // interrupted there still knows which stories each release replaces once
+    // deployed. A release pass that stopped may not have listed them all.
+    if (release === undefined && !options.dryRun && coverage.length > 0) {
+      await saveRollbackReleases({ ...rollbackFile, releases: coverage });
+    }
     // Named above the bars: in their titles, a long release name pushes the
     // counts past the edge of the terminal.
     if (releases.length > 0) {
@@ -357,20 +368,11 @@ async function runMigrationFunctions(
     addCounts(updateResults, results.updateResults);
     if (results.fatalError) {
       fatalError = results.fatalError;
-      stoppedInRelease = release !== undefined;
       break;
     }
   }
-  // A release pass that stopped may not have listed every story the release
-  // holds, and a rollback would take the rest for stories added to it since.
-  if (!options.dryRun && !stoppedInRelease && coverage.length > 0) {
-    await saveRollbackReleases({
-      space: options.space,
-      path: options.path,
-      migrationTimestamp: timestamp,
-      migrationNames: migrationFiles.map((file) => file.name),
-      releases: coverage,
-    });
+  if (!options.dryRun && coverage.length > 0) {
+    await removeRollbackFileWithoutStories(rollbackFile);
   }
 
   // The error block below names the failure that stopped the run.

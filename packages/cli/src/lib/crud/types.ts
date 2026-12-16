@@ -81,8 +81,11 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * the first one present winning. Each is passed to `find` as its `key`.
    */
   lineKeys?: readonly (keyof T & string)[];
-  /** How the `delete` prompt names a record, such as `webhook "deploy" (ID 1)`, the default. */
-  label?: (record: T) => string;
+  /**
+   * How the `delete` prompt names a record, such as `webhook "deploy" (ID 1)`, the default.
+   * `taken` holds the other records its delete removes, from `planDelete`.
+   */
+  label?: (record: T, taken: T[]) => string;
   /** Flags the resource adds per verb. */
   options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
   /** What `get` shows on a terminal. Defaults to every field. */

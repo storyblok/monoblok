@@ -168,6 +168,17 @@ function ambiguousTarget(stories: readonly Story[]): CrudError {
   );
 }
 
+/** What a folder's delete takes with it, such as ` with 12 stories and 1 folder in it`. */
+function describeTaken(taken: readonly Story[]): string {
+  const folders = taken.filter((story) => story.is_folder).length;
+  const stories = taken.length - folders;
+  const counts = [
+    stories > 0 && `${stories} ${stories === 1 ? "story" : "stories"}`,
+    folders > 0 && `${folders} ${folders === 1 ? "folder" : "folders"}`,
+  ].filter(Boolean);
+  return counts.length > 0 ? ` with ${counts.join(" and ")} in it` : "";
+}
+
 function publishStatus(published: boolean, unpublishedChanges: boolean | null): string {
   if (!published) {
     return "draft";
@@ -212,7 +223,8 @@ export const storiesResource: CrudResource<Story> = {
   // ADR-0021: a line the next stories command can read, with its staleness check.
   resultFields: ["id", "uuid", "full_slug", "name", "updated_at"],
   lineKeys: ["id", "uuid", "full_slug"],
-  label: (story) => `${story.is_folder ? "folder" : "story"} "${story.full_slug}" (ID ${story.id})`,
+  label: (story, taken) =>
+    `${story.is_folder ? "folder" : "story"} "${story.full_slug}" (ID ${story.id})${describeTaken(taken)}`,
   options: {
     delete: [
       { flags: "--recursive", description: "delete a folder and everything in it" },

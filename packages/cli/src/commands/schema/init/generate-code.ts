@@ -1,3 +1,4 @@
+import { BLOCK_ICONS, LEGACY_BLOCK_ICONS } from "@storyblok/schema";
 import * as officialFieldPlugins from "@storyblok/schema/field-plugins";
 import {
   collectRestrictionFolderVars,
@@ -343,6 +344,8 @@ export function generateFoldersFile(resolved: ResolvedFolder[]): string {
   return lines.join("\n");
 }
 
+const KNOWN_ICONS: ReadonlySet<unknown> = new Set([...BLOCK_ICONS, ...LEGACY_BLOCK_ICONS]);
+
 /**
  * Generates a full TypeScript file for a component with `defineBlock()`.
  *
@@ -445,7 +448,16 @@ export function generateComponentFile(
   }
 
   orderedKeys.forEach((key, i) => {
-    lines.push(`${INDENT}${key}: ${formatValue(clean[key], 1)},`);
+    if (key === "icon" && !KNOWN_ICONS.has(clean.icon)) {
+      // A space can hold any icon name, but `defineBlock` only accepts known ones.
+      lines.push(
+        `${INDENT}// Untyped: this version of \`@storyblok/schema\` doesn't know this icon. Use a name from`,
+        `${INDENT}// \`BLOCK_ICONS\`, or update the package if the editor offers this icon.`,
+        `${INDENT}...({ icon: ${formatValue(clean.icon, 1)} } as object),`,
+      );
+    } else {
+      lines.push(`${INDENT}${key}: ${formatValue(clean[key], 1)},`);
+    }
     // The folder ref is emitted right after the fixed name/display_name/is_root/
     // is_nestable block, regardless of which of those keys are actually present.
     if (folderRef && i === prefixKeyCount - 1) {

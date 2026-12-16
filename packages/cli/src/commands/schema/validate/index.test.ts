@@ -88,6 +88,32 @@ describe("schema validate command", () => {
     expect(output).toContain("1 error, 0 warnings across 1 of 1 entity");
   });
 
+  it("should warn about unknown and legacy icons", async () => {
+    schemaModule = {
+      currentBlock: { name: "current", icon: "tag", fields: [] },
+      legacyBlock: { name: "legacy", icon: "block-tag", fields: [] },
+      unknownBlock: { name: "unknown", icon: "totally-bogus-icon", fields: [] },
+      plainBlock: { name: "plain", fields: [] },
+    };
+
+    await runValidate();
+
+    expect(process.exitCode).toBe(0);
+    const output = loggedOutput();
+    expect(output).toContain("unknown_block_icon");
+    expect(output).toContain("legacy_block_icon");
+    expect(output).toContain("0 errors, 2 warnings across 2 of 4 entities");
+  });
+
+  it("should exit 0 when an unknown icon is the only finding", async () => {
+    schemaModule = { unknownBlock: { name: "unknown", icon: "totally-bogus-icon", fields: [] } };
+
+    await runValidate();
+
+    expect(process.exitCode).toBe(0);
+    expect(loggedOutput()).toContain("0 errors, 1 warning across 1 of 1 entity");
+  });
+
   it("should exit 0 and warn about a tab key that names no field in the block", async () => {
     schemaModule = {
       heroBlock: {

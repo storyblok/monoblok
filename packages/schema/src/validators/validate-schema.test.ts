@@ -628,6 +628,48 @@ describe("validateSchema", () => {
     expect(result.issues[0].path).toEqual(["blocks", "page", "internal_tag_ids"]);
   });
 
+  it("warns about an unknown icon name", () => {
+    const block: SchemaBlockLike = { name: "hero", icon: "mouse-pionter" };
+    const result = validateSchema({ blocks: [block] });
+    // A warning, not an error: the editor can gain icons after a release.
+    expect(result.ok).toBe(true);
+    expect(result.issues).toMatchObject([
+      {
+        severity: "warning",
+        code: "unknown_block_icon",
+        path: ["blocks", "hero", "icon"],
+        entity: "block:hero",
+      },
+    ]);
+    expect(result.issues[0]?.message).toContain('Did you mean "mouse-pointer"?');
+  });
+
+  it("warns about an icon that is not a string", () => {
+    const block = { name: "hero", icon: 123 } as unknown as SchemaBlockLike;
+    expect(codesFor(validateSchema({ blocks: [block] }))).toEqual(["unknown_block_icon"]);
+  });
+
+  it("warns about a legacy icon name", () => {
+    const result = validateSchema({
+      blocks: [defineBlock({ name: "hero", icon: "block-tag", fields: [] })],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.issues).toMatchObject([
+      {
+        severity: "warning",
+        code: "legacy_block_icon",
+        path: ["blocks", "hero", "icon"],
+        entity: "block:hero",
+      },
+    ]);
+  });
+
+  it("accepts a current icon name and an unset icon", () => {
+    for (const icon of ["tag", "", null, undefined]) {
+      expect(validateSchema({ blocks: [{ name: "hero", icon }] }).issues).toEqual([]);
+    }
+  });
+
   it("does not flag a block tagged by name alone", () => {
     const block = { name: "page", tags: ["Marketing"], fields: [] } as SchemaBlockLike;
     expect(codesFor(validateSchema({ blocks: [block] }))).toEqual([]);

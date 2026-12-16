@@ -1,8 +1,13 @@
 import type { SchemaFieldLike, SchemaLike } from "./shapes";
 import type { ValidationIssue, ValidationResult } from "./types";
+import { BLOCK_ICONS, LEGACY_BLOCK_ICONS } from "../block-icons";
 import { FIELD_TYPES, isLayoutFieldType } from "../field-types";
 import { DERIVED_RESTRICTION_KEYS, EDITOR_RESTRICT_TYPES, TAG_LIST_KEYS } from "../restrictions";
+import { didYouMean } from "../utils/similar-names";
 import { isRecord, toValues } from "./shapes";
+
+const BLOCK_ICON_NAMES: ReadonlySet<unknown> = new Set(BLOCK_ICONS);
+const LEGACY_BLOCK_ICON_NAMES: ReadonlySet<unknown> = new Set(LEGACY_BLOCK_ICONS);
 
 const FIELD_TYPE_LIST = FIELD_TYPES.map((value) => `"${value}"`).join(", ");
 function isConditionallyRequired(field: SchemaFieldLike): boolean {
@@ -121,7 +126,8 @@ function validateDimensions(slug: string, dimensions: unknown): ValidationIssue[
  * every `custom` field's `field_type` resolves to a registered field plugin; no
  * field mixes `allow`/`deny` with the wire restriction keys they derive; no
  * layout field is required, statically or by a condition; every `keys` entry on
- * a `tab` or `section` field names a field in the same block).
+ * a `tab` or `section` field names a field in the same block). Warns about block
+ * `icon` names it doesn't know and about legacy ones.
  *
  * @example
  * const result = validateSchema({ blocks: { hero }, datasources: { colors } });
@@ -254,6 +260,27 @@ export function validateSchema(schema: SchemaLike): ValidationResult {
         path: ["blocks", blockKey, "internal_tag_ids"],
         entity: blockEntity,
         message: `${blockLabel.charAt(0).toUpperCase()}${blockLabel.slice(1)} sets "internal_tag_ids" alongside "tags", which replaces it. Keep one of the two.`,
+      });
+    }
+
+    // Warnings rather than errors: the API never validates `icon`, and the editor
+    // can gain icons after this package's release, so an unknown name may work.
+    const icon = block?.icon ?? "";
+    if (LEGACY_BLOCK_ICON_NAMES.has(icon)) {
+      issues.push({
+        severity: "warning",
+        code: "legacy_block_icon",
+        path: ["blocks", blockKey, "icon"],
+        entity: blockEntity,
+        message: `Legacy icon "${icon}" on ${blockLabel}. The editor still shows it, but no longer offers it. Use a name from \`BLOCK_ICONS\` in \`@storyblok/schema\`.`,
+      });
+    } else if (icon !== "" && !BLOCK_ICON_NAMES.has(icon)) {
+      issues.push({
+        severity: "warning",
+        code: "unknown_block_icon",
+        path: ["blocks", blockKey, "icon"],
+        entity: blockEntity,
+        message: `Unknown icon ${JSON.stringify(icon)} on ${blockLabel}. This version of \`@storyblok/schema\` doesn't know it.${didYouMean(String(icon), BLOCK_ICONS)} Use a name from \`BLOCK_ICONS\`, or update the package and the Storyblok CLI if the editor offers this icon.`,
       });
     }
 

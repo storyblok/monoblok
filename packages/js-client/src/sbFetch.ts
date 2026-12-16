@@ -144,6 +144,12 @@ class SbFetch {
         return this._statusHandler(response);
       }
     } catch (err: any) {
+      // Next.js throws from `fetch` to switch a page to dynamic rendering, and recognizes
+      // the error by its `digest`, so it must reach the framework unchanged.
+      if (typeof err?.digest === "string") {
+        throw err;
+      }
+
       // Check if it's a timeout/abort error
       if (err.name === "AbortError") {
         const error: ISbError = {

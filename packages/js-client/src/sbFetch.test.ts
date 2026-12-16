@@ -341,4 +341,52 @@ describe("sbFetch", () => {
       });
     });
   });
+
+  describe("Next.js control-flow errors", () => {
+    // The error Next.js throws from its patched `fetch` to switch a page to dynamic rendering.
+    const createDynamicServerError = () =>
+      Object.assign(new Error("Dynamic server usage"), { digest: "DYNAMIC_SERVER_USAGE" });
+
+    it("should reject StoryblokClient requests with the original error", async () => {
+      const error = createDynamicServerError();
+      const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(error);
+      const client = new StoryblokClient({ accessToken: "test-token", fetch });
+
+      await expect(client.get("cdn/stories/home", { version: "draft" })).rejects.toBe(error);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("should clear the request timer when rethrowing the original error", async () => {
+      vi.useFakeTimers();
+      try {
+        const error = createDynamicServerError();
+        const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(error);
+        const sbFetch = new SbFetch({
+          baseURL: "https://api.storyblok.com/v2/",
+          headers: new Headers(),
+          timeout: 10,
+          fetch,
+        });
+
+        await expect(sbFetch.get("cdn/stories/home", {})).rejects.toBe(error);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("should still return a message object when the digest is not a string", async () => {
+      const error = Object.assign(new Error("Fetch failed"), { digest: 123 });
+      const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(error);
+      const sbFetch = new SbFetch({
+        baseURL: "https://api.storyblok.com/v2/",
+        headers: new Headers(),
+        fetch,
+      });
+
+      await expect(sbFetch.get("cdn/stories/home", {})).resolves.toEqual({
+        message: "Fetch failed",
+      });
+    });
+  });
 });

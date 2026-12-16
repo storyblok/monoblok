@@ -705,15 +705,13 @@ describe("undo of release versions", () => {
     ]);
   });
 
-  it("should allow it when a later run changed the same block in another version of the story", async () => {
+  it("should refuse while a later run changed the main content's block the run changed in a release, which a deploy makes main content", async () => {
     const journal = journalHolding([run, { ...run, id: "run-2", migration: "0002-later" }], {
-      "run-1": [entry(1, [renameBack])],
-      "run-2": [inRelease(1, 7, [restoreTitle("a")])],
+      "run-1": [inRelease(1, 7, [renameBack])],
+      "run-2": [entry(1, [restoreTitle("a")])],
     });
 
-    const plan = await planUndo({ journal, space: "12345", id: "run-1" });
-
-    expect(plan.stories).toEqual([1]);
+    await expect(planUndo({ journal, space: "12345", id: "run-1" })).rejects.toThrow(/run-2/);
   });
 
   it("should refuse while a later run changed the same block in the same release", async () => {

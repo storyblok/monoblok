@@ -92,16 +92,21 @@ async function laterRunsSharingBlocks(
 }
 
 /**
- * Each story version's patched blocks, plus every block nested in what the
- * patches insert or remove.
+ * Each story's patched blocks across its versions, plus every block nested in
+ * what the patches insert or remove. Versions are merged because deploying a
+ * release makes its version's blocks the main content a later run changes.
  */
-function blocksByStory(inverse: StoryInverse[]): Map<string, Set<string>> {
-  return new Map(
-    inverse.map((entry) => [
-      storyVersionKey(entry),
-      new Set(entry.patches.flatMap((patch) => [patch.uid, ...uidsIn(patch.ops)])),
-    ]),
-  );
+function blocksByStory(inverse: StoryInverse[]): Map<number, Set<string>> {
+  const blocks = new Map<number, Set<string>>();
+  for (const entry of inverse) {
+    const uids = blocks.get(entry.story) ?? new Set<string>();
+    for (const patch of entry.patches) {
+      uids.add(patch.uid);
+      for (const uid of uidsIn(patch.ops)) uids.add(uid);
+    }
+    blocks.set(entry.story, uids);
+  }
+  return blocks;
 }
 
 export type UndoWrite = {

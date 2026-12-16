@@ -591,6 +591,26 @@ describe("migrations rollback command for content migration runs", () => {
       expect(space.releaseContent(9, 1)).toEqual(pageWith(releaseCard));
     });
 
+    it("should refuse while a later run changed a block the run changed in a release deployed since", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(storyWithCard({ content: pageWith() }));
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.hasMigrations(["0002-rename-card-to-teaser", renameCardToTeaser]);
+      await run("run");
+      const [first, second] = journalEntries();
+      space.writes.length = 0;
+
+      await run("rollback", String(first.id));
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      expect(error.mock.calls.flat().join("\n")).toContain(
+        `Roll them back first, newest first:\n  - ${second.id}`,
+      );
+    });
+
     it("should refuse while a covered release holds a story the run changed that it didn't hold at the run", async () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       space.hasStories(

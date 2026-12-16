@@ -114,6 +114,27 @@ describe("schema validate command", () => {
     expect(loggedOutput()).toContain("0 errors, 1 warning across 1 of 1 entity");
   });
 
+  it("should exit 0 and warn about a tab key that names no field in the block", async () => {
+    schemaModule = {
+      heroBlock: {
+        name: "hero",
+        fields: [
+          { name: "tab-1", type: "tab", keys: ["subject", "doesNotExist"] },
+          { name: "subject", type: "text" },
+        ],
+      },
+    };
+
+    await runValidate();
+
+    expect(process.exitCode).toBe(0);
+    const output = loggedOutput();
+    expect(output).toContain(
+      'Field "tab-1" in block "hero" lists unknown field "doesNotExist" in "keys".',
+    );
+    expect(output).toContain("0 errors, 1 warning across 1 of 1 entity");
+  });
+
   // The file is there but importing it throws, so this is a runtime failure, not
   // a bad invocation: `handleError` maps a plain Error to 1. Exit 2 is reserved
   // for CommandError — a missing entry file or one exporting no definitions.

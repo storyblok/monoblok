@@ -15,6 +15,8 @@ export const apiClient = createApiClient({
 	baseUrl: process.env.STORYBLOK_API_BASE_URL
 		? new URL(process.env.STORYBLOK_API_BASE_URL).origin
 		: undefined,
+	/** Next.js caches on its own. The client's cache would keep serving old content after a revalidation. */
+	cache: false,
 });
 
 export const { StoryblokBlock } = defineStoryblokBlocks(() => ({

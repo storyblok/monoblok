@@ -664,6 +664,96 @@ describe("createApiClient cv refresh window", () => {
     });
   });
 
+  describe("with cache: false", () => {
+    it("should show a publish on the next read", async () => {
+      const cdn = createCdn();
+      const client = createApiClient({ accessToken: "cache-off", cache: false });
+      const before = await client.stories.get("home");
+
+      cdn.publish();
+      const after = await client.stories.get("home");
+
+      expect(before.data?.story.name).toBe(BEFORE_PUBLISH);
+      expect(after.data?.story.name).toBe(AFTER_PUBLISH);
+    });
+
+    it("should not send a cv learned from an earlier read", async () => {
+      const cdn = createCdn();
+      const client = createApiClient({ accessToken: "cache-off-cv", cache: false });
+
+      await client.stories.get("home", { query: { version: "draft" } });
+      await client.stories.get("home");
+      await client.stories.get("home");
+
+      expect(cdn.bareRequests).toBe(2);
+    });
+
+    it("should send concurrent reads without waiting for one to learn the cv", async () => {
+      const cdn = createCdn();
+      const redirects = held();
+      cdn.redirectsHeld = redirects.promise;
+      const client = createApiClient({ accessToken: "cache-off-concurrent", cache: false });
+
+      const reads = ["home", "about", "contact"].map((slug) => client.stories.get(slug));
+      await vi.waitFor(() => expect(cdn.bareRequests).toBe(3));
+      redirects.release();
+
+      const results = await Promise.all(reads);
+      expect(results.every((result) => result.error === undefined)).toBe(true);
+    });
+
+    it("should read related stories from the snapshot of their story", async () => {
+      const cdn = createCdn();
+      const client = createApiClient({
+        accessToken: "cache-off-relations",
+        cache: false,
+        inlineRelations: true,
+      });
+
+      await client.stories.get("home", { query: { resolve_relations: "page.author" } });
+
+      const followUp = cdn.requests.find((url) => url.searchParams.has("by_uuids"));
+      expect(followUp?.searchParams.get("cv")).toBe("1000");
+    });
+
+    it("should still send a cv pinned by the caller", async () => {
+      const cdn = createCdn();
+      const client = createApiClient({ accessToken: "cache-off-pinned", cache: false });
+
+      await client.stories.get("home", { query: { cv: 1000 } });
+
+      expect(cdn.requests.map((url) => url.searchParams.get("cv"))).toEqual(["1000"]);
+    });
+
+    // Next.js Cache Components rejects a prerender that reads the wall clock before a request.
+    it("should not read the wall clock before a request", async () => {
+      let readsBeforeFetch: number | undefined;
+      const dateNow = vi.spyOn(Date, "now");
+      const client = createApiClient({
+        accessToken: "cache-off-clock",
+        cache: false,
+        fetch: async () => {
+          readsBeforeFetch = dateNow.mock.calls.length;
+          return storyResponse();
+        },
+      });
+      await client.stories.get("home");
+      readsBeforeFetch = undefined;
+      dateNow.mockClear();
+
+      await client.stories.get("home");
+      dateNow.mockRestore();
+
+      expect(readsBeforeFetch).toBe(0);
+    });
+
+    it("should resolve flushCache", async () => {
+      const client = createApiClient({ accessToken: "cache-off-flush", cache: false });
+
+      await expect(client.flushCache()).resolves.toBeUndefined();
+    });
+  });
+
   it("should keep sending no cv and serving the cache when cv is manual", async () => {
     const cdn = createCdn();
     const client = createApiClient({

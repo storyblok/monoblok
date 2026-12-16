@@ -148,6 +148,13 @@ export const createMemoryCacheProvider = (
   };
 };
 
+/** Stores nothing, for `cache: false`: every read goes to the network and no version is kept. */
+export const createNoopCacheProvider = (): CacheProvider => ({
+  get: async () => undefined,
+  set: async () => {},
+  flush: async () => {},
+});
+
 /**
  * Statuses that mean "try again later" rather than "here is your answer".
  *

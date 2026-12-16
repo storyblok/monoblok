@@ -7,6 +7,7 @@ import type {
 } from "./utils/cache";
 import {
   createMemoryCacheProvider,
+  createNoopCacheProvider,
   createNetworkFirstStrategy,
   createStrategy,
   isTransientStatus,
@@ -291,7 +292,16 @@ export interface ContentApiClientConfig<
   baseUrl?: string;
   headers?: Record<string, string>;
   throwOnError?: ThrowOnError;
-  cache?: CacheConfig;
+  /**
+   * Cache options, or `false` to turn the client's cache off.
+   *
+   * Use `false` when the framework or a layer in front already caches, as Next.js does. The
+   * client then keeps nothing between requests, neither responses nor the `cv`, so a
+   * revalidation always gets the current content. Each published request goes out without a
+   * `cv` unless you pass one, which costs a redirect to the current one. Follow-up requests of
+   * a call, such as later pages, still read the snapshot of its first response.
+   */
+  cache?: CacheConfig | false;
   /**
    * Inlines the related stories a request resolves with `resolve_relations` in place of their
    * UUIDs, up to two levels deep.
@@ -494,7 +504,7 @@ export const createApiClientBase = <
     baseUrl,
     headers = {},
     throwOnError = false,
-    cache = {},
+    cache: cacheOption = {},
     inlineRelations = false,
     inlineLinks = false,
     retry,
@@ -505,6 +515,10 @@ export const createApiClientBase = <
   const retryOptions: RetryOptions = { limit: 3, backoffLimit: 20_000, jitter: true, ...retry };
   // `rateLimit` defaults to `{}` (auto-detect mode) when not supplied.
   const throttleManager = createThrottleManager(rateLimit ?? {});
+  const isCacheOff = cacheOption === false;
+  const cache: CacheConfig = isCacheOff
+    ? { provider: createNoopCacheProvider(), cvCheckIntervalMs: false }
+    : cacheOption;
   const cacheProvider = cache.provider ?? createMemoryCacheProvider();
   const swrOptions = cache.onRevalidationError
     ? { onRevalidationError: cache.onRevalidationError }
@@ -804,13 +818,15 @@ export const createApiClientBase = <
   /**
    * The origin redirects a published read without a `cv` to the current one, and the limiter
    * admits the redirect and the followed request as one. So while no `cv` is known, a single
-   * read goes out to learn it and concurrent ones wait for it, then go out pinned.
+   * read goes out to learn it and concurrent ones wait for it, then go out pinned. With the
+   * cache off nothing is learned, so there is nothing to wait for.
    */
   const awaitCvDiscovery = async (
     path: string,
     versions: VersionWatermarks | undefined,
   ): Promise<{ versions: VersionWatermarks | undefined; endDiscovery?: () => void }> => {
     if (
+      isCacheOff ||
       cvMode !== "auto" ||
       versions?.knownCv !== undefined ||
       resourcesTeachingNoCv.has(cdnResourceOf(path))

@@ -214,6 +214,15 @@ describe("stories.iterate()", () => {
     expect(requests[requests.length - 1]?.get("cv")).toBe("100");
   });
 
+  it("should pin later pages to the cv of the first page when the cache is off", async () => {
+    const requests = mockStories({ storyCount: 4, cv: 100 });
+    const client = createClient({ accessToken: "token", cache: false });
+
+    await collect(client.stories.iterate({ query: { per_page: 2 } }));
+
+    expect(requests.map((params) => params.get("cv"))).toEqual([null, "100"]);
+  });
+
   it("should not pin draft pages to a cv", async () => {
     const requests = mockStories({ storyCount: 4 });
     const client = createClient();

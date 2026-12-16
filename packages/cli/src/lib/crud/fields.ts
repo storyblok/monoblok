@@ -32,6 +32,16 @@ export type FlagPatch = {
 
 const SET_SYNTAX = "<field>=<value>";
 
+/** `fields` with `field` read-only. */
+export function withReadOnly(fields: ResourceFields, field: string): ResourceFields {
+  return {
+    writable: Object.fromEntries(
+      Object.entries(fields.writable).filter(([name]) => name !== field),
+    ),
+    readOnly: [...fields.readOnly, field],
+  };
+}
+
 /** Own keys only: `toString` or `__proto__` must not pass as fields. */
 function writableField(fields: ResourceFields, field: string): FieldDescriptor | undefined {
   return Object.hasOwn(fields.writable, field) ? fields.writable[field] : undefined;

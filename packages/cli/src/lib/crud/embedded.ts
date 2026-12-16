@@ -54,8 +54,31 @@ export function embeddedCollection<T extends ResourceRecord, E>({
     return known?.find((entry) => entry[keyField] === record[keyField]) ?? record;
   }
 
-  async function writeAll(entries: Payload[]): Promise<T[]> {
-    const written = await write(entries.map((entry) => toEntry(writableFields(fields, entry))));
+  /**
+   * Every entry goes through `toEntry`, kept ones too: the request type wants
+   * the fields the spec requires, though the API stores entries without them.
+   */
+  function toCheckedEntry(entry: Payload, changed: Payload | undefined): E {
+    try {
+      return toEntry(writableFields(fields, entry));
+    } catch (error) {
+      if (entry === changed || !(error instanceof CrudError)) {
+        throw error;
+      }
+      const key = entry[keyField];
+      const label =
+        typeof key === "string"
+          ? `The ${noun.singular} "${key}"`
+          : `A ${noun.singular} without a ${keyField}`;
+      throw new CrudError(
+        `${label} in the ${parent} is incomplete, so no ${noun.singular} can be written: ${error.message} Fix it with \`update\` or in the Storyblok app.`,
+      );
+    }
+  }
+
+  /** `changed` is the entry this write adds or changes, if any. */
+  async function writeAll(entries: Payload[], changed?: Payload): Promise<T[]> {
+    const written = await write(entries.map((entry) => toCheckedEntry(entry, changed)));
     known = written;
     return [...written];
   }
@@ -103,7 +126,7 @@ export function embeddedCollection<T extends ResourceRecord, E>({
     create: async (payload) => {
       const entries = await readEntries();
       assertKeyFree(entries, payload[keyField]);
-      return writtenEntry(await writeAll([...entries, payload]), payload[keyField]);
+      return writtenEntry(await writeAll([...entries, payload], payload), payload[keyField]);
     },
     update: async (record, payload) => {
       const expected = latest(record);
@@ -114,8 +137,9 @@ export function embeddedCollection<T extends ResourceRecord, E>({
         assertKeyFree(entries, key);
       }
       const next: Payload[] = [...entries];
-      next[index] = { ...expected, ...payload };
-      const written = await writeAll(next);
+      const changed = { ...expected, ...payload };
+      next[index] = changed;
+      const written = await writeAll(next, changed);
       return written[index] ?? writtenEntry(written, key);
     },
     delete: async (record) => {

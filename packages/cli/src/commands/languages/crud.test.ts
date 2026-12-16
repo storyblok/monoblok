@@ -24,7 +24,8 @@ const LANGUAGE_CODE = /^[A-Za-z0-9]{1,8}(-[A-Za-z0-9]{1,8})*$/;
 
 interface FakeLanguage {
   code: string;
-  name: string;
+  /** The API accepts a language without a name, though the Storyblok app requires one. */
+  name?: string | null;
   ai_translation_code: string | null;
   fallback_lang?: string | null;
 }
@@ -390,19 +391,59 @@ describe("languages command", () => {
       expect(stdoutLines()).toEqual([{ code: "de-at", action: "update" }]);
     });
 
-    it("should refuse to change a code, without writing", async () => {
+    it("should refuse to change a code, before any request", async () => {
       preconditions.spaceHasLanguages(language("de", "German"));
 
       await run("update", "de", "--set", "code=de-de", "--space", SPACE);
 
+      expect(api.reads).toBe(0);
+      expect(process.exitCode).toBe(2);
+    });
+
+    it("should refuse to change a code in a dry run too", async () => {
+      preconditions.spaceHasLanguages(language("de", "German"));
+
+      await run("update", "de", "--set", "code=de-de", "--dry-run", "--space", SPACE);
+
+      expect(stdoutLines()).toEqual([]);
+      expect(process.exitCode).toBe(2);
+    });
+
+    it("should update a language piped with its code", async () => {
+      preconditions.spaceHasLanguages(language("de", "German"));
+      preconditions.stdinCarries(`${JSON.stringify(language("de", "Deutsch"))}\n`);
+
+      await run("update", "-", "--space", SPACE);
+
+      expect(api.spaces.get(SPACE)?.languages).toEqual([language("de", "Deutsch")]);
+    });
+
+    it("should name a language without a name that blocks the write", async () => {
+      preconditions.spaceHasLanguages(
+        { code: "de", ai_translation_code: null },
+        language("fr", "French"),
+      );
+
+      await run("update", "fr", "--set", "name=Français", "--space", SPACE);
+
       expect(api.puts).toEqual([]);
-      expect(languagesOf(SPACE)).toEqual(["de"]);
       expect(process.exitCode).toBe(1);
       expect(stderrErrors()).toEqual([
-        expect.objectContaining({
-          error: expect.stringContaining("A language's code can't be changed"),
-          code: "de",
-        }),
+        expect.objectContaining({ error: expect.stringContaining('"de"'), code: "fr" }),
+      ]);
+    });
+
+    it("should give a language without a name its name", async () => {
+      preconditions.spaceHasLanguages(
+        { code: "de", ai_translation_code: null },
+        language("fr", "French"),
+      );
+
+      await run("update", "de", "--set", "name=German", "--space", SPACE);
+
+      expect(api.spaces.get(SPACE)?.languages).toEqual([
+        language("de", "German"),
+        language("fr", "French"),
       ]);
     });
 

@@ -2,7 +2,7 @@ import type { SpaceDetail, SpaceUpdate } from "@storyblok/management-api-client"
 import { getMapiClient } from "../../api";
 import { languageFields } from "../../generated/mapi/resource-fields.gen";
 import { embeddedCollection } from "../../lib/crud";
-import { CrudError } from "../../lib/crud/errors";
+import { withReadOnly } from "../../lib/crud/fields";
 import { requestBodies } from "../../lib/crud/request";
 import type { CrudResource, HelpExample, Noun } from "../../lib/crud/types";
 
@@ -11,8 +11,11 @@ type LanguageEntry = NonNullable<SpaceUpdate["languages"]>[number];
 
 const NOUN: Noun = { singular: "language", plural: "languages" };
 
-const CODE_CHANGE_ERROR =
-  "A language's code can't be changed here: the stories' translated values would stay under the old code. Change it in the space settings in the Storyblok app.";
+const CODE_CHANGE_NOTE = `A language's code can't be changed here: the stories' translated values would
+stay under the old code. Change it in the space settings in the Storyblok app.`;
+
+const PARALLEL_WRITES_NOTE = `Parallel runs against one space can overwrite each other's changes, and each
+still reports success. Run them one after another, for example in CI.`;
 
 const languageBodies = requestBodies<LanguageEntry>()(languageFields, {}, NOUN);
 
@@ -46,12 +49,13 @@ export const LANGUAGES_HELP = {
 export const languagesResource: CrudResource<Language> = {
   noun: NOUN,
   fields: languageFields,
+  updateFields: withReadOnly(languageFields, "code"),
   secretFields: [],
   keyField: "code",
   connect: ({ spaceId }) => {
     const client = getMapiClient();
     const path = { space_id: spaceId };
-    const operations = embeddedCollection<Language, LanguageEntry>({
+    return embeddedCollection<Language, LanguageEntry>({
       noun: NOUN,
       parent: "space",
       fields: languageFields,
@@ -70,17 +74,6 @@ export const languagesResource: CrudResource<Language> = {
         return data.space.languages ?? [];
       },
     });
-    return {
-      ...operations,
-      // The API would keep the stories' translated values under the old code
-      // and clear it as the fallback of other languages.
-      update: async (language, payload) => {
-        if (payload.code !== undefined && payload.code !== language.code) {
-          throw new CrudError(CODE_CHANGE_ERROR);
-        }
-        return operations.update(language, payload);
-      },
-    };
   },
   columns: [
     { header: "Code", value: (language) => language.code ?? "" },
@@ -92,6 +85,8 @@ export const languagesResource: CrudResource<Language> = {
     docsUrl: LANGUAGES_DOCS_URL,
     notes: {
       list: [DEFAULT_LANGUAGE_NOTE],
+      create: [PARALLEL_WRITES_NOTE],
+      update: [CODE_CHANGE_NOTE],
       delete: ["Deleting a language doesn't delete its translated values from the stories."],
     },
     examples: {

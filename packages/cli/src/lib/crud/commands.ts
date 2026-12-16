@@ -808,17 +808,18 @@ export function addCrudVerbs<T extends ResourceRecord>(
     },
 
     update: () => {
+      const updatable = { ...resource, fields: resource.updateFields ?? resource.fields };
       const command = addSpaceOption(
         addForceOption(
           addPayloadOptions(
             addTargetArgument(
-              addVerbCommand(parent, "update", resource.help).description(
+              addVerbCommand(parent, "update", updatable.help).description(
                 `Update a ${noun.singular}, or many from stdin with -`,
               ),
               noun.singular,
               `${targetHelp}, or - to read ${STDIN_HELP} from stdin`,
             ),
-            resource,
+            updatable,
             {
               unset: true,
               dryRunHelp: "validate and print what would change, without writing",
@@ -826,13 +827,13 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 "fields as a JSON object, merged into the record as a JSON Merge Patch; --set and --unset take precedence",
             },
           ),
-          resource,
+          updatable,
           "write",
         ),
       );
       command.action(
         action(
-          resource,
+          updatable,
           async (scrubber, target: string | undefined, _options: UpdateOptions, cmd: Command) => {
             const options = optionsOf<UpdateOptions>(cmd);
             if (target === undefined) {
@@ -840,13 +841,13 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 `Pass the ${noun.singular} to update, or \`-\` to read ${noun.plural} from stdin.`,
               );
             }
-            const patch = readFlagPatch(resource, options);
+            const patch = readFlagPatch(updatable, options);
             const readsStdin = target === STDIN_ARGUMENT;
             if (!readsStdin && !hasFlagPatch(options)) {
               throw usageError("Nothing to update: pass --set, --unset, or --data.");
             }
             assertForceFitsTarget(options.force, readsStdin);
-            const context = connect(resource, options);
+            const context = connect(updatable, options);
             if (!readsStdin) {
               noticeIgnoredStdin();
             }
@@ -858,43 +859,43 @@ export function addCrudVerbs<T extends ResourceRecord>(
             await runBatch({
               verb: "update",
               noun,
-              keyField: resource.keyField,
+              keyField: updatable.keyField,
               items,
               dryRun: Boolean(options.dryRun),
               operations: context.operations,
               scrubber,
               verbose: Boolean(options.verbose),
               handle: async ({ value: line }, batch: BatchContext): Promise<ResultLine> => {
-                batch.name = errorName(resource, line);
+                batch.name = errorName(updatable, line);
                 const server = line
-                  ? findForLine(resource, line, records)
-                  : resolveTarget(target, records, resource);
+                  ? findForLine(updatable, line, records)
+                  : resolveTarget(target, records, updatable);
                 if (!server) {
                   batch.id = lineId(line);
-                  throw notFoundForLine(resource, line ?? {});
+                  throw notFoundForLine(updatable, line ?? {});
                 }
                 batch.id = recordId(server) ?? undefined;
-                batch.name = errorName(resource, server);
+                batch.name = errorName(updatable, server);
                 scrubber.collect(server);
-                assertFresh(resource, line, server, Boolean(options.force));
+                assertFresh(updatable, line, server, Boolean(options.force));
 
-                const desired = composePayload(resource.fields, line, patch, server);
+                const desired = composePayload(updatable.fields, line, patch, server);
                 scrubber.collect(desired);
                 const changes = changedFields(desired, server);
                 if (Object.keys(changes).length === 0) {
                   return {
-                    ...resultIdentity(resource, recordId(server), server),
+                    ...resultIdentity(updatable, recordId(server), server),
                     action: "skip",
                     _skipped: true,
                     _reason: "unchanged",
                   };
                 }
-                assertRequired(resource, desired, { fromFlags: line === undefined });
+                assertRequired(updatable, desired, { fromFlags: line === undefined });
                 if (options.dryRun) {
                   await validateForDryRun(context, changes, {
                     takenNames: (candidate) =>
                       records.some(
-                        (record) => record !== server && nameOf(resource, record) === candidate,
+                        (record) => record !== server && nameOf(updatable, record) === candidate,
                       ),
                     current: server,
                   });
@@ -905,15 +906,15 @@ export function addCrudVerbs<T extends ResourceRecord>(
                     updated_at: DRY_RUN_UPDATED_AT,
                   });
                   return {
-                    ...resultIdentity(resource, recordId(server), server),
+                    ...resultIdentity(updatable, recordId(server), server),
                     action: "update",
-                    _diff: toDiff(resource, changes, server),
+                    _diff: toDiff(updatable, changes, server),
                   };
                 }
                 const updated = await context.operations.update(server, changes);
                 replaceRecord(records, server, updated);
                 return {
-                  ...resultIdentity(resource, recordId(updated), updated),
+                  ...resultIdentity(updatable, recordId(updated), updated),
                   action: "update",
                 };
               },

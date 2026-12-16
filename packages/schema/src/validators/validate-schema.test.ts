@@ -543,6 +543,50 @@ describe("validateSchema", () => {
     expect(codesFor(validateSchema({ blocks: [block] }))).toEqual([]);
   });
 
+  it.each([
+    ["component_whitelist", ["teaser"], "allow"],
+    ["component_group_whitelist", ["uuid-1"], "allow"],
+    ["component_tag_whitelist", [1], "allow"],
+    ["component_denylist", ["teaser"], "deny"],
+    ["component_group_denylist", ["uuid-1"], "deny"],
+    ["component_tag_denylist", [1], "deny"],
+    ["restrict_components", false, "Remove it"],
+  ] as const)("warns that a field sets the deprecated %s", (key, value, fix) => {
+    const block = {
+      name: "page",
+      fields: [{ name: "body", type: "bloks", [key]: value }],
+    } as SchemaBlockLike;
+    const result = validateSchema({ blocks: [block, teaser] });
+    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual([
+      {
+        severity: "warning",
+        code: "deprecated_key",
+        path: ["blocks", "page", "body", key],
+        entity: "block:page",
+        message: expect.stringContaining(fix),
+      },
+    ]);
+  });
+
+  it.each([
+    ["component_group_uuid", "uuid-1", "folder"],
+    ["internal_tag_ids", ["123"], "tags"],
+  ] as const)("warns that a block sets the deprecated %s", (key, value, fix) => {
+    const block = { name: "page", fields: [], [key]: value } as SchemaBlockLike;
+    const result = validateSchema({ blocks: [block] });
+    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual([
+      {
+        severity: "warning",
+        code: "deprecated_key",
+        path: ["blocks", "page", key],
+        entity: "block:page",
+        message: expect.stringContaining(fix),
+      },
+    ]);
+  });
+
   it("flags a block that sets both tags and internal_tag_ids", () => {
     const block = {
       name: "page",
@@ -561,7 +605,7 @@ describe("validateSchema", () => {
     expect(codesFor(validateSchema({ blocks: [block] }))).toEqual([]);
   });
 
-  it("does not flag the wire restriction keys used without allow or deny", () => {
+  it("only warns about the wire restriction keys used without allow or deny", () => {
     // They stay legal as a lower-level escape hatch on their own.
     const block = {
       name: "page",
@@ -577,7 +621,18 @@ describe("validateSchema", () => {
     } as SchemaBlockLike;
     const result = validateSchema({ blocks: [block, teaser] });
     expect(result.ok).toBe(true);
-    expect(result.issues).toEqual([]);
+    expect(result.issues.map(({ severity, code, path }) => ({ severity, code, path }))).toEqual([
+      {
+        severity: "warning",
+        code: "deprecated_key",
+        path: ["blocks", "page", "body", "component_whitelist"],
+      },
+      {
+        severity: "warning",
+        code: "deprecated_key",
+        path: ["blocks", "page", "body", "restrict_components"],
+      },
+    ]);
   });
 
   it("flags a datasource reference to an unknown datasource", () => {

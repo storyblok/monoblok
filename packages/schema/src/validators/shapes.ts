@@ -94,6 +94,7 @@ export interface SchemaFieldLike {
 export interface SchemaBlockLike {
   name: string;
   fields?: readonly SchemaFieldLike[];
+  icon?: string | null;
   /** Display path of the folder (component group) this block belongs to, if any. */
   folder?: string | null;
   /** Names of the block tags this block carries, if it manages them by name. */

@@ -1,3 +1,4 @@
+import type { BlockIcon, LegacyBlockIcon } from "../block-icons";
 import type { Block, BlockFields, NestableBlock, RootBlock } from "../generated/types/block";
 import type { BlockFolder } from "./define-folder";
 import type { Prettify } from "../utils/prettify";
@@ -24,6 +25,9 @@ type NormalizeFolder<T> = T extends { path: infer P extends string } ? P : T;
 /** Accepted input for a block's `tags`: the tag names, which push resolves to the target space's ids. */
 type TagsInput = readonly string[];
 
+/** Accepted input for a block's `icon`. Storyblok stores `""` for a block that uses the default icon. */
+type IconInput = BlockIcon | LegacyBlockIcon | "" | null;
+
 type BlockInput<
   TName extends string = string,
   TFields extends BlockFields = BlockFields,
@@ -32,9 +36,13 @@ type BlockInput<
   TFolder extends FolderInput | undefined = undefined,
   TTags extends TagsInput | undefined = undefined,
 > = Prettify<
-  Omit<Block, "name" | "fields" | "is_root" | "is_nestable" | "folder" | "tags" | BlockOptional> & {
+  Omit<
+    Block,
+    "name" | "fields" | "is_root" | "is_nestable" | "folder" | "tags" | "icon" | BlockOptional
+  > & {
     name: TName;
     fields: TFields;
+    icon?: IconInput;
     is_root?: TIsRoot;
     is_nestable?: TIsNestable;
     folder?: TFolder;
@@ -50,9 +58,10 @@ type DefinedBlock<
   TFolder extends FolderInput | undefined = undefined,
   TTags extends TagsInput | undefined = undefined,
 > = Prettify<
-  Omit<Block, "name" | "fields" | "is_root" | "is_nestable" | "folder" | "tags"> & {
+  Omit<Block, "name" | "fields" | "is_root" | "is_nestable" | "folder" | "tags" | "icon"> & {
     name: TName;
     fields: TFields;
+    icon?: IconInput;
     is_root: TIsRoot;
     is_nestable: TIsNestable;
   } & (TFolder extends undefined ? unknown : { folder: NormalizeFolder<TFolder> }) &

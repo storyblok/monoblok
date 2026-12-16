@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "vitest";
-import { defineBlock, type NestableBlock, type RootBlock } from "./define-block";
+import { type Block, defineBlock, type NestableBlock, type RootBlock } from "./define-block";
 import { defineField } from "./define-field";
 import { defineFolder } from "./define-folder";
 
@@ -42,6 +42,33 @@ describe("defineBlock", () => {
   it("should accept the component_group_uuid escape hatch", () => {
     const testBlock = defineBlock({ name: "test", component_group_uuid: "group-uuid", fields: [] });
     expectTypeOf(testBlock.component_group_uuid).toEqualTypeOf<string | null | undefined>();
+  });
+
+  it("should accept current and legacy icon names", () => {
+    defineBlock({ name: "test", icon: "mouse-pointer", fields: [] });
+    defineBlock({ name: "test", icon: "block-tag", fields: [] });
+  });
+
+  it("should accept an unset icon", () => {
+    defineBlock({ name: "test", icon: null, fields: [] });
+    defineBlock({ name: "test", icon: "", fields: [] });
+  });
+
+  it("should reject an unknown icon name", () => {
+    // @ts-expect-error "mouse-pionter" is not a block icon
+    defineBlock({ name: "test", icon: "mouse-pionter", fields: [] });
+    // @ts-expect-error a plain string may hold any name
+    defineBlock({ name: "test", icon: String("mouse-pointer"), fields: [] });
+  });
+
+  it("should accept a spread block with an icon", () => {
+    const base = defineBlock({ name: "base", icon: "tag", fields: [] });
+    const extended = defineBlock({ ...base, name: "extended" });
+    expectTypeOf(extended.name).toEqualTypeOf<"extended">();
+  });
+
+  it("should keep any icon name on the Block type", () => {
+    expectTypeOf<Block["icon"]>().toEqualTypeOf<string | null | undefined>();
   });
 
   it("should type folder as the path literal", () => {

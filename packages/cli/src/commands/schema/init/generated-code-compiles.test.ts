@@ -212,6 +212,29 @@ describe("schema init generated code", () => {
     expect(typeErrors(files)).toEqual([]);
   });
 
+  it("should type-check any icon a space holds and keep it", () => {
+    const icons = ["tag", "block-tag", "fa-adjust"];
+    const files = generateProject(
+      icons.map((icon) => ({ ...component(icon.replace("-", "_"), {}), icon })),
+    );
+
+    expect(typeErrors(files)).toEqual([]);
+    for (const icon of icons) {
+      expect(evaluateBlock(files[`blocks/${icon}.ts`])).toMatchObject({ icon });
+    }
+  });
+
+  it("should reject an unknown icon written by hand", () => {
+    // Guards the check above: it must be able to fail.
+    const files = generateProject([{ ...component("page", {}), icon: "tag" }]);
+    files["blocks/page.ts"] = files["blocks/page.ts"].replace("icon: 'tag'", "icon: 'tga'");
+
+    const errors = typeErrors(files);
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(`Type '"tga"' is not assignable to type`);
+  });
+
   it("should reject an unknown option written by hand", () => {
     // Guards the check above: it must be able to fail.
     const files = generateProject([component("page", { title: { type: "text", pos: 0 } })]);

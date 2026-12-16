@@ -2379,6 +2379,14 @@ describe("migrations run command with migration functions and --releases", () =>
     expect(process.exitCode).not.toBe(2);
   });
 
+  it("should name each release before migrating its content", async () => {
+    const info = vi.spyOn(getUI(), "info");
+
+    await apply("--releases", "all");
+
+    expect(info).toHaveBeenCalledWith('Migrating the content of release "Summer campaign" (7):');
+  });
+
   it("should name the release of a story version the migration function failed on", async () => {
     const list = vi.spyOn(getUI(), "list");
     space.hasMigrationFunction("card.js", (block) => {

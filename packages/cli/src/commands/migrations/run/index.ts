@@ -149,11 +149,14 @@ async function runMigrationFunctionsOnVersion(
     failedStories,
   } = options;
   const ui = getUI();
-  const inRelease = release ? ` in ${releaseLabel(release)}` : "";
-  const title = (text: string) => `${text.padEnd(19)}${inRelease}`;
-  const storiesProgress = ui.createProgressBar({ title: title("Fetching Stories...") });
-  const migrationsProgress = ui.createProgressBar({ title: title("Applying Migrations") });
-  const updateProgress = ui.createProgressBar({ title: title("Updating Stories...") });
+  // Named above the bars: in their titles, a long release name pushes the
+  // counts past the edge of the terminal.
+  if (release) {
+    ui.info(`${dryRun ? "Checking" : "Migrating"} the content of ${releaseLabel(release)}:`);
+  }
+  const storiesProgress = ui.createProgressBar({ title: "Fetching Stories...".padEnd(19) });
+  const migrationsProgress = ui.createProgressBar({ title: "Applying Migrations".padEnd(19) });
+  const updateProgress = ui.createProgressBar({ title: "Updating Stories...".padEnd(19) });
 
   const failedBefore = failedStories.length;
   let listedStories = 0;

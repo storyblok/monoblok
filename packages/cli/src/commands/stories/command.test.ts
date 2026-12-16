@@ -1250,13 +1250,18 @@ describe("stories delete", () => {
 
   it("should ask once, naming each story and folder, and delete nothing when the answer is no", async () => {
     const [story] = preconditions.hasStories({ full_slug: "en/old" });
-    const [folder] = preconditions.hasFolder("en/archive");
+    const [folder, drafts] = preconditions.hasFolder(
+      "en/archive",
+      { slug: "drafts", is_folder: true },
+      { slug: "a" },
+    );
+    preconditions.hasStories({ full_slug: "en/archive/drafts/b", parent_id: drafts.id });
     preconditions.personAtTheTerminalAnswers(false);
 
     await run("delete", "en/old", "en/archive", "--recursive", "--space", SPACE);
 
     expect(vi.mocked(confirm).mock.calls[0][0].message).toBe(
-      `Delete 2 stories: story "en/old" (ID ${story.id}), folder "en/archive" (ID ${folder.id})?`,
+      `Delete 2 stories: story "en/old" (ID ${story.id}), folder "en/archive" (ID ${folder.id}) with 2 stories and 1 folder in it?`,
     );
     expect(api.deletes).toEqual([]);
     expect(process.exitCode).toBeFalsy();

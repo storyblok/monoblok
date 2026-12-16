@@ -551,23 +551,33 @@ function alreadyDeleted(
   return { ...resultIdentity(resource, id ?? null, record), ...skip };
 }
 
-/** Asks before a delete, naming each record a target found. Targets that found nothing fail on their own line. */
+/**
+ * Asks before a delete, naming each record a target found and what its delete takes with it.
+ * Targets that found nothing fail on their own line.
+ */
 async function confirmDelete<T extends ResourceRecord>(
-  resource: CrudResource<T>,
+  { resource, operations }: RunContext<T>,
   records: T[],
   options: { yes: boolean; dryRun: boolean; readsStdin: boolean },
 ): Promise<boolean> {
   // A record without an `id` is the same object each time a target finds it.
   const unique = [...new Map(records.map((record) => [record.id ?? record, record])).values()];
-  if (unique.length === 0) {
+  if (unique.length === 0 || options.yes || options.dryRun) {
     return true;
   }
   const { noun } = resource;
-  const labels = unique.map((record) => {
+  const labels: string[] = [];
+  for (const record of unique) {
+    // Planned again at the delete, where a plan that fails here fails its own line.
+    const plan = await operations.planDelete?.(record).catch(() => undefined);
+    const taken =
+      plan && "records" in plan ? plan.records.filter(({ id }) => id !== record.id) : [];
     const id = recordId(record);
     const name = `${noun.singular} "${String(nameOf(resource, record) ?? id)}"`;
-    return sanitize(resource.label?.(record) ?? (id === null ? name : `${name} (ID ${id})`));
-  });
+    labels.push(
+      sanitize(resource.label?.(record, taken) ?? (id === null ? name : `${name} (ID ${id})`)),
+    );
+  }
   return confirmWrite(
     () =>
       unique.length === 1
@@ -1365,7 +1375,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
               );
               const looked = await Promise.allSettled(lookups.values());
               const confirmed = await confirmDelete(
-                resource,
+                context,
                 looked.flatMap((result) =>
                   result.status === "fulfilled" && result.value ? [result.value] : [],
                 ),
@@ -1494,7 +1504,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   return [];
                 }
               });
-              if (!(await confirmDelete(resource, found, confirmOptions))) {
+              if (!(await confirmDelete(context, found, confirmOptions))) {
                 getUI().info(CANCELED);
                 return;
               }

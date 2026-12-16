@@ -149,11 +149,6 @@ async function runMigrationFunctionsOnVersion(
     failedStories,
   } = options;
   const ui = getUI();
-  // Named above the bars: in their titles, a long release name pushes the
-  // counts past the edge of the terminal.
-  if (release) {
-    ui.info(`${dryRun ? "Checking" : "Migrating"} the content of ${releaseLabel(release)}:`);
-  }
   const storiesProgress = ui.createProgressBar({ title: "Fetching Stories...".padEnd(19) });
   const migrationsProgress = ui.createProgressBar({ title: "Applying Migrations".padEnd(19) });
   const updateProgress = ui.createProgressBar({ title: "Updating Stories...".padEnd(19) });
@@ -337,8 +332,19 @@ async function runMigrationFunctions(
   const migrationResults = { total: 0, succeeded: 0, skipped: 0, failed: 0 };
   const updateResults = { total: 0, succeeded: 0, failed: 0 };
   let fatalError: Error | null = null;
+  let stoppedInRelease = false;
   const coverage: ReleaseCoverage[] = [];
-  for (const release of [undefined, ...releases]) {
+  // Release versions go first: listing and reading them after the main content
+  // was written would match `--query` against migrated content, and a story a
+  // release only unpublishes reads as its main content.
+  for (const release of [...releases, undefined]) {
+    // Named above the bars: in their titles, a long release name pushes the
+    // counts past the edge of the terminal.
+    if (releases.length > 0) {
+      ui.info(
+        `${options.dryRun ? "Checking" : "Migrating"} ${release ? `the content of ${releaseLabel(release)}` : "the main content"}:`,
+      );
+    }
     const results = await runMigrationFunctionsOnVersion({
       ...options,
       release,
@@ -351,12 +357,13 @@ async function runMigrationFunctions(
     addCounts(updateResults, results.updateResults);
     if (results.fatalError) {
       fatalError = results.fatalError;
+      stoppedInRelease = release !== undefined;
       break;
     }
   }
-  // A run that stopped may not have listed every story a release holds, and
-  // a rollback would take the rest for stories added to the release since.
-  if (!options.dryRun && !fatalError && coverage.length > 0) {
+  // A release pass that stopped may not have listed every story the release
+  // holds, and a rollback would take the rest for stories added to it since.
+  if (!options.dryRun && !stoppedInRelease && coverage.length > 0) {
     await saveRollbackReleases({
       space: options.space,
       path: options.path,

@@ -129,17 +129,23 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
       skipped: rollbackData.stories.length - targets.length - unchecked,
     };
 
+    /** Stories a deleted release held, restored without publishing them, by release. */
+    const draftsOnly = new Map<number, number[]>();
     // Restore each story to its original state
     for (const { version: story, release: releaseId } of targets) {
       const release = pending?.find(({ id }) => id === releaseId) ?? releaseId;
       const inRelease = release === undefined ? "" : ` in ${releaseLabel(release)}`;
       const storyName = `${chalk.hex(colorPalette.PRIMARY)(story.name || story.storyId)}${inRelease}`;
+      // A write applies the name to the story itself, a release's write too,
+      // so a release's version keeps the story's current name.
+      let name = story.name;
       if (releaseId !== undefined) {
         // A write to a story the release no longer holds would add it back.
         let held: boolean;
         try {
           const current = await fetchStory(space, story.storyId, { release: releaseId });
           held = current !== undefined && releaseHolds(current, releaseId);
+          if (current) name = current.name;
         } catch (maybeError) {
           rollbackSummary.failed += 1;
           ui.warn(`Failed to restore story ${storyName}: ${toError(maybeError).message}`);
@@ -161,7 +167,7 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
         } = {
           story: {
             content: story.content,
-            name: story.name,
+            name,
           },
           force_update: "1",
           ...(releaseId === undefined ? {} : { release_id: releaseId }),
@@ -169,8 +175,16 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
 
         // Only restore publication status if it was saved in the rollback data
         // For backwards compatibility, we check if the published status exists in the rollback data
+        // A deleted release may have been deployed and made other content live.
+        const goneReleases =
+          story.releaseId === undefined ? releases.replacing(story.storyId).gone : [];
+        const mayHaveBeenDeployed = goneReleases.length > 0;
+        for (const id of goneReleases) {
+          draftsOnly.set(id, [...(draftsOnly.get(id) ?? []), story.storyId]);
+        }
         if (
           story.releaseId === undefined &&
+          !mayHaveBeenDeployed &&
           story.published !== undefined &&
           story.unpublished_changes !== undefined
         ) {
@@ -204,6 +218,12 @@ rollbackCmd.action(async (run: string | undefined, _options: unknown, command: C
           error,
         });
       }
+    }
+
+    for (const [release, stories] of draftsOnly) {
+      ui.warn(
+        `Release ${release} may have been deployed before it was deleted, so the stories it held were rolled back as drafts and their published version was left as it is. Story ids: ${stories.join(", ")}`,
+      );
     }
 
     logger.info("Migration rollback finished", {

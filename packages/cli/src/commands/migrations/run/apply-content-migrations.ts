@@ -742,11 +742,25 @@ export async function applyContentMigrations({
 
     /** Whether each story version's write landed published, by {@link storyVersionKey}. */
     const landed = new Map<string, boolean>();
+    /** Release versions left out because the release no longer held the story, by {@link storyVersionKey}. */
+    const leftRelease = new Set<string>();
     for (const write of writes.all()) {
       const { release } = write.story;
       const key = storyVersionKey({ story: write.story.id, release });
       const context = { storyId: write.story.id, release, migrations: write.migrations, space };
       try {
+        // The story may have left the release since it was read, and a write
+        // would add it back.
+        if (release !== undefined) {
+          const current = await access.read(write.story.id, release);
+          if (!current || !releaseHolds(current, release)) {
+            leftRelease.add(key);
+            ui.warn(
+              `${chalk.bold(label(write.story))} was left as it is: the release no longer holds it.`,
+            );
+            continue;
+          }
+        }
         await access.write(write.story.id, write.content, write.publish, release);
         landed.set(key, write.publish);
         logger.info("Story migrated", context);
@@ -782,7 +796,10 @@ export async function applyContentMigrations({
         continue;
       }
       const { run, inverse } = settleRun(outcome, landedWrites);
-      const unwritten = landedWrites.length < outcome.writes.length;
+      const unwritten = outcome.writes.some((write) => {
+        const key = storyVersionKey({ story: write.story.id, release: write.story.release });
+        return !landed.has(key) && !leftRelease.has(key);
+      });
       const reason = partial ?? (unwritten ? "some of its writes failed" : undefined);
       await journal.record(withPartial(run, reason), inverse);
       ui.info(

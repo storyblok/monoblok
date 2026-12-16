@@ -15,9 +15,10 @@ export type CoveredReleases = {
   state: (release: number) => ReleaseState;
   /**
    * The covered releases that held `story`: those deployed since the run,
-   * which replaced its content, and those whose state is unknown, which may have.
+   * which replaced its content, and those whose state is unknown or that were
+   * deleted since, which may have.
    */
-  replacing: (story: number) => { deployed: NamedRelease[]; unknown: number[] };
+  replacing: (story: number) => { deployed: NamedRelease[]; unknown: number[]; gone: number[] };
 };
 
 /**
@@ -86,13 +87,15 @@ export async function resolveCoveredReleases(
     replacing: (story) => {
       const deployed: NamedRelease[] = [];
       const unknown: number[] = [];
+      const gone: number[] = [];
       for (const { id, stories } of coverage) {
         if (!stories.includes(story)) continue;
         const state = states.get(id);
         if (state?.state === "deployed") deployed.push(state.release);
         if (state?.state === "unknown") unknown.push(id);
+        if (state?.state === "gone") gone.push(id);
       }
-      return { deployed, unknown };
+      return { deployed, unknown, gone };
     },
   };
 }

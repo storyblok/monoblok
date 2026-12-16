@@ -34,6 +34,10 @@ const UPDATE_EXAMPLE: HelpExample = {
 const DEFAULT_PREVIEW_URL_NOTE = `The space's default preview URL isn't in the list: it's the space's domain,
 set as Location (default environment) in the space's settings.`;
 
+const PARALLEL_WRITES_NOTE = `Parallel runs against one space, such as CI pipelines of several pull requests,
+can overwrite each other's changes, and each still reports success. Run them one
+after another.`;
+
 /** For `storyblok preview-urls --help`. */
 export const PREVIEW_URLS_HELP = {
   docsUrl: PREVIEW_URLS_DOCS_URL,
@@ -76,7 +80,7 @@ export const previewUrlsResource: CrudResource<PreviewUrl> = {
   ],
   help: {
     docsUrl: PREVIEW_URLS_DOCS_URL,
-    notes: { list: [DEFAULT_PREVIEW_URL_NOTE] },
+    notes: { list: [DEFAULT_PREVIEW_URL_NOTE], create: [PARALLEL_WRITES_NOTE] },
     examples: {
       list: [
         SAVE_LIST_EXAMPLE,

@@ -69,31 +69,24 @@ describe("streamRecords", () => {
     return items;
   };
 
-  it("should yield a malformed record and go on at the next line", async () => {
-    expect(await collect('{"id":1}\nnope {"id":9}\n{"id":2,}\n{"id":3}\n')).toEqual([
+  it.each([
+    ["nope", "is not a JSON object"],
+    ['{"id":2,}', "is not valid JSON"],
+    ['{"a":"x}', "has a string that never ends"],
+  ])("should end at the malformed record %s", async (record, reason) => {
+    expect(await collect(`{"id":1}\n${record}\n{"id":3}\n`)).toEqual([
       { line: 1, value: { id: 1 } },
-      { line: 2, error: "Malformed input: record 2 (line 2) is not a JSON object." },
-      { line: 3, error: "Malformed input: record 3 (line 3) is not valid JSON." },
-      { line: 4, value: { id: 3 } },
+      { line: 2, error: `Malformed input: record 2 (line 2) ${reason}.` },
     ]);
   });
 
-  it("should suggest splitting a JSON array given as the first record, and go on", async () => {
+  it("should suggest splitting a JSON array given as the first record", async () => {
     expect(await collect('[{"id":1}]\n{"id":2}\n')).toEqual([
       {
         line: 1,
         error:
           "Malformed input: record 1 (line 1) is a JSON array, not one object per record: pipe it through `jq -c '.[]'`.",
       },
-      { line: 2, value: { id: 2 } },
-    ]);
-  });
-
-  it("should go on at the next line after a string that never ends", async () => {
-    expect(await collect('{"id":1}\n{"a":"x}\n{"id":2}\n')).toEqual([
-      { line: 1, value: { id: 1 } },
-      { line: 2, error: "Malformed input: record 2 (line 2) has a string that never ends." },
-      { line: 3, value: { id: 2 } },
     ]);
   });
 

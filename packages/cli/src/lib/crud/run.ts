@@ -147,7 +147,7 @@ export async function runBatch<T>({
   /** Set for records without an `id`; see `CrudResource.keyField`. */
   keyField?: string;
   /** Read in full, or streamed from stdin, where a malformed record stops the run. */
-  items: Iterable<BatchItem<T>> | AsyncIterable<BatchItem<T> | MalformedItem>;
+  items: BatchItem<T>[] | AsyncIterable<BatchItem<T> | MalformedItem>;
   dryRun: boolean;
   operations: Pick<CrudOperations, "allowedValues">;
   scrubber: SecretScrubber;
@@ -159,25 +159,19 @@ export async function runBatch<T>({
   let done = 0;
   let skipped = 0;
   let failed = 0;
-  let unprocessed = 0;
   let usageFailed = false;
 
   let total = 0;
   let stopped = false;
 
-  // Counted as they arrive: after a stop, the rest is only read to be counted.
   for await (const item of items) {
     total += 1;
-    if (stopped) {
-      unprocessed += 1;
-      continue;
-    }
     if ("error" in item) {
       // The input is wrong: exit 2, but earlier writes stand, so the summary still prints.
       failed += 1;
       reportError(usageError(item.error.message), { scrubber, verbose, line: item.line });
       stopped = true;
-      continue;
+      break;
     }
     const context: BatchContext = {};
     try {
@@ -208,9 +202,15 @@ export async function runBatch<T>({
       });
       usageFailed ||= error.exitCode === EXIT_CODE_USAGE_ERROR;
       stopped = stopsBatch(error);
+      if (stopped) {
+        break;
+      }
     }
   }
   await writer.end();
+  // After a stop, streamed input stays unread: counting it would keep the command that writes it running.
+  const unread = stopped && !Array.isArray(items);
+  const unprocessed = Array.isArray(items) ? items.length - total : 0;
 
   const count = (n: number) => `${n} ${n === 1 ? noun.singular : noun.plural}`;
   const parts = [
@@ -218,6 +218,7 @@ export async function runBatch<T>({
     skipped > 0 && `skipped ${skipped}`,
     failed > 0 && `failed ${failed}`,
     unprocessed > 0 && `not processed ${unprocessed}`,
+    unread && "stopped reading the input",
   ].filter(Boolean);
   // A usage error is about the call, not a record: a count of failed records misleads.
   if (!usageFailed) {
@@ -226,11 +227,11 @@ export async function runBatch<T>({
 
   getReporter()
     .addSummary(`${verb}Results`, {
-      total,
+      total: total + unprocessed,
       succeeded: done,
       skipped,
       failed,
-      unprocessed,
+      ...(!unread && { unprocessed }),
     })
     .finalize();
 }

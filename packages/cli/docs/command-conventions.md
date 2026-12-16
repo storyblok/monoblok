@@ -118,7 +118,8 @@ The rules for stdout, stderr, and exit codes:
   the space only once a lookup first finds nothing. When that fails, nothing is written and the run
   reports that one error.
 - A failing record doesn't stop the run. A rejected token (`401`, `403`) or an unreachable API does,
-  and the report counts the remaining records as `unprocessed`.
+  and the report counts the remaining records as `unprocessed`. Streamed stdin is closed instead,
+  and the report leaves `unprocessed` out.
 
 | Exit code | Meaning                                                                                                                                                                                    |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

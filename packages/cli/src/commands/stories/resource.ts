@@ -51,17 +51,14 @@ const SET_TYPES: Partial<Record<SchemaFieldType, PathType>> = {
 };
 
 /** Blocks the space doesn't have, and fields their schemas don't declare, for the error. */
-function describeDrift(content: unknown, schemas: ComponentSchemas): string | undefined {
+function driftIn(content: unknown, schemas: ComponentSchemas): string[] {
   const { missingSchemas, driftByComponent } = validateStoryAgainstSchemas({ content }, schemas);
-  const problems = [
+  return [
     ...[...missingSchemas].map((block) => `the space has no block "${block}"`),
     ...[...driftByComponent].flatMap(([block, fields]) =>
       [...fields].map((field) => `"${block}" has no field "${field}"`),
     ),
   ];
-  return problems.length > 0
-    ? `The content doesn't fit the space's blocks: ${problems.join("; ")}.`
-    : undefined;
 }
 
 /** `--release`: the ID of a release, so a typo fails before any request. */
@@ -291,7 +288,11 @@ export const storiesResource: CrudResource<Story> = {
           throw maybeError;
         }
       },
-      check: async (changes) => {
+      staleReason: (story) =>
+        releaseId !== undefined && story.release_ids?.includes(releaseId)
+          ? "The release already has content for this story, which this record may not include. Pass --force to replace it with the record's."
+          : undefined,
+      check: async (changes, current) => {
         // The API saves only `content` into a release; any other field would change the story itself.
         const outside = Object.keys(changes).filter((field) => field !== "content");
         if (releaseId !== undefined && outside.length > 0) {
@@ -303,9 +304,12 @@ export const storiesResource: CrudResource<Story> = {
         if (changes.content === undefined) {
           return;
         }
-        const drift = describeDrift(changes.content, await blockSchemas());
-        if (drift) {
-          throw new CrudError(drift);
+        const schemas = await blockSchemas();
+        // What the story already has doesn't block an edit next to it.
+        const before = new Set(driftIn(current?.content, schemas));
+        const added = driftIn(changes.content, schemas).filter((problem) => !before.has(problem));
+        if (added.length > 0) {
+          throw new CrudError(`The content doesn't fit the space's blocks: ${added.join("; ")}.`);
         }
       },
       pathType: async (parent, key) => {

@@ -120,7 +120,8 @@ function validateDimensions(slug: string, dimensions: unknown): ValidationIssue[
  * resolves to a defined datasource; every field declares a known `type`;
  * every `custom` field's `field_type` resolves to a registered field plugin; no
  * field mixes `allow`/`deny` with the wire restriction keys they derive; no
- * layout field is required, statically or by a condition).
+ * layout field is required, statically or by a condition; every `keys` entry on
+ * a `tab` or `section` field names a field in the same block).
  *
  * @example
  * const result = validateSchema({ blocks: { hero }, datasources: { colors } });
@@ -440,6 +441,22 @@ export function validateSchema(schema: SchemaLike): ValidationResult {
               ? `${fieldLabel} in ${blockLabel} is a "${field.type}" field marked "required". Layout fields hold no value, so publishing a story that uses this block fails. Remove "required".`
               : `${fieldLabel} in ${blockLabel} is a "${field.type}" field required by a condition. Layout fields hold no value, so publishing can fail once the condition matches. Set the condition to not required.`,
         });
+      }
+
+      // A warning: a space can hold stale names, for example from an older rename,
+      // so `schema init` can produce this.
+      if ((field.type === "tab" || field.type === "section") && Array.isArray(field.keys)) {
+        for (const key of field.keys) {
+          if (typeof key === "string" && !fields.some((other) => other?.name === key)) {
+            issues.push({
+              severity: "warning",
+              code: "unresolved_keys",
+              path: ["blocks", blockKey, fieldName ?? index, "keys"],
+              entity: blockEntity,
+              message: `${fieldLabel} in ${blockLabel} lists unknown field "${key}" in "keys". The editor shows a renamed or misspelled field outside this ${field.type === "tab" ? "tab" : "group"}. Correct or remove the entry.`,
+            });
+          }
+        }
       }
 
       const datasource = field.datasource;

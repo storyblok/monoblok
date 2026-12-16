@@ -54,8 +54,13 @@ content. What it does depends on what became of each release since the run:
   publish the restored stories, so their published version keeps the deployed content until you
   publish them. If more than one deployed release held the same story, the command doesn't roll that
   story back and warns with the story IDs.
-- **Deleted:** The command doesn't restore the release's versions and warns with the story IDs. It
-  restores the main content as usual.
+- **Deleted:** The command doesn't restore the release's versions and warns with the story IDs. The
+  API can't tell whether the release was deployed before it was deleted. When rolling back a
+  rollback file, the command restores the main content (draft) of the stories the release held but
+  doesn't publish them, since a deploy may have made other content live, and warns with the story
+  IDs. Stories the release didn't hold are restored and published as usual. When rolling back a
+  content migration run, the command restores the main content as usual; values a deploy changed
+  show as changed since the run and are left as they are.
 - **Unknown:** If the release check fails, the command doesn't roll back the stories the release
   held, since it may have been deployed. It warns, exits with an error, and keeps the run open, so
   running the command again rolls them back.

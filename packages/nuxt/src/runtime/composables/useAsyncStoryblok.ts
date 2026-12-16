@@ -42,11 +42,8 @@ export interface UseAsyncStoryblokOptions<
   /**
    * The `query` passed to `client.stories.get`.
    *
-   * Accepts a plain object, a ref, a computed, or a getter. The current value
-   * is read (via `toValue`) on every fetch, so reactive params stay in sync.
-   * Note that changing a reactive value does not auto-refetch on its own —
-   * trigger a re-fetch by calling `refresh()` or by passing a `watch` option
-   * (e.g. `watch: [version]`), which Nuxt's `useAsyncData` re-runs on.
+   * Accepts a plain object, a ref, a computed, or a getter. The story is fetched
+   * again when the value changes.
    */
   api: MaybeRefOrGetter<UseAsyncStoryblokQuery<TResolveRelations, TResolveLinks>>;
   /**
@@ -126,7 +123,8 @@ const toNuxtError = (error: unknown): unknown =>
  * The story is typed by the client registered in `@storyblok/vue`'s `Register`
  * and by the `resolve_relations` and `resolve_links` values in `api`.
  *
- * @param slug - The story's full slug (e.g., 'home', 'blog/my-post')
+ * @param slug - The story's full slug (e.g., 'home', 'blog/my-post'), as a string, a ref,
+ * a computed, or a getter. The story is fetched again when the value changes.
  * @param options - Configuration options for AsyncData, API calls and live preview
  *
  * @example
@@ -146,7 +144,7 @@ export async function useAsyncStoryblok<
   const TResolveRelations extends string | undefined = undefined,
   const TResolveLinks extends StoryblokResolveLinks = undefined,
 >(
-  slug: string,
+  slug: MaybeRefOrGetter<string>,
   options: UseAsyncStoryblokOptions<TResolveRelations, TResolveLinks>,
 ): Promise<UseAsyncStoryblokResult<TResolveRelations, TResolveLinks>> {
   type TStory = StoryblokStory<TResolveRelations, TResolveLinks>;
@@ -164,7 +162,7 @@ export async function useAsyncStoryblok<
   }
   const client = useStoryblokClient();
   const { api, bridge, ...rest } = options;
-  const uniqueKey = (): string => `${slug}::${stableStringify(toValue(api))}`;
+  const uniqueKey = (): string => `${toValue(slug)}::${stableStringify(toValue(api))}`;
 
   // Vue ties `watch` and `onScopeDispose` to the component only before the first
   // `await`, so register the cleanup of everything set up after it here.
@@ -184,7 +182,7 @@ export async function useAsyncStoryblok<
     async (): Promise<TStory> => {
       const { resolve_relations, ...query } = toValue(api);
       try {
-        const { data } = await client.stories.get(slug, {
+        const { data } = await client.stories.get(toValue(slug), {
           // The API takes a comma-separated string, not repeated parameters.
           query: { ...query, resolve_relations: toRelations(resolve_relations)?.join(",") },
           throwOnError: true,
@@ -201,18 +199,6 @@ export async function useAsyncStoryblok<
   // lifecycle hooks must be registered before the first await in async setup,
   // but we need the story id, which is known only after it.
   if (import.meta.client && bridge !== false && !disposed) {
-    const query = toValue(api);
-    // Inherit resolve_relations and resolve_links from the query, so live
-    // updates resolve the same relations and links as the fetched story. The
-    // bridge doesn't accept the API's `"link"` value, so that one falls back
-    // to the bridge's default.
-    const bridgeOptions: LivePreviewOptions = {
-      ...bridge,
-      resolveRelations: bridge?.resolveRelations ?? toRelations(query.resolve_relations),
-      resolveLinks:
-        bridge?.resolveLinks ?? (query.resolve_links === "link" ? undefined : query.resolve_links),
-    };
-
     let registeredId: number | undefined;
 
     stopWatch = watch(
@@ -233,6 +219,18 @@ export async function useAsyncStoryblok<
           if (disposed || storyId !== registeredId) {
             return;
           }
+          const query = toValue(api);
+          // Inherit resolve_relations and resolve_links from the query, so live
+          // updates resolve the same relations and links as the fetched story. The
+          // bridge doesn't accept the API's `"link"` value, so that one falls back
+          // to the bridge's default.
+          const bridgeOptions: LivePreviewOptions = {
+            ...bridge,
+            resolveRelations: bridge?.resolveRelations ?? toRelations(query.resolve_relations),
+            resolveLinks:
+              bridge?.resolveLinks ??
+              (query.resolve_links === "link" ? undefined : query.resolve_links),
+          };
           stopBridge = useStoryblokBridge<TStory>(
             storyId,
             (edited) => {

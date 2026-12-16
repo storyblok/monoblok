@@ -120,6 +120,24 @@ describe("useAsyncStoryblok", () => {
     });
   });
 
+  it("reads a reactive slug for the cache key and on every fetch", async () => {
+    let slug = "home";
+
+    await useAsyncStoryblok(() => slug, { api: {} });
+    const [key, fetcher] = vi.mocked(useAsyncData).mock.calls[0]! as unknown as [
+      () => string,
+      () => Promise<unknown>,
+    ];
+    expect(key()).toBe("home::{}");
+    expect(storiesGet).toHaveBeenLastCalledWith("home", expect.anything());
+
+    slug = "about";
+    // Nuxt fetches again when the key changes.
+    expect(key()).toBe("about::{}");
+    await fetcher();
+    expect(storiesGet).toHaveBeenLastCalledWith("about", expect.anything());
+  });
+
   it("throws a Nuxt-specific error when enableServerClient is enabled", async () => {
     mockRuntimeConfig.public.storyblok = { enableServerClient: true };
 
@@ -197,6 +215,22 @@ describe("useAsyncStoryblok", () => {
 
     expect(stopBridge).toHaveBeenCalledTimes(1);
     expect(useStoryblokBridge.mock.calls.map(([id]) => id)).toEqual([1, 2]);
+  });
+
+  it("resolves the current relations in live updates when the story changes", async () => {
+    let resolve_relations = "article.author";
+    const { data } = await useAsyncStoryblok("home", { api: () => ({ resolve_relations }) });
+
+    resolve_relations = "page.featured";
+    data.value = { ...data.value!, id: 2 };
+    for (const run of scope.watchers) {
+      run();
+    }
+
+    expect(useStoryblokBridge.mock.calls.map(([, , options]) => options.resolveRelations)).toEqual([
+      ["article.author"],
+      ["page.featured"],
+    ]);
   });
 
   it("does not register live updates if the component unmounts before the app is ready", async () => {

@@ -4,6 +4,7 @@
  * These are compile-time only; nothing here is bundled into `dist`.
  */
 import type { StoryblokStory } from "@storyblok/vue";
+import type { ComputedRef, Ref } from "vue";
 import type { StoryblokApiOptions, StoryblokClientOptions } from "./types";
 import type {
   useAsyncStoryblok,
@@ -54,6 +55,19 @@ export const typedByRelationsArray = async (): Promise<void> => {
   assertType<
     Equal<typeof story.value, StoryblokStory<"article.author" | "article.categories"> | undefined>
   >();
+};
+
+/** The slug can be a string, a ref, a computed or a getter. */
+export const reactiveSlug = async (
+  slugRef: Ref<string>,
+  slugComputed: ComputedRef<string>,
+): Promise<void> => {
+  await fetchStory(slugRef, { api: {} });
+  await fetchStory(slugComputed, { api: {} });
+  const { story } = await fetchStory(() => slugRef.value, {
+    api: { resolve_relations: "article.author" },
+  });
+  assertType<Equal<typeof story.value, StoryblokStory<"article.author"> | undefined>>();
 };
 
 /** Without `resolve_relations` and `resolve_links`, the story is the plain story type. */

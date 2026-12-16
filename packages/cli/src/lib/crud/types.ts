@@ -135,8 +135,16 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
    * target from the command line.
    */
   find?: (target: string, key?: string) => Promise<T | undefined>;
-  /** Checks the fields a write would send, before the write. Throws to fail the record. */
-  check?: (changes: Payload) => Promise<void>;
+  /**
+   * For a resource with `find`: why `update` refuses a line whose `updated_at` isn't `current`'s,
+   * when that isn't an edit since the line was read.
+   */
+  staleReason?: (current: T) => string | undefined;
+  /**
+   * Checks the fields a write would send, before the write; `current` is the record an update
+   * changes. Throws to fail the record.
+   */
+  check?: (changes: Payload, current?: T) => Promise<void>;
   /**
    * The type of `parent[key]`, where `parent` is a value inside a `json`
    * field, for a `--set` path such as `content.body.0.title`. Without it, or

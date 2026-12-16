@@ -36,16 +36,13 @@ const CLOSING = new Set(["}", "]"]);
 
 const ARRAY_INPUT = "is a JSON array, not one object per record: pipe it through `jq -c '.[]'`";
 
-/**
- * A record that could not be read. Reading goes on at the next line, so the
- * records after it can still be counted.
- */
+/** A record that could not be read. Nothing after it is read. */
 export type MalformedItem = { line: number; error: MalformedInputError };
 
 /**
  * Yields the JSON objects `input` holds back to back, each as soon as it
  * closes, and reads on only as fast as the caller asks. A malformed record is
- * yielded as a {@link MalformedItem}, never thrown.
+ * yielded as a {@link MalformedItem}, never thrown, and ends the records.
  */
 export async function* streamRecords(
   input: Readable = process.stdin,
@@ -92,12 +89,8 @@ export async function* streamRecords(
     const startLine = line;
     if (text[index] !== "{") {
       const reason = text[index] === "[" && record === 1 ? ARRAY_INPUT : "is not a JSON object";
-      // Nothing tells where a value that isn't an object ends: go on at the next line.
-      while ((index < text.length || (await readMore())) && text[index] !== "\n") {
-        index += 1;
-      }
       yield malformed(startLine, reason);
-      continue;
+      return;
     }
 
     const start = index;
@@ -113,7 +106,7 @@ export async function* streamRecords(
       }
       if (inString) {
         if (current === "\n") {
-          // JSON strings never hold a raw newline: the string is unterminated, so go on at this line.
+          // JSON strings never hold a raw newline: the string is unterminated.
           break;
         }
         if (escaped) {
@@ -137,9 +130,6 @@ export async function* streamRecords(
         startLine,
         inString ? "has a string that never ends" : "ends before its object closes",
       );
-      if (inString) {
-        continue;
-      }
       return;
     }
 
@@ -148,7 +138,7 @@ export async function* streamRecords(
       value = JSON.parse(text.slice(start, index));
     } catch {
       yield malformed(startLine, "is not valid JSON");
-      continue;
+      return;
     }
     yield isRecord(value)
       ? { line: startLine, value }

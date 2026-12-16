@@ -38,6 +38,7 @@ interface FakeStory {
     first_published_at: string | null;
     unpublished_changes: boolean;
   }[];
+  release_ids?: number[];
   updated_at: string;
 }
 
@@ -835,6 +836,28 @@ describe("stories update", () => {
     expect(api.writes).toEqual([]);
   });
 
+  it("should change a story that already has a field its block lacks, failing only on what the write adds", async () => {
+    const [a, b] = preconditions.hasStories(
+      { content: { component: "page", title: "Hello", subtitle: "old" } },
+      { content: { component: "page", title: "Hello", subtitle: "old" } },
+    );
+    preconditions.stdinCarriesStories(
+      { id: a.id, content: { ...a.content, title: "Hi" } },
+      { id: b.id, content: { ...b.content, title: "Hi", summary: "new" } },
+    );
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(api.writes.map(({ id }) => id)).toEqual([a.id]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: 'The content doesn\'t fit the space\'s blocks: "page" has no field "summary".',
+        line: 2,
+      }),
+    ]);
+  });
+
   it("should list the space's blocks once per run", async () => {
     const [a, b] = preconditions.hasStories({}, {});
     preconditions.stdinCarriesStories(
@@ -877,7 +900,7 @@ describe("stories update", () => {
     ]);
   });
 
-  it("should stop at a malformed line with exit 2, keeping earlier writes and counting the rest", async () => {
+  it("should stop at a malformed line with exit 2, keeping earlier writes and leaving the rest unread", async () => {
     const [a, b, c] = preconditions.hasStories({}, {}, {});
     preconditions.stdinCarries(
       [
@@ -899,8 +922,13 @@ describe("stories update", () => {
       }),
     ]);
     expect(getReport("storyblok-stories-update-", SPACE)?.summary).toMatchObject({
-      updateResults: { total: 4, succeeded: 1, failed: 1, unprocessed: 2 },
+      updateResults: { total: 2, succeeded: 1, failed: 1 },
     });
+    expect(getReport("storyblok-stories-update-", SPACE)?.summary.updateResults).not.toHaveProperty(
+      "unprocessed",
+    );
+    // So a command still writing to the pipe stops too.
+    expect(process.stdin.destroyed).toBe(true);
   });
 
   it("should check the space once, when a line first matches nothing", async () => {
@@ -928,7 +956,7 @@ describe("stories update", () => {
       }),
     ]);
     expect(getReport("storyblok-stories-update-", SPACE)?.summary).toMatchObject({
-      updateResults: { total: 2, failed: 1, unprocessed: 1 },
+      updateResults: { total: 1, failed: 1 },
     });
   });
 
@@ -953,6 +981,37 @@ describe("stories update", () => {
     expect(api.writes).toEqual([
       expect.objectContaining({ query: { publish: "true", lang: "de,fr", release_id: "7" } }),
     ]);
+  });
+
+  it("should refuse a line for a story the release already holds, saying so, until --force", async () => {
+    const [held, changed] = preconditions.hasStories({ release_ids: [7] }, { release_ids: [8] });
+    const lines = [held, changed].map((story) => ({
+      id: story.id,
+      updated_at: "2026-11-01T10:00:00.000Z",
+      content: { ...story.content, title: "New" },
+    }));
+    preconditions.stdinCarriesStories(...lines);
+
+    await run("update", "--space", SPACE, "-", "--release", "7");
+
+    expect(api.writes).toEqual([]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: expect.stringContaining("The release already has content for this story"),
+        line: 1,
+      }),
+      expect.objectContaining({
+        error: expect.stringContaining("The story changed since this record was read"),
+        line: 2,
+      }),
+    ]);
+
+    process.exitCode = undefined;
+    preconditions.stdinCarriesStories(lines[0]);
+    await run("update", "--space", SPACE, "-", "--release", "7", "--force");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(api.writes.map(({ id }) => id)).toEqual([held.id]);
   });
 
   it("should fail a story with --release when a field other than content would change", async () => {

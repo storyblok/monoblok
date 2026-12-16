@@ -256,15 +256,22 @@ function assertStdinIsNotATerminal(): void {
   }
 }
 
-/** Records from stdin, each read just before it is handled. A malformed one is passed on, to stop the run there. */
+/**
+ * Records from stdin, each read just before it is handled. A malformed one is passed on, to stop the
+ * run there. Closes stdin when the run stops, so a command still writing to it stops too.
+ */
 async function* streamItems(
   scrubber: SecretScrubber,
 ): AsyncGenerator<BatchItem<InputRecord> | MalformedItem> {
-  for await (const item of streamRecords()) {
-    if (!("error" in item)) {
-      scrubber.collect(item.value);
+  try {
+    for await (const item of streamRecords()) {
+      if (!("error" in item)) {
+        scrubber.collect(item.value);
+      }
+      yield item;
     }
-    yield item;
+  } finally {
+    process.stdin.destroy();
   }
 }
 
@@ -374,6 +381,7 @@ function assertFresh(
   line: InputRecord | undefined,
   server: ResourceRecord,
   force: boolean,
+  staleReason?: string,
 ): void {
   if (force || line?.updated_at === undefined || line.updated_at === server.updated_at) {
     return;
@@ -384,7 +392,8 @@ function assertFresh(
     );
   }
   throw new CrudError(
-    `The ${resource.noun.singular} changed since this record was read (updated_at ${String(server.updated_at)}, the record has ${String(line.updated_at)}). Pass --force to go ahead anyway.`,
+    staleReason ??
+      `The ${resource.noun.singular} changed since this record was read (updated_at ${String(server.updated_at)}, the record has ${String(line.updated_at)}). Pass --force to go ahead anyway.`,
   );
 }
 
@@ -1135,9 +1144,15 @@ export function addCrudVerbs<T extends ResourceRecord>(
                       _reason: "unchanged",
                     });
                   }
-                  assertFresh(updatable, line, server, force);
+                  assertFresh(
+                    updatable,
+                    line,
+                    server,
+                    force,
+                    context.operations.staleReason?.(server),
+                  );
                   assertRequired(updatable, desired, { fromFlags: line === undefined });
-                  await context.operations.check?.(changes);
+                  await context.operations.check?.(changes, server);
                   if (options.dryRun) {
                     return resultLine(updatable, server, {
                       action: "update",

@@ -15,10 +15,7 @@ export default defineNuxtConfig({
     },
   },
   storyblok: {
-    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-    apiOptions: {
-      region: "",
-    },
+    clientOptions: { accessToken: "OurklwV5XsDJTIE1NJaD2wtt" },
     devtools: true,
   },
 

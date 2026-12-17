@@ -1,6 +1,6 @@
 <script setup>
 defineProps({
-  blok: {
+  block: {
     type: Object,
     required: true,
   },
@@ -8,12 +8,7 @@ defineProps({
 </script>
 
 <template>
-  <div v-editable="blok" class="px-6" data-test="page">
-    <component
-      :is="subBlok.component"
-      v-for="subBlok in blok.body"
-      :key="subBlok._uid"
-      :blok="subBlok"
-    />
+  <div v-editable="block" class="px-6" data-test="page">
+    <StoryblokBlock v-for="subBlock in block.body" :key="subBlock._uid" :block="subBlock" />
   </div>
 </template>

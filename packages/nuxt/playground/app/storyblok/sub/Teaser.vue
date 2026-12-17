@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps({
-  blok: {
+  block: {
     type: Object,
     required: true,
   },
@@ -9,11 +9,11 @@ defineProps({
 
 <template>
   <div
-    v-editable="blok"
+    v-editable="block"
     :cat="$attrs.cat"
     class="py-8 mb-6 text-5xl font-bold text-center"
     data-test="teaser"
   >
-    {{ blok.headline }}
+    {{ block.headline }}
   </div>
 </template>

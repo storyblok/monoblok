@@ -6,8 +6,9 @@
 
 The playground's slugs are hardcoded (`useAsyncStoryblok("vue", ...)`, `` `vue/articles/${slug}` ``,
 `"vue/test-richtext"`), so this scenario mirrors them exactly and the playground needs no code
-change. Point it at the QA space with `NUXT_PUBLIC_STORYBLOK_ACCESS_TOKEN`, which overrides the
-committed demo token because the module assigns `runtimeConfig.public.storyblok` wholesale.
+change. Point it at the QA space with `NUXT_PUBLIC_STORYBLOK_CLIENT_OPTIONS_ACCESS_TOKEN`, which
+overrides the committed demo token because the module assigns `runtimeConfig.public.storyblok`
+wholesale.
 
 The `popular-articles` block's `articles` field holds the _local_ story UUIDs. The field is an
 `options` field with `source: internal_stories`, so `storyblok stories push` remaps those to the

@@ -14,7 +14,7 @@ const config: NuxtConfig = {
   },
 
   storyblok: {
-    accessToken: "fixture-secret-token",
+    clientOptions: { accessToken: "fixture-secret-token" },
     enableServerClient: true,
   },
 

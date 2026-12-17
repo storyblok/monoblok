@@ -1,31 +1,46 @@
-import { StoryblokClient } from "@storyblok/vue";
+import { createApiClient } from "@storyblok/vue";
+import type { StoryblokApiClient } from "@storyblok/vue";
 import { useRuntimeConfig } from "#imports";
 import type { H3Event } from "h3";
 import type { AllModuleOptions } from "../../types";
+import type { ClientConfigSources } from "../client-config";
+import { resolveClientConfig } from "../client-config";
 
 declare module "h3" {
   interface H3EventContext {
-    _storyblokClient?: StoryblokClient;
+    _storyblokClient?: StoryblokApiClient;
   }
 }
 
-export const serverStoryblokClient = (event: H3Event): StoryblokClient => {
-  const config = useRuntimeConfig();
-  const { accessToken } = config.storyblok as AllModuleOptions;
-  const { apiOptions = {} } = config.public.storyblok;
+/**
+ * Returns an `@storyblok/api-client` instance for this request, created with
+ * the server-only access token. Requires `enableServerClient: true`.
+ */
+export const serverStoryblokClient = (event: H3Event): StoryblokApiClient => {
+  if (event.context._storyblokClient) {
+    return event.context._storyblokClient;
+  }
 
-  if (!accessToken) {
+  const runtimeConfig = useRuntimeConfig();
+  // The server-only config holds the access tokens; the public one, the rest.
+  const server: ClientConfigSources = runtimeConfig.storyblok ?? {};
+  const publicOptions: Partial<AllModuleOptions> = runtimeConfig.public.storyblok;
+  const config = resolveClientConfig({
+    accessToken: server.accessToken,
+    clientOptions: {
+      ...publicOptions.clientOptions,
+      accessToken: server.clientOptions?.accessToken,
+    },
+    apiOptions: { ...publicOptions.apiOptions, accessToken: server.apiOptions?.accessToken },
+  });
+
+  if (!config) {
     throw new Error(
-      `Storyblok access token is not configured. Make sure to set storyblok.accessToken in your nuxt.config.ts and enable storyblok.enableServerClient = true to use the server-side client.`,
+      `Storyblok access token is not configured. Set storyblok.clientOptions.accessToken in your nuxt.config.ts and enable storyblok.enableServerClient = true to use the server-side client.`,
     );
   }
 
-  if (!event.context._storyblokClient) {
-    event.context._storyblokClient = new StoryblokClient({
-      accessToken,
-      ...apiOptions,
-    });
-  }
+  event.context._storyblokClient = createApiClient(config);
 
   return event.context._storyblokClient;
 };

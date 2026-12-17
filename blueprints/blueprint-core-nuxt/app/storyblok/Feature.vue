@@ -1,9 +1,9 @@
 <script setup>
-defineProps({ blok: Object });
+defineProps({ block: Object });
 </script>
 
 <template>
-	<div class="feature" v-editable="blok">
-		<span>{{ blok.name }}</span>
+	<div class="feature" v-editable="block">
+		<span>{{ block.name }}</span>
 	</div>
 </template>

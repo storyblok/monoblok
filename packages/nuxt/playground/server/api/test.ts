@@ -2,22 +2,16 @@ import { serverStoryblokClient } from "#storyblok/server";
 
 export default defineEventHandler(async (event) => {
   // Get the Storyblok client with the event context
-  const storyblokApi = serverStoryblokClient(event);
+  const client = serverStoryblokClient(event);
 
-  try {
-    // Fetch a story from Storyblok
-    const { data } = await storyblokApi.get("cdn/stories/vue", {
-      version: "draft",
-    });
+  // Fetch a story from Storyblok
+  const { data, error } = await client.stories.get("vue", {
+    query: { version: "draft" },
+  });
 
-    return {
-      success: true,
-      story: data.story,
-    };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    };
+  if (error) {
+    return { success: false, error: error.message };
   }
+
+  return { success: true, story: data.story };
 });

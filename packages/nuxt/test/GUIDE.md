@@ -17,7 +17,7 @@ No extra seed step: the seed is everything the harness needs.
 
 ```bash
 set -a && source ./.env.qa-engineer-manual && set +a
-export NUXT_PUBLIC_STORYBLOK_ACCESS_TOKEN="$STORYBLOK_PREVIEW_TOKEN"
+export NUXT_PUBLIC_STORYBLOK_CLIENT_OPTIONS_ACCESS_TOKEN="$STORYBLOK_PREVIEW_TOKEN"
 pnpm --filter @storyblok/nuxt qa:editor
 ```
 
@@ -39,7 +39,7 @@ For a check the specs do not cover, write a throwaway script instead of adding o
 
 ## Notes
 
-- `NUXT_PUBLIC_STORYBLOK_ACCESS_TOKEN` overrides the demo token committed in
+- `NUXT_PUBLIC_STORYBLOK_CLIENT_OPTIONS_ACCESS_TOKEN` overrides the demo token committed in
   `playground/nuxt.config.ts`, because the module assigns `runtimeConfig.public.storyblok`
   wholesale. The playground needs no edit.
 - The playground's slugs are hardcoded under `vue/`, which is why the seed mirrors that tree.

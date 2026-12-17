@@ -737,9 +737,6 @@ describe("createApiClient cv refresh window", () => {
           return storyResponse();
         },
       });
-      await client.stories.get("home");
-      readsBeforeFetch = undefined;
-      dateNow.mockClear();
 
       await client.stories.get("home");
       dateNow.mockRestore();

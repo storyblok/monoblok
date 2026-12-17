@@ -12,6 +12,7 @@ import {
   createPassthroughRateLimiter,
 } from "./limiter";
 import type { AdaptiveConfig, RateLimitStatus } from "./limiter";
+import { extractCvFromUrl } from "./cv";
 
 const TIER_LIMITS = {
   SINGLE_OR_SMALL: 50, // single story fetch or per_page ≤ 25
@@ -229,6 +230,10 @@ const CACHE_STATUS_WORDS = /\s+/;
  * if every hop served it, so each is matched as a whole word — a substring
  * match would make the answer depend on which hop happened to be listed first.
  *
+ * A redirected response reached the origin, whatever its status says: the origin
+ * answers the redirect to the current `cv`, and `fetch` only exposes the headers
+ * of the response it ended up at.
+ *
  * Returns `undefined` when the response carries no cache status. Browsers are
  * the case that matters: the header is not among the ones the API exposes to
  * cross-origin script, so a browser client can never observe a hit and stays
@@ -245,9 +250,34 @@ export function parseCacheStatusHeader(response: Response): boolean | undefined 
     return undefined;
   }
 
+  if (response.redirected) {
+    return false;
+  }
+
   return statuses.every(
     (status) => status.split(CACHE_STATUS_WORDS)[0]?.toLowerCase() === CACHE_HIT_STATUS,
   );
+}
+
+/**
+ * Whether the origin redirected the request to the current `cv`. Next.js rebuilds every
+ * response and keeps only its `url`, so `redirected` alone would miss it there.
+ */
+function wasRedirected(requestUrl: string | undefined, response: Response): boolean {
+  if (response.redirected) {
+    return true;
+  }
+  const servedCv = extractCvFromUrl(response.url);
+  return servedCv !== undefined && servedCv !== extractCvFromUrl(requestUrl);
+}
+
+/** Copies a response for the limiter. A clone of a rebuilt response loses what it was given. */
+function copyForLimiter(requestUrl: string | undefined, response: Response): Response {
+  const copy = response.clone();
+  if (wasRedirected(requestUrl, response)) {
+    Object.defineProperty(copy, "redirected", { value: true });
+  }
+  return copy;
 }
 
 function getRequestUrl(input: RequestInfo | URL): string | undefined {
@@ -389,7 +419,9 @@ function createManager(
         const response = await fetchFn(input, init);
         // The limiter gets a copy: reading the body of the response the caller
         // is waiting for would consume it.
-        await report(() => limiter.recordResponse?.(context, response.clone()));
+        await report(() =>
+          limiter.recordResponse?.(context, copyForLimiter(getRequestUrl(input), response)),
+        );
         return response;
       } finally {
         await report(() => limiter.release?.(context));

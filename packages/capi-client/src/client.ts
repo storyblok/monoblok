@@ -298,8 +298,9 @@ export interface ContentApiClientConfig<
    * Use `false` when the framework or a layer in front already caches, as Next.js does. The
    * client then keeps nothing between requests, neither responses nor the `cv`, so a
    * revalidation always gets the current content. Each published request goes out without a
-   * `cv` unless you pass one, which costs a redirect to the current one. Follow-up requests of
-   * a call, such as later pages, still read the snapshot of its first response.
+   * `cv` unless you pass one. The origin redirects it to the current one, and that redirect
+   * counts as an uncached request toward the rate limit and the API request quota. Follow-up
+   * requests of a call, such as later pages, still read the snapshot of its first response.
    */
   cache?: CacheConfig | false;
   /**

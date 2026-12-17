@@ -25,7 +25,7 @@ const toCv = (value: unknown) => {
 };
 
 /** The CDN serves the last of several `cv` parameters, so that one names the snapshot. */
-const extractCvFromUrl = (url: string | undefined) => {
+export const extractCvFromUrl = (url: string | undefined) => {
   if (!url) {
     return undefined;
   }

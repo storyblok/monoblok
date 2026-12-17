@@ -204,7 +204,8 @@ export const PLUGINS_HELP: VerbHelp = {
       },
       {
         description: "Uninstall every plugin listed in a file",
-        command: "storyblok plugins uninstall --yes --space 12345 - < plugins.jsonl",
+        // A space plugin's field plugins leave with it, so their own lines find nothing.
+        command: "storyblok plugins uninstall --yes --if-exists --space 12345 - < plugins.jsonl",
       },
     ],
   },

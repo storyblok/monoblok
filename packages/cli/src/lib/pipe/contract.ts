@@ -71,6 +71,8 @@ export type ResultLine = {
    */
   id?: number | null;
   name?: unknown;
+  /** Which kind of record, for commands that handle several: a plugin's type. */
+  type?: string;
   action: "create" | "update" | "delete" | "install" | "uninstall" | "skip";
   _skipped?: true;
   _reason?: "exists" | "unchanged" | "not_found";

@@ -29,13 +29,14 @@ space: [`list`](/docs/tooling/cli/plugins/list), [`get`](/docs/tooling/cli/plugi
 
 The commands handle two types of plugins, set with `--type`:
 
-- `space` (the default): a space, story, or tool plugin, or a built-in app such as the Task Manager.
-  It’s addressed by its ID or its slug, for example `tasks`. Run
-  `storyblok plugins list --available` for the slugs of the public and lab plugins a space can
-  install. A custom plugin’s developer finds its slug in the plugin’s settings in Storyblok.
+- `space` (the default): a space or tool plugin, or a built-in app such as the Task Manager. It’s
+  addressed by its ID or its slug, for example `tasks`. Run `storyblok plugins list --available` for
+  the slugs of the public and lab plugins a space can install. A custom plugin’s developer finds its
+  slug in the plugin’s settings in Storyblok.
 - `field`: a field plugin, which belongs to a user, an organization, or a partner and is assigned to
   spaces. It’s addressed by its ID or its name. Installing a field plugin assigns it to the space;
-  uninstalling removes it from the space and keeps its other spaces.
+  uninstalling removes it from the space and keeps its other spaces. Storyblok calls this
+  [distributing a field plugin](/docs/plugins/field-plugins#distribute).
 
 ## Access
 
@@ -67,15 +68,15 @@ parent space of Shared components, or the Dimensions folders, are configured in 
 Every write prints one line per plugin it handled:
 
 ```text
-{"id":1,"name":"tasks","action":"skip","_skipped":true,"_reason":"exists"}
-{"id":9,"name":"ai_translation","action":"install","_pending":["accept_terms"]}
+{"id":1,"name":"tasks","type":"space","action":"skip","_skipped":true,"_reason":"exists"}
+{"id":9,"name":"ai_translation","type":"space","action":"install","_pending":["accept_terms"]}
 ```
 
-`id` is the plugin’s ID, and `name` its slug, or a field plugin’s name. `action` is `install`,
-`update`, `uninstall`, or `skip`. A skipped plugin has `_skipped: true` and a `_reason`: `exists`
-(with `install --if-not-exists`), `unchanged` (with `update`), or `not_found` (with
-`uninstall --if-exists`). A dry run adds `_dry_run: true`. In a terminal, the commands print a table
-instead.
+`id` is the plugin’s ID, and `name` its slug, or a field plugin’s name. `install` and `uninstall`
+lines also carry the plugin’s `type`. `action` is `install`, `update`, `uninstall`, or `skip`. A
+skipped plugin has `_skipped: true` and a `_reason`: `exists` (with `install --if-not-exists`),
+`unchanged` (with `update`), or `not_found` (with `uninstall --if-exists`). A dry run adds
+`_dry_run: true`. In a terminal, the commands print a table instead.
 
 When stderr isn’t a terminal, it holds only errors, each as one line of JSON, with the same fields
 and exit codes as the [webhooks commands](/docs/tooling/cli/webhooks#output-and-errors).
@@ -83,9 +84,10 @@ and exit codes as the [webhooks commands](/docs/tooling/cli/webhooks#output-and-
 ## Input from stdin
 
 `install`, `update`, and `uninstall` read plugins from stdin when passed `-`. A record addresses its
-plugin by `id`, or by `slug` (space plugins) or `name` (field plugins) when it has no `id`. Its
-`type` overrides `--type`. The output of `plugins list` works as input, so
-`plugins list | plugins install --if-not-exists -` installs the plugins of one space in another.
+plugin by `id`, or by `slug` (space plugins) or `name` (field plugins) when it has no `id`. For
+`install` and `uninstall`, its `type` overrides `--type`; `update` takes only space plugins. The
+output of `plugins list` works as input, so `plugins list | plugins install --if-not-exists -`
+installs the plugins of one space in another.
 ````
 
 <!-- target: src/content/docs/docs/tooling/cli/plugins/list.mdx (new page) -->
@@ -103,8 +105,9 @@ space that it doesn’t have yet. It doesn’t list your own, your organization�
 custom space plugins, but `install <slug>` works for them. A custom plugin’s developer finds its
 slug in the plugin’s settings in Storyblok.
 
-Field plugins are listed only when you, your organization, or your partner own them. The command
-reads each of them once, so it takes longer the more field plugins you own. Settings are left out:
+Field plugins are listed only when you, your organization, or your partner own them, and your
+organization’s only when you’re an admin of it: otherwise, the command says so. The command reads
+each of them once, so it takes longer the more field plugins you own. Settings are left out:
 [`plugins get`](/docs/tooling/cli/plugins/get) prints them.
 
 For access, output, errors, and exit codes, refer to the

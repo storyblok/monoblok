@@ -105,10 +105,12 @@ The rules for stdout, stderr, and exit codes:
   one JSON object, and writes one result line per record. On a terminal, `list` and writes print a
   table and `get` prints the fields, through the pager. JSONL is the contract; the table can change.
 - A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, a domain verb such
+- A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, a domain verb such
   as `install`, or `skip`), or the `keyField` in place of `id` and `name` for a record without an
-  `id`. A skip adds `_skipped: true` and `_reason` (`exists`, `unchanged`, or `not_found`). A write
-  that leaves a step to the Storyblok UI adds `_pending` (`accept_terms`, `grant_access`). Writes
-  never print the full record.
+  `id`. A command that handles several kinds of records adds `type`, so the line pipes into the next
+  command as the same kind. A skip adds `_skipped: true` and `_reason` (`exists`, `unchanged`, or
+  `not_found`). A write that leaves a step to the Storyblok UI adds `_pending` (`accept_terms`,
+  `grant_access`). Writes never print the full record.
 - Secret fields (`secretFields`) never reach output: `list` and `get` replace each with a read-only
   `has_<field>` flag, `_diff` shows `"[changed]"`, and errors are scrubbed of secret values.
 - When stderr isn't a terminal, it holds only errors, each as one JSON line: `error`, plus `status`,

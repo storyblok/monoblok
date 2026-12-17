@@ -475,6 +475,21 @@ describe("plugins command", () => {
       expect(stdoutLines().map((line) => line.name)).toEqual(["unassigned"]);
     });
 
+    it("should say that listing an organization's field plugins takes the admin role", async () => {
+      preconditions.stderrIsATerminal();
+      // What the API answers an organization member without the admin role.
+      server.use(
+        http.get(`${MAPI}/org_field_types`, () =>
+          HttpResponse.json({ error: "Forbidden" }, { status: 403 }),
+        ),
+      );
+
+      await run("list", "--type", "field", "--space", SPACE);
+
+      expect(process.exitCode).toBeUndefined();
+      expect(stderrText()).toMatch(/organization's field plugins.*admin/);
+    });
+
     it("should fail once for a space the caller can't see", async () => {
       await run("list", "--space", "999");
 
@@ -542,7 +557,9 @@ describe("plugins command", () => {
       expect(writesTo("/app_provisions")).toEqual([
         { method: "POST", path: "/app_provisions", body: { app_provision: { app_id: TASKS.id } } },
       ]);
-      expect(stdoutLines()).toEqual([{ id: TASKS.id, name: "tasks", action: "install" }]);
+      expect(stdoutLines()).toEqual([
+        { id: TASKS.id, name: "tasks", type: "space", action: "install" },
+      ]);
     });
 
     it("should fail on an installed plugin", async () => {
@@ -562,7 +579,14 @@ describe("plugins command", () => {
 
       expect(process.exitCode).toBeUndefined();
       expect(stdoutLines()).toEqual([
-        { id: TASKS.id, name: "tasks", action: "skip", _skipped: true, _reason: "exists" },
+        {
+          id: TASKS.id,
+          name: "tasks",
+          type: "space",
+          action: "skip",
+          _skipped: true,
+          _reason: "exists",
+        },
       ]);
       expect(writesTo("/app_provisions")).toEqual([]);
     });
@@ -582,6 +606,7 @@ describe("plugins command", () => {
         {
           id: AI_TRANSLATION.id,
           name: "ai_translation",
+          type: "space",
           action: "install",
           _pending: ["accept_terms"],
         },
@@ -603,6 +628,19 @@ describe("plugins command", () => {
       ]);
       expect(stdoutLines()[0]).not.toHaveProperty("_pending");
       expect(stderrText()).toMatch(/AI terms \(https:\/\/example\.com\/ai-terms\)/);
+    });
+
+    it("should install nothing when accepting the terms fails", async () => {
+      server.use(
+        http.post(`${MAPI}/disclaimers`, () =>
+          HttpResponse.json({ error: "Internal Server Error" }, { status: 500 }),
+        ),
+      );
+
+      await run("install", "ai_translation", "--accept-terms", "--space", SPACE);
+
+      expect(process.exitCode).toBe(1);
+      expect(writesTo("/app_provisions")).toEqual([]);
     });
 
     it("should name the terms a dry run would accept, without accepting them", async () => {
@@ -636,7 +674,7 @@ describe("plugins command", () => {
       expect(process.exitCode).toBeUndefined();
       expect(writesTo("/disclaimers")).toEqual([]);
       expect(stdoutLines()).toEqual([
-        { id: AI_TRANSLATION.id, name: "ai_translation", action: "install" },
+        { id: AI_TRANSLATION.id, name: "ai_translation", type: "space", action: "install" },
       ]);
     });
 
@@ -657,6 +695,7 @@ describe("plugins command", () => {
         {
           id: AI_TRANSLATION.id,
           name: "ai_translation",
+          type: "space",
           action: "skip",
           _skipped: true,
           _reason: "exists",
@@ -684,7 +723,7 @@ describe("plugins command", () => {
 
       expect(api.writes).toEqual([]);
       expect(stdoutLines()).toEqual([
-        { id: TASKS.id, name: "tasks", action: "install", _dry_run: true },
+        { id: TASKS.id, name: "tasks", type: "space", action: "install", _dry_run: true },
       ]);
     });
 
@@ -706,7 +745,9 @@ describe("plugins command", () => {
           body: { field_type: { space_ids: [OTHER_SPACE_ID, SPACE_ID] } },
         },
       ]);
-      expect(stdoutLines()).toEqual([{ id: 501, name: "color-picker", action: "install" }]);
+      expect(stdoutLines()).toEqual([
+        { id: 501, name: "color-picker", type: "field", action: "install" },
+      ]);
     });
 
     it("should assign an organization's field plugin through the organization", async () => {
@@ -898,7 +939,9 @@ describe("plugins command", () => {
       await run("uninstall", "tasks", "--yes", "--space", SPACE);
 
       expect(api.installed.size).toBe(0);
-      expect(stdoutLines()).toEqual([{ id: TASKS.id, name: "tasks", action: "uninstall" }]);
+      expect(stdoutLines()).toEqual([
+        { id: TASKS.id, name: "tasks", type: "space", action: "uninstall" },
+      ]);
     });
 
     it("should fail on a plugin the space hasn't installed", async () => {
@@ -955,7 +998,7 @@ describe("plugins command", () => {
 
       expect(process.exitCode).toBeUndefined();
       expect(stdoutLines()).toEqual([
-        { id: 1, name: null, action: "skip", _skipped: true, _reason: "not_found" },
+        { id: 1, name: null, type: "space", action: "skip", _skipped: true, _reason: "not_found" },
       ]);
     });
 
@@ -977,6 +1020,27 @@ describe("plugins command", () => {
           body: { field_type: { space_ids: [OTHER_SPACE_ID] } },
         },
       ]);
+    });
+
+    it("should remove the field plugins an install printed, without --type", async () => {
+      preconditions.hasFieldPlugins({
+        id: 501,
+        name: "color-picker",
+        space_ids: [OTHER_SPACE_ID],
+        owner: "user",
+        mine: true,
+      });
+      await run("install", "color-picker", "--type", "field", "--space", SPACE);
+      preconditions.stdinCarries(stdoutWrites.splice(0).join(""));
+
+      await run("uninstall", "--yes", "--space", SPACE, "-");
+
+      expect(process.exitCode).toBeUndefined();
+      expect(writesTo("/field_types/501").at(-1)).toEqual({
+        method: "PUT",
+        path: "/field_types/501",
+        body: { field_type: { space_ids: [OTHER_SPACE_ID] } },
+      });
     });
 
     it("should uninstall piped plugins once each", async () => {

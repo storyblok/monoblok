@@ -55,13 +55,15 @@ async function orUndefinedIfGone<T>(request: () => Promise<T>): Promise<T | unde
  * without the org admin role: nothing to list then. The partner endpoint
  * refuses with a 401, for a login the space's plugin list just accepted.
  */
-async function orEmptyIfRefused<T>(request: () => Promise<T[]>): Promise<T[]> {
+async function listUnlessRefused<T>(
+  request: () => Promise<T[]>,
+): Promise<{ items: T[]; refusedWith?: number }> {
   try {
-    return await request();
+    return { items: await request() };
   } catch (maybeError) {
     const { status } = toCrudError(maybeError);
     if (status === 401 || status === 403 || status === 404) {
-      return [];
+      return { items: [], refusedWith: status };
     }
     throw maybeError;
   }
@@ -192,15 +194,18 @@ export async function findFieldPlugin({ id, name }: PluginRef): Promise<FieldTyp
 /**
  * The field plugins the caller can assign: their own, their organization's,
  * and their partner's. Listing returns no space assignments, so each one is
- * read on its own.
+ * read on its own. Only org admins can list the org's field plugins.
  */
-export async function listOwnedFieldPlugins(): Promise<FieldType[]> {
+export async function listOwnedFieldPlugins(): Promise<{
+  fieldTypes: FieldType[];
+  orgAdminRequired: boolean;
+}> {
   const client = getMapiClient();
   const { data: own } = await client.fieldTypes.list({
     query: { only_mine: 1 },
     throwOnError: true,
   });
-  const org = await orEmptyIfRefused(() =>
+  const org = await listUnlessRefused(() =>
     allPages(async (page) => {
       const { data } = await client.orgFieldTypes.list({
         query: { page, per_page: PER_PAGE },
@@ -209,7 +214,7 @@ export async function listOwnedFieldPlugins(): Promise<FieldType[]> {
       return data.field_types;
     }),
   );
-  const partner = await orEmptyIfRefused(() =>
+  const partner = await listUnlessRefused(() =>
     allPages(async (page) => {
       const { data } = await client.partnerFieldTypes.list({
         query: { page, per_page: PER_PAGE },
@@ -218,7 +223,9 @@ export async function listOwnedFieldPlugins(): Promise<FieldType[]> {
       return data.field_types;
     }),
   );
-  const ids = [...new Set([...own.field_types, ...org, ...partner].map(({ id }) => id))];
+  const ids = [
+    ...new Set([...own.field_types, ...org.items, ...partner.items].map(({ id }) => id)),
+  ];
   const fieldTypes: FieldType[] = [];
   for (const id of ids) {
     const fieldType = await getFieldPlugin(id);
@@ -226,7 +233,7 @@ export async function listOwnedFieldPlugins(): Promise<FieldType[]> {
       fieldTypes.push(fieldType);
     }
   }
-  return fieldTypes;
+  return { fieldTypes, orgAdminRequired: org.refusedWith === 403 };
 }
 
 async function writeFieldPluginSpaces(fieldType: FieldType, spaceIds: number[]): Promise<void> {

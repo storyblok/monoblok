@@ -180,8 +180,8 @@ async function printRecord(record: Record<string, unknown>): Promise<void> {
 }
 
 /** The ID a skip line may carry: a piped record's, or a command-line target's when all digits. */
-function skipped(ref: PluginRef, reason: "exists" | "not_found"): ResultLine {
-  return { id: ref.id ?? null, name: null, action: "skip", _skipped: true, _reason: reason };
+function skipped(type: PluginType, ref: PluginRef, reason: "exists" | "not_found"): ResultLine {
+  return { id: ref.id ?? null, name: null, type, action: "skip", _skipped: true, _reason: reason };
 }
 
 const notAssigned = (hint = "") =>
@@ -229,7 +229,12 @@ function addListVerb(parent: Command): void {
         }
       }
       if (type !== "space") {
-        const owned = await listOwnedFieldPlugins();
+        const { fieldTypes: owned, orgAdminRequired } = await listOwnedFieldPlugins();
+        if (orgAdminRequired) {
+          announce(
+            "Your organization's field plugins aren't listed: listing them takes the organization's admin role.",
+          );
+        }
         lines.push(
           ...owned
             .filter((fieldType) => fieldType.space_ids.includes(spaceId) !== available)
@@ -382,14 +387,17 @@ function addInstallVerb(parent: Command): void {
               "The plugin is already installed in the space. Pass --if-not-exists to skip installed plugins.",
             );
           }
+          // Terms first, so a failed acceptance installs nothing.
+          const missingTerms = await settleTerms(plugin);
           if (!installed && !dryRun) {
             await installSpacePlugin(spaceId, plugin.id);
           }
           installedIds.add(plugin.id);
-          const pending = pendingSteps(plugin, await settleTerms(plugin), !installed);
+          const pending = pendingSteps(plugin, missingTerms, !installed);
           return {
             id: plugin.id,
             name: plugin.slug,
+            type: "space",
             ...(installed
               ? { action: "skip", _skipped: true, _reason: "exists" }
               : { action: "install" }),
@@ -413,6 +421,7 @@ function addInstallVerb(parent: Command): void {
             return {
               id: fieldType.id,
               name: fieldType.name,
+              type: "field",
               action: "skip",
               _skipped: true,
               _reason: "exists",
@@ -421,7 +430,7 @@ function addInstallVerb(parent: Command): void {
           if (!dryRun) {
             await assignFieldPlugin(fieldType, spaceId);
           }
-          return { id: fieldType.id, name: fieldType.name, action: "install" };
+          return { id: fieldType.id, name: fieldType.name, type: "field", action: "install" };
         };
 
         await runBatch({
@@ -542,7 +551,7 @@ function addUninstallVerb(parent: Command): void {
             const match = line ? await find(type, ref) : found;
             if (!match) {
               if (options.ifExists) {
-                return skipped(ref, "not_found");
+                return skipped(type, ref, "not_found");
               }
               batch.id = ref.id;
               throw type === "space"
@@ -562,7 +571,7 @@ function addUninstallVerb(parent: Command): void {
                 }
               } catch (maybeError) {
                 if (options.ifExists && isGone(maybeError)) {
-                  return skipped({ id: plugin.id }, "not_found");
+                  return skipped(match.type, { id: plugin.id }, "not_found");
                 }
                 throw maybeError;
               }
@@ -571,7 +580,7 @@ function addUninstallVerb(parent: Command): void {
             if (match.type === "space") {
               installed.splice(installed.indexOf(match.plugin), 1);
             }
-            return { id: plugin.id, name, action: "uninstall" };
+            return { id: plugin.id, name, type: match.type, action: "uninstall" };
           },
         });
       },

@@ -92,6 +92,25 @@ const sdk = globalThis[Symbol.for("@storyblok/sdk")] ?? { name: "SB-API-CLIENT",
 
 The version comes from `package.json`. The old header had a hardcoded version that nobody updated.
 
+### Swift, Kotlin, and PHP
+
+These SDKs build the request themselves, so they don't need the global. Preflights only exist in
+browsers, so Swift and PHP can always send the headers.
+
+| SDK                                   | `SB-Agent`          | Where it sets the headers                             |
+| ------------------------------------- | ------------------- | ----------------------------------------------------- |
+| `storyblok-swift`                     | `SB-SWIFT`          | `URLRequest(storyblok:)`                              |
+| `storyblok-kotlin`                    | `SB-KOTLIN`         | the Ktor plugin, which the content client also uses   |
+| `storyblok/php-content-api-client`    | `SB-PHP-CONTENT`    | `request()`, because apps can replace the HTTP client |
+| `storyblok/php-management-api-client` | `SB-PHP-MANAGEMENT` | the default headers of its HTTP client                |
+| `storyblok/symfony-bundle`            | `SB-SYMFONY`        | passes its name to the content client                 |
+
+Kotlin also builds for browsers (JavaScript and Wasm). Those builds follow the same rule as our
+JavaScript clients: no headers for site visitors.
+
+Mobile numbers grow even more slowly, because a new SDK version only counts once the app is released
+and installed. This section is based on reading the code. Nothing is built or tested yet.
+
 ## What we tested
 
 We built the React playgrounds for production and ran them against the live API. The browser was
@@ -141,4 +160,5 @@ and every SDK other than React.
 ## Next steps
 
 If we agree, this RFC becomes an ADR, and each package gets its own pull request:
-`@storyblok/api-client` and `storyblok-js-client` first, then the SDKs.
+`@storyblok/api-client` and `storyblok-js-client` first, then the SDKs. Swift, Kotlin, and PHP
+follow in their own repositories.

@@ -256,7 +256,8 @@ function indexIn(container: Payload | unknown[], segment: string): number | unde
     return undefined;
   }
   const index = Number(segment);
-  return /^\d+$/.test(segment) && index < container.length ? index : undefined;
+  // No leading zeros: `0` and `00` would be two names for one element.
+  return /^(0|[1-9]\d*)$/.test(segment) && index < container.length ? index : undefined;
 }
 
 /**
@@ -312,7 +313,9 @@ export async function applyPaths(
     }
   }
   // The highest index first, so a removal never moves an element another one names.
-  removals.sort((a, b) => Number(b.key) - Number(a.key) || 0);
+  const indexOf = ({ parent, key }: (typeof removals)[number]) =>
+    Array.isArray(parent) ? Number(key) : -1;
+  removals.sort((a, b) => indexOf(b) - indexOf(a));
   for (const { parent, key } of removals) {
     if (Array.isArray(parent)) {
       parent.splice(Number(key), 1);

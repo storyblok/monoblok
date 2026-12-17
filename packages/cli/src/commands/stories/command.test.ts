@@ -530,6 +530,7 @@ describe("stories update", () => {
     ["price=10", "10"],
     ["title=10", "10"],
     ["featured=true", true],
+    ["featured__i18n__de=false", false],
     ["body.0.headline=true", "true"],
     ["body.0.count=3", "3"],
   ])("should type --set content.%s by the block's field", async (assignment, value) => {
@@ -929,6 +930,30 @@ describe("stories update", () => {
     );
     // So a command still writing to the pipe stops too.
     expect(process.stdin.destroyed).toBe(true);
+  });
+
+  it("should report the stories written before stdin fails", async () => {
+    const [story] = preconditions.hasStories({});
+    preconditions.stdinCarries("");
+    Object.defineProperty(process, "stdin", {
+      value: Readable.from(
+        (async function* () {
+          yield `${JSON.stringify({ id: story.id, name: "A" })}\n`;
+          throw new Error("read EIO");
+        })(),
+      ),
+      configurable: true,
+    });
+    preconditions.stdoutIsATerminal();
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stdoutText()).toMatch(new RegExp(`update +${story.id} +A`));
+    expect(stderrErrors()).toHaveLength(1);
+    expect(getReport("storyblok-stories-update-", SPACE)?.summary).toMatchObject({
+      updateResults: { total: 1, succeeded: 1, failed: 0 },
+    });
   });
 
   it("should check the space once, when a line first matches nothing", async () => {

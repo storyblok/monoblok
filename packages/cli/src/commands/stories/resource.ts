@@ -10,6 +10,7 @@ import type { CrudResource, HelpExample, Noun } from "../../lib/crud/types";
 import { isRecord } from "../../utils/object";
 import type { Component } from "../components/constants";
 import type { Story } from "./constants";
+import { baseFieldName } from "./content-fields";
 import type { ComponentSchemas } from "./ref-mapper";
 import { validateStoryAgainstSchemas } from "./validate-story";
 
@@ -317,7 +318,7 @@ export const storiesResource: CrudResource<Story> = {
         if (typeof block !== "string") {
           return undefined;
         }
-        const type = (await blockSchemas())[block]?.[key]?.type;
+        const type = (await blockSchemas())[block]?.[baseFieldName(key)]?.type;
         return type === undefined ? undefined : (SET_TYPES[type] ?? "json");
       },
       find: async (target, key) => {

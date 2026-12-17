@@ -183,11 +183,11 @@ function skipped(ref: PluginRef, reason: "exists" | "not_found"): ResultLine {
   return { id: ref.id ?? null, name: null, action: "skip", _skipped: true, _reason: reason };
 }
 
-const notAssigned = () =>
-  new CrudError("No field plugin assigned to the space matches the given ID or name.");
+const notAssigned = (hint = "") =>
+  new CrudError(`No field plugin assigned to the space matches the given ID or name.${hint}`);
 
-const notInstalled = () =>
-  new CrudError("No plugin installed in the space matches the given ID or slug.");
+const notInstalled = (hint = "") =>
+  new CrudError(`No plugin installed in the space matches the given ID or slug.${hint}`);
 
 export const pluginsCommand = createCrudCommand(getProgram(), {
   name: commands.PLUGINS,
@@ -544,7 +544,9 @@ function addUninstallVerb(parent: Command): void {
                 return skipped(ref, "not_found");
               }
               batch.id = ref.id;
-              throw type === "space" ? notInstalled() : notAssigned();
+              throw type === "space"
+                ? notInstalled(" Pass --if-exists to skip plugins the space doesn't have.")
+                : notAssigned(" Pass --if-exists to skip field plugins the space doesn't have.");
             }
             const { plugin } = match;
             const name = pluginName(plugin);

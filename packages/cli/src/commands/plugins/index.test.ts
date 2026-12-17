@@ -904,7 +904,22 @@ describe("plugins command", () => {
       await run("uninstall", "tasks", "--yes", "--space", SPACE);
 
       expect(process.exitCode).toBe(1);
-      expect(stderrErrors()[0].error).toMatch(/No plugin installed/);
+      expect(stderrErrors()[0].error).toMatch(/No plugin installed.*--if-exists/);
+    });
+
+    it("should name --if-exists for a field plugin the space doesn't have", async () => {
+      preconditions.hasFieldPlugins({
+        id: 501,
+        name: "color-picker",
+        space_ids: [OTHER_SPACE_ID],
+        owner: "user",
+        mine: true,
+      });
+
+      await run("uninstall", "color-picker", "--type", "field", "--yes", "--space", SPACE);
+
+      expect(process.exitCode).toBe(1);
+      expect(stderrErrors()[0].error).toMatch(/No field plugin assigned.*--if-exists/);
     });
 
     it("should not skip a field plugin the caller can't change with --if-exists", async () => {

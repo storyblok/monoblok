@@ -106,9 +106,9 @@ custom space plugins, but `install <slug>` works for them. A custom plugin’s d
 slug in the plugin’s settings in Storyblok.
 
 Field plugins are listed only when you, your organization, or your partner own them, and your
-organization’s only when you’re an admin of it: otherwise, the command says so. The command reads
-each of them once, so it takes longer the more field plugins you own. Settings are left out:
-[`plugins get`](/docs/tooling/cli/plugins/get) prints them.
+organization’s only when you’re an admin of it: otherwise, the command says so in the terminal. The
+command reads each of them once, so it takes longer the more field plugins you own. Settings are
+left out: [`plugins get`](/docs/tooling/cli/plugins/get) prints them.
 
 For access, output, errors, and exit codes, refer to the
 [plugins overview](/docs/tooling/cli/plugins).

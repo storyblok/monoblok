@@ -81,3 +81,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   lock, retries a rejected token once, and routes space requests to the space's region.
 - `adr-0042.md`: The CLI turns 401/403 refusals into remedies for the session's credential, and bulk
   commands stop on the first one.
+- `adr-0043.md`: `cache: false` makes the Content API client keep nothing between requests, for
+  frameworks that cache themselves, such as Next.js.

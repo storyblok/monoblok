@@ -661,6 +661,23 @@ describe("createThrottleManager - limiter failures and retries", () => {
   });
 });
 
+/** What `fetch` returns after it followed a redirect: the headers of the last response only. */
+function redirectedResponse(cacheStatus: string): Response {
+  const response = new Response(null, { status: 200, headers: { "x-cache": cacheStatus } });
+  Object.defineProperty(response, "redirected", { value: true });
+  return response;
+}
+
+/** A response the CDN served from its cache under `url`. */
+function responseFrom(url: string): Response {
+  const response = new Response(null, {
+    status: 200,
+    headers: { "x-cache": "Hit from cloudfront" },
+  });
+  Object.defineProperty(response, "url", { value: url });
+  return response;
+}
+
 describe("createThrottleManager({ cacheAware })", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -713,6 +730,37 @@ describe("createThrottleManager({ cacheAware })", () => {
     await workFor(manager, 80, { "x-cache": "RefreshHit from cloudfront" });
 
     expect(await admittedWithinASecond(manager, 100, LISTING, LARGE)).toBe(6);
+  });
+
+  it.each([
+    ["redirected", () => redirectedResponse("Hit from cloudfront")],
+    // Next.js rebuilds every response and sets only its `url`.
+    ["url", () => responseFrom("https://api.storyblok.com/v2/cdn/stories?cv=1700000000")],
+  ])("should stay at the tier limit while %s shows a redirect", async (_, respond) => {
+    vi.useFakeTimers();
+    const manager = createThrottleManager({});
+    const send = manager.wrapFetch(async () => respond());
+
+    for (let i = 0; i < 120; i++) {
+      await send(urlFor(LISTING, LARGE));
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    expect(await admittedWithinASecond(manager, 100, LISTING, LARGE)).toBe(6);
+  });
+
+  it("should outgrow the tier limit when the cached response has the cv that was sent", async () => {
+    vi.useFakeTimers();
+    const manager = createThrottleManager({});
+    const url = urlFor(LISTING, { ...LARGE, cv: 1700000000 });
+    const send = manager.wrapFetch(async () => responseFrom(url));
+
+    for (let i = 0; i < 120; i++) {
+      await send(url);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    expect(await admittedNow(manager, 200, LISTING, LARGE)).toBe(RAISED);
   });
 
   it("should outgrow the tier limit once the CDN serves the requests from cache", async () => {
@@ -825,6 +873,10 @@ describe("parseCacheStatusHeader()", () => {
       expect(cacheStatus(value)).toBe(false);
     },
   );
+
+  it("should read a redirected response as reaching the origin", () => {
+    expect(parseCacheStatusHeader(redirectedResponse("Hit from cloudfront"))).toBe(false);
+  });
 
   it("should report no signal when the response carries no cache status", () => {
     expect(parseCacheStatusHeader(new Response(null))).toBeUndefined();

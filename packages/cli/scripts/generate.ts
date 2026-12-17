@@ -21,5 +21,12 @@ await generate({
       update: "updateWebhookEndpoint",
       read: "getWebhookEndpoint",
     },
+    {
+      name: "language",
+      envelope: "space",
+      collection: "languages",
+      read: "getSpace",
+      write: "updateSpace",
+    },
   ],
 });

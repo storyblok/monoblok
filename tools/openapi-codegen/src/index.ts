@@ -24,6 +24,7 @@ import {
   buildResourceFields,
   renderResourceFields,
   type ResourceFieldsSource,
+  type CollectionFieldsSource,
 } from "./resource-fields.ts";
 import { templateFor, TEMPLATES, type WrapperFile } from "./templates.ts";
 import { deduplicateGeneratedUnions, type KeepEntry, transformGeneratedFile } from "./transform.ts";
@@ -45,7 +46,7 @@ export interface GenerateConfig {
    * `<outDir>/mapi/resource-fields.gen.ts`, for commands that write a resource
    * field by field. See `resource-fields.ts`.
    */
-  resourceFields?: readonly ResourceFieldsSource[];
+  resourceFields?: readonly (ResourceFieldsSource | CollectionFieldsSource)[];
   /** Log emitted files and type names. */
   verbose?: boolean;
 }
@@ -161,7 +162,10 @@ export async function generate(config: GenerateConfig): Promise<void> {
   }
 }
 
-function emitResourceFields(sources: readonly ResourceFieldsSource[], outDir: string): void {
+function emitResourceFields(
+  sources: readonly (ResourceFieldsSource | CollectionFieldsSource)[],
+  outDir: string,
+): void {
   const spec: unknown = parseYaml(readFileSync(SPEC_PATHS.mapi, "utf8"));
   // The same patches the type generator applies, so both agree on every field.
   applySpecPatches("mapi", spec);
@@ -424,4 +428,9 @@ function buildSourcesFile(
 }
 
 export type { KnownType };
-export type { ResourceField, ResourceFieldType, ResourceFieldsSource } from "./resource-fields.ts";
+export type {
+  CollectionFieldsSource,
+  ResourceField,
+  ResourceFieldType,
+  ResourceFieldsSource,
+} from "./resource-fields.ts";

@@ -85,3 +85,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   frameworks that cache themselves, such as Next.js.
 - `adr-0044.md`: `@storyblok/vue` and `@storyblok/nuxt` 12 change only the client and live preview,
   keep data fetching, and add the block registry later.
+- `adr-0045.md`: Entries of an array on a parent, such as a space's languages, are CLI CRUD
+  resources identified by a key field. Each write changes one entry and fails when that entry
+  changed since the run last read the parent.

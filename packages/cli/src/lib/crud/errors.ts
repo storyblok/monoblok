@@ -29,6 +29,8 @@ export type ErrorLine = {
   name?: string;
   /** With `--verbose`, the stack of the error that caused this one. */
   stack?: string;
+  /** For a record without an `id`, its key field in place of `name`, such as `code`. */
+  [keyField: string]: unknown;
 };
 
 type CrudErrorOptions = {
@@ -150,25 +152,37 @@ function stackOf(error: CrudError): string | undefined {
   return error.cause instanceof Error ? error.cause.stack : error.stack;
 }
 
-function toErrorLine(error: CrudError, context: ErrorContext, verbose: boolean): ErrorLine {
+/** A record without an `id` is named by its key field, as its result lines name it. */
+function identify({ name, ...context }: ErrorContext, keyField: string | undefined) {
+  if (name === undefined) {
+    return context;
+  }
+  return keyField ? { ...context, [keyField]: name } : { ...context, name };
+}
+
+function toErrorLine(
+  error: CrudError,
+  context: ErrorContext,
+  { verbose, keyField }: { verbose: boolean; keyField?: string },
+): ErrorLine {
   const stack = verbose ? stackOf(error) : undefined;
   return {
     error: error.message,
     ...(error.status !== undefined && { status: error.status }),
     ...(error.details !== undefined && { details: error.details }),
     ...(error.allowedValues !== undefined && { allowed_values: error.allowedValues }),
-    ...context,
+    ...identify(context, keyField),
     ...(stack !== undefined && { stack }),
   };
 }
 
 /** Error text can carry input values, such as an invalid action from a piped file. */
-function printHuman(errorLine: ErrorLine): void {
+function printHuman(errorLine: ErrorLine, label: unknown): void {
   const ui = getUI();
   const where = [
     errorLine.line !== undefined && `line ${errorLine.line}`,
     errorLine.id !== undefined && `ID ${errorLine.id}`,
-    errorLine.name !== undefined && `"${sanitize(errorLine.name)}"`,
+    typeof label === "string" && `"${sanitize(label)}"`,
   ].filter(Boolean);
   const message = sanitize(errorLine.error);
   ui.error(where.length > 0 ? `${message} (${where.join(", ")})` : message);
@@ -196,22 +210,26 @@ export function reportError(
     scrubber,
     verbose = false,
     hint,
+    keyField,
     ...context
   }: ErrorContext & {
     scrubber?: SecretScrubber;
     verbose?: boolean;
+    /** Set for records without an `id`; see `CrudResource.keyField`. */
+    keyField?: string;
     /** Printed after a usage error on a terminal, such as where to find the command's help. */
     hint?: string;
   } = {},
 ): void {
   recordTelemetryError(maybeError);
   const error = toCrudError(maybeError);
-  const errorLine = toErrorLine(error, context, verbose);
+  const errorLine = toErrorLine(error, context, { verbose, keyField });
   const scrub = <T>(value: T): T => (scrubber ? scrubber.scrubValue(value) : value);
   const safe = scrub(errorLine);
+  const label = keyField ? safe[keyField] : safe.name;
 
   if (getStderrTarget() === "terminal") {
-    printHuman(safe);
+    printHuman(safe, label);
     if (hint && error.usage) {
       console.error(hint);
     }
@@ -223,7 +241,7 @@ export function reportError(
     status: safe.status,
     line: safe.line,
     id: safe.id,
-    name: safe.name,
+    ...(keyField ? { [keyField]: label } : { name: safe.name }),
     details: safe.details && JSON.stringify(safe.details),
     allowedValues: safe.allowed_values && JSON.stringify(safe.allowed_values),
     stack: loggedStack && scrub(loggedStack),

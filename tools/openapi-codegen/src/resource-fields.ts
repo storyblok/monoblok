@@ -40,6 +40,23 @@ export interface ResourceFieldsSource {
   read: string;
 }
 
+/**
+ * Entries of an array on a parent, such as a space's `languages`: they have no
+ * endpoints of their own, and the parent's write replaces the whole array.
+ */
+export interface CollectionFieldsSource {
+  /** Prefix of the emitted constant: `language` → `languageFields`. */
+  name: string;
+  /** The key the parent's request and response bodies wrap it in, such as `space`. */
+  envelope: string;
+  /** The parent's property that holds the entries, such as `languages`. */
+  collection: string;
+  /** Operation ID of the parent's get-one request. */
+  read: string;
+  /** Operation ID of the parent's update request. */
+  write: string;
+}
+
 import { isRecord } from "./object.ts";
 
 type SchemaObject = Record<string, unknown>;
@@ -129,6 +146,22 @@ function responseBody(spec: SchemaObject, operationId: string, envelope: string)
   return unwrapEnvelope(spec, jsonSchemaOf(spec, responses[success]), { operationId, envelope });
 }
 
+/** The item schema of the array `collection` in `parent`. */
+function itemsOf(
+  spec: SchemaObject,
+  parent: SchemaObject,
+  { operationId, collection }: { operationId: string; collection: string },
+): SchemaObject {
+  const array = resolveRef(spec, propertiesOf(parent)[collection]);
+  if (!typesOf(array).includes("array")) {
+    throw new Error(`Operation "${operationId}" has no array "${collection}".`);
+  }
+  return assertPlain(
+    resolveRef(spec, array.items),
+    `The items of "${collection}" in "${operationId}"`,
+  );
+}
+
 function propertiesOf(schema: SchemaObject): SchemaObject {
   return isRecord(schema.properties) ? schema.properties : {};
 }
@@ -170,14 +203,43 @@ function fieldType(spec: SchemaObject, schema: SchemaObject): ResourceFieldType 
  * comes from create, `nullable` from either. Read-only fields are what the read
  * operation returns beyond that.
  */
-export function buildResourceFields(spec: unknown, source: ResourceFieldsSource): ResourceFields {
+export function buildResourceFields(
+  spec: unknown,
+  source: ResourceFieldsSource | CollectionFieldsSource,
+): ResourceFields {
   if (!isRecord(spec)) {
     throw new Error("The spec is not an object.");
+  }
+  if ("collection" in source) {
+    return buildCollectionFields(spec, source);
   }
   const create = requestBody(spec, source.create, source.envelope);
   const update = requestBody(spec, source.update, source.envelope);
   const read = responseBody(spec, source.read, source.envelope);
+  return describeFields(spec, { create, update, read });
+}
 
+/**
+ * An entry is created and updated through the same write, so its item schema
+ * there gives both the fields and which ones are required.
+ */
+function buildCollectionFields(spec: SchemaObject, source: CollectionFieldsSource): ResourceFields {
+  const { collection, envelope } = source;
+  const write = itemsOf(spec, requestBody(spec, source.write, envelope), {
+    operationId: source.write,
+    collection,
+  });
+  const read = itemsOf(spec, responseBody(spec, source.read, envelope), {
+    operationId: source.read,
+    collection,
+  });
+  return describeFields(spec, { create: write, update: write, read });
+}
+
+function describeFields(
+  spec: SchemaObject,
+  { create, update, read }: { create: SchemaObject; update: SchemaObject; read: SchemaObject },
+): ResourceFields {
   const createProperties = propertiesOf(create);
   const updateProperties = propertiesOf(update);
   const required = new Set(Array.isArray(create.required) ? create.required : []);

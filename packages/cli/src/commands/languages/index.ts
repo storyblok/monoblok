@@ -1,5 +1,6 @@
-import type { Command } from "commander";
+import { Command } from "commander";
 import { colorPalette, commands } from "../../constants";
+import { addCrudVerbs, createCrudCommand } from "../../lib/crud";
 import { CommandError, handleError, requireAuthentication } from "../../utils";
 import { getProgram } from "../../program";
 import { session } from "../../session";
@@ -9,16 +10,21 @@ import type { PullLanguagesOptions } from "./constants";
 import { isAbsolute, join, relative } from "pathe";
 import { resolveCommandPath } from "../../utils/filesystem";
 import { getUI } from "../../lib/ui";
+import { LANGUAGES_HELP, languagesResource } from "./resource";
 
 const program = getProgram(); // Get the shared singleton instance
 
-export const languagesCommand = program
-  .command(commands.LANGUAGES)
-  .alias("lang")
-  .description(`Manage your space's languages`);
+export const languagesCommand = createCrudCommand(program, {
+  name: commands.LANGUAGES,
+  description: `Manage your space's languages`,
+  help: LANGUAGES_HELP,
+}).alias("lang");
+addCrudVerbs(languagesCommand, languagesResource);
 
-const pullCmd = languagesCommand
-  .command("pull")
+// Inherits the program's settings, not the CRUD group's, so its errors stay
+// text, not JSON lines.
+const pullCmd = new Command("pull")
+  .copyInheritedSettings(program)
   .description(`Download your space's languages schema as json`)
   .option("-f, --filename <filename>", "filename to save the file as <filename>.<suffix>.json")
   .option(
@@ -26,6 +32,8 @@ const pullCmd = languagesCommand
     "suffix to add to the file name (e.g. languages.<suffix>.json). By default, the space ID is used.",
   )
   .option("-s, --space <space>", "space ID");
+
+languagesCommand.addCommand(pullCmd);
 
 pullCmd.action(async (options: PullLanguagesOptions, command: Command) => {
   const ui = getUI();

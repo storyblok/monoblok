@@ -32,6 +32,16 @@ export type FlagPatch = {
 
 const SET_SYNTAX = "<field>=<value>";
 
+/** `fields` with `field` read-only. */
+export function withReadOnly(fields: ResourceFields, field: string): ResourceFields {
+  return {
+    writable: Object.fromEntries(
+      Object.entries(fields.writable).filter(([name]) => name !== field),
+    ),
+    readOnly: [...fields.readOnly, field],
+  };
+}
+
 /** Own keys only: `toString` or `__proto__` must not pass as fields. */
 function writableField(fields: ResourceFields, field: string): FieldDescriptor | undefined {
   return Object.hasOwn(fields.writable, field) ? fields.writable[field] : undefined;
@@ -58,16 +68,16 @@ function clearableFields(fields: ResourceFields): string {
   const nullable = Object.entries(fields.writable)
     .filter(([, descriptor]) => descriptor.nullable)
     .map(([name]) => name);
-  return nullable.join(", ") || "none";
+  return nullable.length > 0
+    ? `Fields that can be cleared: ${nullable.join(", ")}.`
+    : "No field can be cleared.";
 }
 
 function assertNullable(fields: ResourceFields, field: string, flag: string): void {
   if (writableField(fields, field)?.nullable) {
     return;
   }
-  throw usageError(
-    `${flag}: "${field}" cannot be cleared. Fields that can be cleared: ${clearableFields(fields)}.`,
-  );
+  throw usageError(`${flag}: "${field}" cannot be cleared. ${clearableFields(fields)}`);
 }
 
 /** Coerces a `--set` value. Errors never repeat the value. */
@@ -146,7 +156,7 @@ export function parseFlagPatch(
   }
   for (const field of flags.unset) {
     if (!writableField(fields, field) && !fields.readOnly.includes(field)) {
-      throw unknownFieldError("--unset", `Fields that can be cleared: ${clearableFields(fields)}.`);
+      throw unknownFieldError("--unset", clearableFields(fields));
     }
     assertWritable(fields, field, "--unset");
     assertNullable(fields, field, "--unset");

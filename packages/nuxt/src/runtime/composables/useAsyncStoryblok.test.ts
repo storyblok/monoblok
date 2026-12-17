@@ -32,6 +32,12 @@ const unmount = () => {
   }
 };
 
+const runWatchers = () => {
+  for (const run of scope.watchers) {
+    run();
+  }
+};
+
 vi.mock("#app", () => ({
   useAsyncData: vi.fn(async (_key: unknown, fetcher: () => Promise<unknown>) => ({
     data: ref(await fetcher()),
@@ -79,7 +85,9 @@ vi.mock("vue", () => ({
 }));
 
 import { useAsyncStoryblok } from "./useAsyncStoryblok";
+import type { UseAsyncStoryblokQuery } from "./useAsyncStoryblok";
 import { onNuxtReady, useAsyncData } from "#app";
+import type { StoryblokResolveLinks } from "@storyblok/vue";
 
 describe("useAsyncStoryblok", () => {
   beforeEach(() => {
@@ -209,9 +217,7 @@ describe("useAsyncStoryblok", () => {
     const { data } = await useAsyncStoryblok("home", { api: {} });
 
     data.value = { ...data.value!, id: 2 };
-    for (const run of scope.watchers) {
-      run();
-    }
+    runWatchers();
 
     expect(stopBridge).toHaveBeenCalledTimes(1);
     expect(useStoryblokBridge.mock.calls.map(([id]) => id)).toEqual([1, 2]);
@@ -223,14 +229,78 @@ describe("useAsyncStoryblok", () => {
 
     resolve_relations = "page.featured";
     data.value = { ...data.value!, id: 2 };
-    for (const run of scope.watchers) {
-      run();
-    }
+    runWatchers();
 
     expect(useStoryblokBridge.mock.calls.map(([, , options]) => options.resolveRelations)).toEqual([
       ["article.author"],
       ["page.featured"],
     ]);
+  });
+
+  it("registers again when the relations or links change for the same story (regression)", async () => {
+    let api: UseAsyncStoryblokQuery<string, StoryblokResolveLinks> = {
+      resolve_relations: "article.author",
+    };
+    await useAsyncStoryblok("home", { api: () => api });
+
+    api = { resolve_relations: "article.categories" };
+    runWatchers();
+    api = { resolve_relations: "article.categories", resolve_links: "url" };
+    runWatchers();
+
+    expect(
+      useStoryblokBridge.mock.calls.map(([id, , options]) => [
+        id,
+        options.resolveRelations,
+        options.resolveLinks,
+      ]),
+    ).toEqual([
+      [1, ["article.author"], undefined],
+      [1, ["article.categories"], undefined],
+      [1, ["article.categories"], "url"],
+    ]);
+    expect(stopBridge).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the subscription when an edit or the query leaves its settings unchanged", async () => {
+    let api: UseAsyncStoryblokQuery<string> = { resolve_relations: "article.author" };
+    const { data } = await useAsyncStoryblok("home", {
+      api: () => api,
+      bridge: { resolveRelations: ["article.editor"] },
+    });
+
+    data.value = { ...data.value!, content: { ...data.value!.content } };
+    runWatchers();
+    // The explicit `bridge` option still wins, so nothing changes for the live preview.
+    api = { version: "draft", resolve_relations: "article.categories" };
+    runWatchers();
+
+    expect(useStoryblokBridge).toHaveBeenCalledTimes(1);
+    expect(stopBridge).not.toHaveBeenCalled();
+  });
+
+  it("registers once when the story changes back before the app is ready (regression)", async () => {
+    const readyCallbacks: (() => void)[] = [];
+    const queue = (callback: () => void) => {
+      readyCallbacks.push(callback);
+    };
+    vi.mocked(onNuxtReady)
+      .mockImplementationOnce(queue)
+      .mockImplementationOnce(queue)
+      .mockImplementationOnce(queue);
+    const { data } = await useAsyncStoryblok("home", { api: {} });
+    const story = data.value!;
+
+    data.value = { ...story, id: 2 };
+    runWatchers();
+    data.value = story;
+    runWatchers();
+    for (const callback of readyCallbacks) {
+      callback();
+    }
+
+    expect(readyCallbacks).toHaveLength(3);
+    expect(useStoryblokBridge.mock.calls.map(([id]) => id)).toEqual([1]);
   });
 
   it("does not register live updates if the component unmounts before the app is ready", async () => {

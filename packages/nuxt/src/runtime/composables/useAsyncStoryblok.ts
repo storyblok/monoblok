@@ -199,15 +199,37 @@ export async function useAsyncStoryblok<
   // lifecycle hooks must be registered before the first await in async setup,
   // but we need the story id, which is known only after it.
   if (import.meta.client && bridge !== false && !disposed) {
-    let registeredId: number | undefined;
+    // Inherit resolve_relations and resolve_links from the query, so live
+    // updates resolve the same relations and links as the fetched story. The
+    // bridge doesn't accept the API's `"link"` value, so that one falls back
+    // to the bridge's default.
+    const toBridgeOptions = (): LivePreviewOptions => {
+      const query = toValue(api);
+      return {
+        ...bridge,
+        resolveRelations: bridge?.resolveRelations ?? toRelations(query.resolve_relations),
+        resolveLinks:
+          bridge?.resolveLinks ??
+          (query.resolve_links === "link" ? undefined : query.resolve_links),
+      };
+    };
+    let registeredKey: string | undefined;
+    let registrationCount = 0;
 
     stopWatch = watch(
-      () => result.data.value?.id,
-      (storyId) => {
-        if (!storyId || storyId === registeredId) {
+      // A string, so content edits, which replace the story, don't register again.
+      () => {
+        const { resolveRelations, resolveLinks } = toBridgeOptions();
+        const storyId = result.data.value?.id;
+        return storyId && JSON.stringify([storyId, resolveRelations, resolveLinks]);
+      },
+      (key) => {
+        const storyId = result.data.value?.id;
+        if (!key || !storyId || key === registeredKey) {
           return;
         }
-        registeredId = storyId;
+        registeredKey = key;
+        const registration = ++registrationCount;
         stopBridge?.();
         stopBridge = undefined;
         // Defer until the app is ready: on prerendered pages with a query string, Nuxt
@@ -215,22 +237,10 @@ export async function useAsyncStoryblok<
         // `useStoryblokBridge` checks the URL's `_storyblok` param when registering, so
         // registering earlier silently drops live updates.
         onNuxtReady(() => {
-          // The page unmounted, or shows another story, since this was scheduled.
-          if (disposed || storyId !== registeredId) {
+          // The page unmounted, or a later change replaced this registration.
+          if (disposed || registration !== registrationCount) {
             return;
           }
-          const query = toValue(api);
-          // Inherit resolve_relations and resolve_links from the query, so live
-          // updates resolve the same relations and links as the fetched story. The
-          // bridge doesn't accept the API's `"link"` value, so that one falls back
-          // to the bridge's default.
-          const bridgeOptions: LivePreviewOptions = {
-            ...bridge,
-            resolveRelations: bridge?.resolveRelations ?? toRelations(query.resolve_relations),
-            resolveLinks:
-              bridge?.resolveLinks ??
-              (query.resolve_links === "link" ? undefined : query.resolve_links),
-          };
           stopBridge = useStoryblokBridge<TStory>(
             storyId,
             (edited) => {
@@ -241,7 +251,7 @@ export async function useAsyncStoryblok<
               // In Nuxt 4, data is a shallowRef: replace the object to trigger reactivity.
               result.data.value = { ...current, content: edited.content ?? current.content };
             },
-            bridgeOptions,
+            toBridgeOptions(),
           );
         });
       },

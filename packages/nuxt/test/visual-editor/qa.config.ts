@@ -14,7 +14,7 @@ export const QA_CONFIG = defineQaConfig({
   seededMarker: "QA teaser",
   scenario: "has-playground-content",
   scenarioDir: "packages/nuxt/test/scenarios",
-  accessTokenEnvVar: "NUXT_PUBLIC_STORYBLOK_ACCESS_TOKEN",
+  accessTokenEnvVar: "NUXT_PUBLIC_STORYBLOK_CLIENT_OPTIONS_ACCESS_TOKEN",
   expectedSlugs: [
     "vue",
     "vue/test",

@@ -217,6 +217,20 @@ describe("applyPaths", () => {
     expect(config.list).toEqual(["a", "b", "c", "d"]);
   });
 
+  it("should remove the named elements when an object key is removed between them", async () => {
+    const config = { list: ["a", "b", "c", "d"], title: "x" };
+
+    expect(await apply({ config }, [], ["config.list.0", "config.title", "config.list.2"])).toEqual(
+      { config: { list: ["b", "d"] } },
+    );
+  });
+
+  it("should refuse an array index with a leading zero, a second name for one element", async () => {
+    await expect(
+      apply({ config: { list: ["a", "b"] } }, [], ["config.list.0", "config.list.00"]),
+    ).rejects.toThrow('--unset: the record has no "config.list.00".');
+  });
+
   it("should refuse a path inside one that --unset removes", () => {
     expect(() =>
       parseFlagPatch(fields, flags({ set: ["config.list.0.title=x"], unset: ["config.list.0"] })),

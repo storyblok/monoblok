@@ -115,8 +115,8 @@ The rules for stdout, stderr, and exit codes:
 - The log file holds the stack of every unexpected error after setup, with or without `--verbose`.
 - `update`, `delete`, and a `create` with `--if-not-exists`, `--dry-run`, or several records list
   the space before the first write. A resource with `find` fetches each record instead, and checks
-  the space only once a lookup first finds nothing. When that fails, nothing is written and the run
-  reports that one error.
+  the space only once a lookup first finds nothing. When that fails, the run reports that one error
+  and writes nothing more. Records that a streamed run wrote before it stay written.
 - A failing record doesn't stop the run. A rejected token (`401`, `403`) or an unreachable API does,
   and the report counts the remaining records as `unprocessed`. Streamed stdin is closed instead,
   and the report leaves `unprocessed` out.

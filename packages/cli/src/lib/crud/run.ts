@@ -163,49 +163,56 @@ export async function runBatch<T>({
 
   let total = 0;
   let stopped = false;
+  let inputFailure: { error: unknown } | undefined;
 
-  for await (const item of items) {
-    total += 1;
-    if ("error" in item) {
-      // The input is wrong: exit 2, but earlier writes stand, so the summary still prints.
-      failed += 1;
-      reportError(usageError(item.error.message), { scrubber, verbose, line: item.line });
-      stopped = true;
-      break;
-    }
-    const context: BatchContext = {};
-    try {
-      const result = await handle(item, context);
-      // Result lines carry no field values beyond the resource's result fields, and
-      // a diff marks a secret only as changed, so they are written unscrubbed.
-      await writer.write(dryRun ? { ...result, _dry_run: true } : result);
-      logger.info(`${noun.singular} ${result.action}`, {
-        ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
-        dryRun,
-        ...(result._reason && { reason: result._reason }),
-      });
-      if (result._skipped) {
-        skipped += 1;
-      } else {
-        done += 1;
-      }
-    } catch (maybeError) {
-      failed += 1;
-      const error = await withAllowedValues(maybeError, operations);
-      reportError(error, {
-        scrubber,
-        verbose,
-        line: item.line,
-        id: context.id,
-        name: context.name,
-        keyField,
-      });
-      usageFailed ||= error.exitCode === EXIT_CODE_USAGE_ERROR;
-      stopped = stopsBatch(error);
-      if (stopped) {
+  try {
+    for await (const item of items) {
+      total += 1;
+      if ("error" in item) {
+        // The input is wrong: exit 2, but earlier writes stand, so the summary still prints.
+        failed += 1;
+        reportError(usageError(item.error.message), { scrubber, verbose, line: item.line });
+        stopped = true;
         break;
       }
+      const context: BatchContext = {};
+      try {
+        const result = await handle(item, context);
+        // Result lines carry no field values beyond the resource's result fields, and
+        // a diff marks a secret only as changed, so they are written unscrubbed.
+        await writer.write(dryRun ? { ...result, _dry_run: true } : result);
+        logger.info(`${noun.singular} ${result.action}`, {
+          ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
+          dryRun,
+          ...(result._reason && { reason: result._reason }),
+        });
+        if (result._skipped) {
+          skipped += 1;
+        } else {
+          done += 1;
+        }
+      } catch (maybeError) {
+        failed += 1;
+        const error = await withAllowedValues(maybeError, operations);
+        reportError(error, {
+          scrubber,
+          verbose,
+          line: item.line,
+          id: context.id,
+          name: context.name,
+          keyField,
+        });
+        usageFailed ||= error.exitCode === EXIT_CODE_USAGE_ERROR;
+        stopped = stopsBatch(error);
+        if (stopped) {
+          break;
+        }
+      }
     }
+  } catch (maybeError) {
+    // The input can't be read further. What was written still gets its result lines and summary.
+    inputFailure = { error: maybeError };
+    stopped = true;
   }
   await writer.end();
   // After a stop, streamed input stays unread: counting it would keep the command that writes it running.
@@ -225,13 +232,15 @@ export async function runBatch<T>({
     announce(`${parts.join(", ")}.`);
   }
 
-  getReporter()
-    .addSummary(`${verb}Results`, {
-      total: total + unprocessed,
-      succeeded: done,
-      skipped,
-      failed,
-      ...(!unread && { unprocessed }),
-    })
-    .finalize();
+  getReporter().addSummary(`${verb}Results`, {
+    total: total + unprocessed,
+    succeeded: done,
+    skipped,
+    failed,
+    ...(!unread && { unprocessed }),
+  });
+  if (inputFailure) {
+    throw inputFailure.error;
+  }
+  getReporter().finalize();
 }

@@ -16,6 +16,11 @@ type EmbeddedCollection<T extends ResourceRecord, E> = {
   parent: string;
   fields: ResourceFields;
   keyField: keyof T & string;
+  /**
+   * The API lets entries share a key, so a write finds its entry only by the
+   * value the run read, never by key.
+   */
+  sharedKeys?: boolean;
   /** Checks an entry's writable fields and types them as the write request takes them. */
   toEntry: (payload: Payload) => E;
   read: () => Promise<readonly T[]>;
@@ -34,6 +39,7 @@ export function embeddedCollection<T extends ResourceRecord, E>({
   parent,
   fields,
   keyField,
+  sharedKeys = false,
   toEntry,
   read,
   write,
@@ -51,6 +57,9 @@ export function embeddedCollection<T extends ResourceRecord, E>({
    * own, such as clearing a fallback to a deleted language.
    */
   function latest(record: T): T {
+    if (sharedKeys) {
+      return record;
+    }
     return known?.find((entry) => entry[keyField] === record[keyField]) ?? record;
   }
 

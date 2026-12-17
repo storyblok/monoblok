@@ -37,6 +37,8 @@
   stream the matches as JSONL
 - **Webhook management**: List, create, update, and delete webhooks, one at a time or in bulk from
   JSONL
+- **Language and preview URL management**: List, create, update, and delete a space's languages and
+  preview URLs, one at a time or in bulk from JSONL
 - **Project scaffolding**: Create a project from a core blueprint, connected to a new space
 - **CI-friendly**: Token login, configuration files, logs, and run reports
 

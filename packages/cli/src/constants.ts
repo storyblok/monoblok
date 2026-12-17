@@ -17,6 +17,7 @@ export const commands = {
   SCHEMA: "schema",
   WEBHOOKS: "webhooks",
   TELEMETRY: "telemetry",
+  PREVIEW_URLS: "preview-urls",
 } as const;
 
 export const colorPalette = {

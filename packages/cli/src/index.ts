@@ -24,6 +24,7 @@ import "./commands/stories";
 import "./commands/schema";
 import "./commands/webhooks";
 import "./commands/telemetry";
+import "./commands/preview-urls";
 
 export * from "./types/storyblok";
 

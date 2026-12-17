@@ -100,6 +100,9 @@ export const customLimiterClientOptions: StoryblokClientOptions = {
   rateLimit: { limiter: { acquire: async () => {} } },
 };
 
+/** `cache: false` turns the client's cache off. */
+export const cacheOffClientOptions: StoryblokClientOptions = { cache: false };
+
 /** `rateLimit` still accepts a fixed rate, `false` and the serializable settings. */
 export const serializableRateLimits: StoryblokClientOptions["rateLimit"][] = [
   10,

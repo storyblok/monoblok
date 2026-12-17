@@ -1,7 +1,7 @@
 import type { ContentApiClientConfig } from "@storyblok/vue";
 
 type ClientConfig = ContentApiClientConfig<false, boolean, boolean>;
-type CacheConfig = NonNullable<ClientConfig["cache"]>;
+type CacheConfig = Extract<ClientConfig["cache"], object>;
 type RetryConfig = NonNullable<ClientConfig["retry"]>;
 type RateLimitConfig = Extract<ClientConfig["rateLimit"], object>;
 
@@ -23,9 +23,11 @@ export type StoryblokClientOptions = Pick<
 > & {
   /** The access token of your space. With `enableServerClient`, it stays server-only. */
   accessToken?: string;
-  cache?: Omit<CacheConfig, "provider" | "strategy" | "onRevalidationError"> & {
-    strategy?: Extract<CacheConfig["strategy"], string>;
-  };
+  cache?:
+    | (Omit<CacheConfig, "provider" | "strategy" | "onRevalidationError"> & {
+        strategy?: Extract<CacheConfig["strategy"], string>;
+      })
+    | false;
   retry?: Omit<RetryConfig, "delay" | "jitter" | "shouldRetry"> & { jitter?: boolean };
   rateLimit?: Omit<RateLimitConfig, "limiter" | "onRateLimitChange"> | number | false;
 };

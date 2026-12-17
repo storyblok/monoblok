@@ -90,7 +90,23 @@ export const functionClientOptions: StoryblokClientOptions = {
   cache: { strategy: async () => ({ data: undefined }) },
   // @ts-expect-error -- `shouldRetry` is a function
   retry: { shouldRetry: () => true },
+  // @ts-expect-error -- `onRateLimitChange` is a function
+  rateLimit: { onRateLimitChange: () => {} },
 };
+
+/** `clientOptions` rejects a custom limiter, which is made of functions. */
+export const customLimiterClientOptions: StoryblokClientOptions = {
+  // @ts-expect-error -- a custom limiter has function members
+  rateLimit: { limiter: { acquire: async () => {} } },
+};
+
+/** `rateLimit` still accepts a fixed rate, `false` and the serializable settings. */
+export const serializableRateLimits: StoryblokClientOptions["rateLimit"][] = [
+  10,
+  false,
+  { requestsPerSecond: 10, adaptToServerHeaders: false, cacheAware: false },
+  { adaptive: { decreaseFactor: 0.5 } },
+];
 
 /** The deprecated `apiOptions` still accept a version 11 config, so upgrading doesn't fail type checks. */
 export const legacyApiOptions: StoryblokApiOptions = {

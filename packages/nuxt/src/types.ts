@@ -3,21 +3,23 @@ import type { ContentApiClientConfig } from "@storyblok/vue";
 type ClientConfig = ContentApiClientConfig<false, boolean, boolean>;
 type CacheConfig = NonNullable<ClientConfig["cache"]>;
 type RetryConfig = NonNullable<ClientConfig["retry"]>;
+type RateLimitConfig = Extract<ClientConfig["rateLimit"], object>;
 
 /**
  * The `createApiClient` options the module accepts in `nuxt.config.ts`.
  *
  * Nuxt serializes module options into the runtime config, so only options that
  * survive serialization are accepted. For functions such as `fetch`, a custom
- * cache provider or strategy, or `retry.shouldRetry`, set `enableSudoMode: true`
- * and install `StoryblokVue` with your own client in a Nuxt plugin.
+ * cache provider or strategy, `retry.shouldRetry`, or a custom rate limiter, set
+ * `enableSudoMode: true` and install `StoryblokVue` with your own client in a
+ * Nuxt plugin.
  *
  * `inlineRelations` and `inlineLinks` default to `true`, as relations and
  * links were inlined in version 11.
  */
 export type StoryblokClientOptions = Pick<
   ClientConfig,
-  "region" | "baseUrl" | "headers" | "inlineRelations" | "inlineLinks" | "timeout" | "rateLimit"
+  "region" | "baseUrl" | "headers" | "inlineRelations" | "inlineLinks" | "timeout"
 > & {
   /** The access token of your space. With `enableServerClient`, it stays server-only. */
   accessToken?: string;
@@ -25,6 +27,7 @@ export type StoryblokClientOptions = Pick<
     strategy?: Extract<CacheConfig["strategy"], string>;
   };
   retry?: Omit<RetryConfig, "delay" | "jitter" | "shouldRetry"> & { jitter?: boolean };
+  rateLimit?: Omit<RateLimitConfig, "limiter" | "onRateLimitChange"> | number | false;
 };
 
 /**

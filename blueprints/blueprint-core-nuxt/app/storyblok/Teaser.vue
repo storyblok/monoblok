@@ -4,6 +4,6 @@ defineProps({ blok: Object });
 
 <template>
 	<div class="teaser" v-editable="blok">
-		<h2>{{ blok.headline }}</h2>
+		<h2 v-bind="editableField('headline')">{{ blok.headline }}</h2>
 	</div>
 </template>

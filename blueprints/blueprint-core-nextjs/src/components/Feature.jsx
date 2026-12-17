@@ -1,7 +1,9 @@
+import { editableField } from '@storyblok/react';
+
 const Feature = ({ block, editable }) => {
 	return (
 		<div className="feature" {...editable}>
-			<span>{block.name}</span>
+			<span {...editableField('name')}>{block.name}</span>
 		</div>
 	);
 };

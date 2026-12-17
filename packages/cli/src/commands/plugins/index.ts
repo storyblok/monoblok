@@ -343,20 +343,22 @@ function addInstallVerb(parent: Command): void {
           if (!withTerms || missing.length === 0) {
             return missing;
           }
+          if (!dryRun) {
+            await acceptTerms(
+              spaceId,
+              missing.flatMap(({ key }) => (key ? [key] : [])),
+            );
+          }
+          for (const { id } of missing) {
+            if (id !== undefined) {
+              accepted.add(id);
+            }
+          }
           if (dryRun) {
             announce(
               `Would accept the terms of "${sanitize(plugin.slug)}" for the space: ${describeTerms(missing)}.`,
             );
             return [];
-          }
-          await acceptTerms(
-            spaceId,
-            missing.flatMap(({ key }) => (key ? [key] : [])),
-          );
-          for (const { id } of missing) {
-            if (id !== undefined) {
-              accepted.add(id);
-            }
           }
           announce(
             `Accepted the terms of "${sanitize(plugin.slug)}" for the space: ${describeTerms(missing)}.`,

@@ -105,14 +105,14 @@ const UNINSTALL_EFFECTS: Record<string, string> = {
 
 /** The backend finds Algolia by name, not slug. */
 const ALGOLIA_NAME = "Algolia";
-const ALGOLIA_EFFECT = "deletes the Algolia connection settings";
+const ALGOLIA_EFFECT = "deletes the Algolia credentials and index syncs stored in Storyblok";
 
 const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** The confirmation prompt's warning: what changes with the plugin gone. */
 export function uninstallEffects(plugin: PluginLine): string {
   if (plugin.type === "field") {
-    return "Developers can't pick it for the space's blocks anymore; fields that use it keep loading it.";
+    return "Other developers can't pick it for the space's blocks anymore; fields that use it keep loading it.";
   }
   const effects = [
     plugin.name === ALGOLIA_NAME ? ALGOLIA_EFFECT : UNINSTALL_EFFECTS[plugin.slug],

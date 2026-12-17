@@ -396,6 +396,7 @@ describe("plugins command", () => {
     resetLogger();
     resetReporter();
     api.installed.clear();
+    api.lab = [AI_TRANSLATION];
     api.fieldTypes = [];
     api.acceptedTermIds = [];
     api.writes = [];
@@ -611,6 +612,20 @@ describe("plugins command", () => {
 
       expect(api.writes).toEqual([]);
       expect(stderrText()).toMatch(/would accept.*AI terms/i);
+    });
+
+    it("should name a term shared by piped plugins once in a dry run", async () => {
+      preconditions.stderrIsATerminal();
+      api.lab.push({ ...AI_TRANSLATION, id: 10, slug: "ai_ideation", name: "AI ideation" });
+      preconditions.stdinCarries(
+        [{ slug: "ai_translation" }, { slug: "ai_ideation" }]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      );
+
+      await run("install", "--accept-terms", "--dry-run", "--space", SPACE, "-");
+
+      expect(stderrText().match(/would accept/gi)).toHaveLength(1);
     });
 
     it("should leave terms the space accepted before alone", async () => {

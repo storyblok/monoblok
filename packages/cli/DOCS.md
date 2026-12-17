@@ -53,7 +53,8 @@ Some plugins need a step in Storyblok after the install. The result line lists i
   and you didn’t pass `--accept-terms`, including on `--if-not-exists` skip lines. Pass
   `--accept-terms` to accept the missing terms with the install, or accept them in Storyblok.
 - `grant_access`: a plugin hosted outside Storyblok asks for access to the space when someone first
-  opens it in Storyblok.
+  opens it in Storyblok. The result line lists it only when the command installed the plugin: for an
+  installed plugin, the CLI can’t tell whether access was granted.
 
 A plugin the space’s plan doesn’t include fails with the Management API’s error. Storyblok Labs
 plugins install only in spaces that may use them.
@@ -298,13 +299,13 @@ command can run again.
 Uninstalling a space plugin deletes its space-level settings and unassigns its field plugins from
 the space. Task Manager tasks stay. Some built-in plugins have more effects:
 
-| Plugin            | Effect                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| Algolia           | Deletes Storyblok’s stored Algolia connection settings. Nothing changes on Algolia’s side.  |
-| Shared components | Unlinks the space from its parent space. Nothing is deleted.                                |
-| Dimensions        | Clears the Dimensions folder setup. The folders and stories stay.                           |
-| Advanced paths    | Deletes the real paths of all folders.                                                      |
-| S3 Backups        | Keeps the backup schedule, but no scheduled backups run until you install the plugin again. |
+| Plugin            | Effect                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Algolia           | Deletes the Algolia credentials and index syncs stored in Storyblok, so syncing stops. Nothing changes on Algolia’s side. |
+| Shared components | Unlinks the space from its parent space. Nothing is deleted.                                                              |
+| Dimensions        | Clears the Dimensions folder setup. The folders and stories stay.                                                         |
+| Advanced paths    | Deletes the real paths of all folders.                                                                                    |
+| S3 Backups        | Keeps the backup schedule, but no scheduled backups run until you install the plugin again.                               |
 
 With `--type field`, other developers can’t pick the field plugin for the space’s blocks anymore.
 Fields that already use it keep loading it. Nothing is deleted.

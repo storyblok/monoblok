@@ -262,7 +262,7 @@ export async function setFieldPluginSpaces(
       (status === 403 && fieldType.belongs_to_org)
     ) {
       throw new CrudError(
-        "Only the field plugin's owner can change its spaces: its user, an admin of its organization, or its partner.",
+        "You can't change this field plugin's spaces: only its owner can (the user who owns it, an admin of its organization, or a member of its partner). A field plugin that came with a space plugin leaves the space when that plugin is uninstalled.",
         { cause: maybeError },
       );
     }

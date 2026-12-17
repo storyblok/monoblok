@@ -41,6 +41,7 @@ import {
   isStoriesRequest,
   shouldUseCache,
 } from "./utils/request";
+import { canSendSdkAgent, setSdkAgent } from "./utils/sdk-agent";
 import { createTokenId } from "./utils/token-id";
 import {
   haveVersionsChanged,
@@ -576,6 +577,15 @@ export const createApiClientBase = <
       },
     }),
   );
+
+  // Checked once: navigating in a single-page app can drop the Visual Editor's URL parameters.
+  if (canSendSdkAgent()) {
+    // Read per request: apps often create the client before the SDK has left its name.
+    client.interceptors.request.use((request) => {
+      setSdkAgent(request.headers);
+      return request;
+    });
+  }
 
   // `ClientError` doesn't carry the response URL, which holds the `cv` an error response was
   // redirected to.

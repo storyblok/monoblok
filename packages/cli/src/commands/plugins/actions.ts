@@ -243,11 +243,13 @@ async function writeFieldPluginSpaces(fieldType: FieldType, spaceIds: number[]):
 
 /**
  * Replaces the field plugin's spaces: the API can't add or remove one. A
- * space assigned after `fieldType` was read is dropped.
+ * space assigned after `fieldType` was read is dropped. `bundledHint` says how
+ * a field plugin that came with a space plugin gets there instead.
  */
-export async function setFieldPluginSpaces(
+async function setFieldPluginSpaces(
   fieldType: FieldType,
   spaceIds: number[],
+  bundledHint: string,
 ): Promise<void> {
   try {
     await writeFieldPluginSpaces(fieldType, spaceIds);
@@ -262,12 +264,28 @@ export async function setFieldPluginSpaces(
       (status === 403 && fieldType.belongs_to_org)
     ) {
       throw new CrudError(
-        "You can't change this field plugin's spaces: only its owner can (the user who owns it, an admin of its organization, or a member of its partner). A field plugin that came with a space plugin leaves the space when that plugin is uninstalled.",
+        `You can't change this field plugin's spaces: only its owner can (the user who owns it, an admin of its organization, or a member of its partner). ${bundledHint}`,
         { cause: maybeError },
       );
     }
     throw maybeError;
   }
+}
+
+export async function assignFieldPlugin(fieldType: FieldType, spaceId: number): Promise<void> {
+  await setFieldPluginSpaces(
+    fieldType,
+    [...fieldType.space_ids, spaceId],
+    "A field plugin that came with a space plugin is assigned when you install that plugin.",
+  );
+}
+
+export async function unassignFieldPlugin(fieldType: FieldType, spaceId: number): Promise<void> {
+  await setFieldPluginSpaces(
+    fieldType,
+    fieldType.space_ids.filter((id) => id !== spaceId),
+    "A field plugin that came with a space plugin leaves the space when that plugin is uninstalled.",
+  );
 }
 
 /** The IDs of the terms the space has accepted, whoever accepted them. */

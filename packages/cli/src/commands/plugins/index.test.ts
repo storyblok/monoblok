@@ -772,7 +772,8 @@ describe("plugins command", () => {
       await run("install", "public-picker", "--type", "field", "--space", SPACE);
 
       expect(process.exitCode).toBe(1);
-      expect(stderrErrors()[0].error).toMatch(/owner/);
+      expect(stderrErrors()[0].error).toMatch(/owner.*assigned when you install that plugin/);
+      expect(stderrErrors()[0].error).not.toMatch(/uninstalled/);
     });
 
     it("should install the plugins another space's list printed", async () => {
@@ -944,7 +945,9 @@ describe("plugins command", () => {
       );
 
       expect(process.exitCode).toBe(1);
-      expect(stderrErrors()[0].error).toMatch(/owner/);
+      expect(stderrErrors()[0].error).toMatch(
+        /owner.*leaves the space when that plugin is uninstalled/,
+      );
     });
 
     it("should skip a plugin the space hasn't installed with --if-exists", async () => {

@@ -32,6 +32,7 @@ import type { TableColumn } from "../../lib/ui";
 import { getProgram } from "../../program";
 import {
   acceptTerms,
+  assignFieldPlugin,
   findFieldPlugin,
   findInstallablePlugin,
   installSpacePlugin,
@@ -40,7 +41,7 @@ import {
   listOwnedFieldPlugins,
   listSpacePlugins,
   getSpacePlugin,
-  setFieldPluginSpaces,
+  unassignFieldPlugin,
   uninstallSpacePlugin,
 } from "./actions";
 import type { InstallablePlugin, PluginRef, PluginTerms } from "./actions";
@@ -418,7 +419,7 @@ function addInstallVerb(parent: Command): void {
             };
           }
           if (!dryRun) {
-            await setFieldPluginSpaces(fieldType, [...fieldType.space_ids, spaceId]);
+            await assignFieldPlugin(fieldType, spaceId);
           }
           return { id: fieldType.id, name: fieldType.name, action: "install" };
         };
@@ -557,8 +558,7 @@ function addUninstallVerb(parent: Command): void {
                 if (match.type === "space") {
                   await uninstallSpacePlugin(spaceId, plugin.id);
                 } else {
-                  const remaining = match.fieldType.space_ids.filter((id) => id !== spaceId);
-                  await setFieldPluginSpaces(match.fieldType, remaining);
+                  await unassignFieldPlugin(match.fieldType, spaceId);
                 }
               } catch (maybeError) {
                 if (options.ifExists && isGone(maybeError)) {

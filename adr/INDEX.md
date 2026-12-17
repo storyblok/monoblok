@@ -83,3 +83,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
   commands stop on the first one.
 - `adr-0043.md`: `cache: false` makes the Content API client keep nothing between requests, for
   frameworks that cache themselves, such as Next.js.
+- `adr-0044.md`: `@storyblok/vue` and `@storyblok/nuxt` 12 change only the client and live preview,
+  keep data fetching, and add the block registry later.

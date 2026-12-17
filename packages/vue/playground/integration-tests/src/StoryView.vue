@@ -13,5 +13,5 @@ const story = await useStoryblok(
 </script>
 
 <template>
-  <StoryblokComponent v-if="story" :blok="story.content" />
+  <StoryblokBlock v-if="story" :block="story.content" />
 </template>

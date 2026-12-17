@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { SbBlokData } from "../../types";
+import type { StoryblokBlockData } from "../../types";
 
-defineProps<{ blok: SbBlokData }>();
+defineProps<{ block: StoryblokBlockData }>();
 </script>
 
 <template>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { SbBlokData } from "@storyblok/vue";
+import type { StoryblokBlockData } from "@storyblok/vue";
 
-defineProps<{ blok: SbBlokData & { name?: string } }>();
+defineProps<{ block: StoryblokBlockData & { name?: string } }>();
 </script>
 
 <template>
-  <article v-editable="blok" data-test="feature">{{ blok.name }}</article>
+  <article v-editable="block" data-test="feature">{{ block.name }}</article>
 </template>

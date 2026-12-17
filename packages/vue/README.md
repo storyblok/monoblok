@@ -32,7 +32,7 @@
 - Fetch content from the Content Delivery API
 - Connect frontend components with the Visual Editor via StoryblokBridge
 - Render rich text content with the Storyblok Rich Text Renderer based on `@storyblok/richtext`
-- Vue-specific components: `StoryblokComponent` and `StoryblokRichText`
+- Vue-specific components: `StoryblokBlock` and `StoryblokRichText`
 - Vue composables: `useStoryblok` and `useStoryblokRichText`
 - Vue directive: `v-editable` for Visual Editor integration
 - Vue plugin for easy integration with Vue applications

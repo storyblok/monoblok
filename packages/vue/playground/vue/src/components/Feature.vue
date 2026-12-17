@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { SbBlokData } from "@storyblok/vue";
+import type { StoryblokBlockData } from "@storyblok/vue";
 
-defineProps<{ blok: SbBlokData & { name?: string } }>();
+defineProps<{ block: StoryblokBlockData & { name?: string } }>();
 
 function featureMethod() {
   // eslint-disable-next-line no-console
@@ -14,7 +14,7 @@ defineExpose({
 </script>
 
 <template>
-  <div v-editable="blok" class="py-2" data-test="feature">
-    <h1 class="text-lg">{{ blok.name }}</h1>
+  <div v-editable="block" class="py-2" data-test="feature">
+    <h1 class="text-lg">{{ block.name }}</h1>
   </div>
 </template>

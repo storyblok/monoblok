@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { SbVueRichTextProps } from "../../index.ts";
+import type { StoryblokVueRichTextProps } from "../../index.ts";
 
 defineOptions({ inheritAttrs: false });
-const props = defineProps<SbVueRichTextProps["link"]>();
+const props = defineProps<StoryblokVueRichTextProps["link"]>();
 </script>
 
 <template>

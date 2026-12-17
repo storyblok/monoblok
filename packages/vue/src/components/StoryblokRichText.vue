@@ -2,7 +2,7 @@
 import { defineComponent } from "vue";
 import type { PropType } from "vue";
 import type { StoryblokRichTextInput } from "@storyblok/richtext";
-import BlokRenderer from "./BlokRenderer.ts";
+import BlockRenderer from "./BlockRenderer.ts";
 import {
   createRichTextRenderer,
   type StoryblokVueRichTextComponentMap,
@@ -34,7 +34,7 @@ export default defineComponent({
     const render = createRichTextRenderer({
       optimizeImage: props.optimizeImage,
       components: {
-        blok: BlokRenderer,
+        blok: BlockRenderer,
         ...props.components,
       },
       data: props.data,

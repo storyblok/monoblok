@@ -30,6 +30,7 @@ export type FieldPluginOwner = "user" | "org" | "partner";
 
 /** A space plugin as `list` prints it. `id` is the plugin's app ID, which every write takes. */
 export type SpacePluginLine = ResourceRecord & {
+  id: number;
   type: "space";
   slug: string;
   name: string;
@@ -44,6 +45,7 @@ export type SpacePluginRecord = SpacePluginLine & {
 };
 
 export type FieldPluginLine = ResourceRecord & {
+  id: number;
   type: "field";
   name: string;
   owner: FieldPluginOwner;
@@ -241,10 +243,7 @@ function clearingNullSettings(body: SpacePluginUpdate): SpacePluginUpdate {
  * The API answers a change it doesn't accept with a 401, which reads as a
  * rejected login, so the CLI refuses it first.
  */
-function assertAccepts(plugin: SpacePluginRecord | undefined, payload: Payload): void {
-  if (!plugin) {
-    return;
-  }
+function assertAccepts(plugin: SpacePluginRecord, payload: Payload): void {
   if (Object.hasOwn(payload, "space_level_settings") && !plugin.enable_space_settings) {
     throw new CrudError("This plugin has no space-level settings.");
   }
@@ -265,30 +264,20 @@ export const spacePluginsResource: CrudResource<SpacePluginRecord> = {
   nameField: "slug",
   columns: [],
   help: PLUGINS_HELP,
-  connect: ({ spaceId }) => {
-    let installed: SpacePluginRecord[] = [];
-    return {
-      // One unpaginated request: the API returns every installed plugin.
-      listAll: async () => {
-        installed = (await listSpacePlugins(spaceId)).map(toSpacePluginRecord);
-        return installed;
-      },
-      get: async (appId) =>
-        toSpacePluginRecord((await getSpacePlugin(spaceId, appId)).app_provision),
-      create: () => unsupported("create"),
-      update: async (appId, payload) => {
-        assertAccepts(
-          installed.find((plugin) => plugin.id === appId),
-          payload,
-        );
-        const updated = await updateSpacePlugin(
-          spaceId,
-          appId,
-          clearingNullSettings(spacePluginBodies.update(payload)),
-        );
-        return toSpacePluginRecord(updated);
-      },
-      delete: () => unsupported("delete"),
-    };
-  },
+  connect: ({ spaceId }) => ({
+    // One unpaginated request: the API returns every installed plugin.
+    listAll: async () => (await listSpacePlugins(spaceId)).map(toSpacePluginRecord),
+    get: async (appId) => toSpacePluginRecord((await getSpacePlugin(spaceId, appId)).app_provision),
+    create: () => unsupported("create"),
+    update: async (plugin, payload) => {
+      assertAccepts(plugin, payload);
+      const updated = await updateSpacePlugin(
+        spaceId,
+        plugin.id,
+        clearingNullSettings(spacePluginBodies.update(payload)),
+      );
+      return toSpacePluginRecord(updated);
+    },
+    delete: () => unsupported("delete"),
+  }),
 };

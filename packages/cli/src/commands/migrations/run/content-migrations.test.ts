@@ -2603,6 +2603,27 @@ describe("migrations run command with migration functions and --releases", () =>
     expect(linesAtFirstMainWrite).toContainEqual({ releases: [{ id: 7, stories: [1, 2] }] });
   });
 
+  it("should leave a story alone that a release deployed since replaced, when the run stopped while migrating the main content", async () => {
+    space.hasStories(storyWithCard({ id: 3, slug: "contact", full_slug: "contact" }));
+    space.hasReleaseVersion(7, 3, pageWith());
+    let rollbackAtMainWrite: Record<string, string | null> = {};
+    space.canUpdateStories((id, release) => {
+      if (id !== 3 || release !== undefined) return;
+      rollbackAtMainWrite = Object.fromEntries(
+        Object.entries(vol.toJSON()).filter(([file]) => file.includes("/rollbacks/")),
+      );
+    });
+    await apply("--releases", "all");
+    vol.fromJSON(rollbackAtMainWrite);
+    space.writes.length = 0;
+    space.deploysRelease(7);
+
+    await rollBack();
+
+    expect(space.writes.map((write) => write.id)).not.toContain(3);
+    expect(space.story(3)?.content).toEqual(pageWith());
+  });
+
   it("should leave no rollback file when the run changed no story", async () => {
     space.hasStories(storyWithCard({ content: pageWith() }));
     space.hasReleaseVersion(7, 1, pageWith());

@@ -13,7 +13,6 @@ import { createConversion } from "./create-conversion";
 import { findExperimentBySlug } from "./find-experiment-by-slug";
 import { resolveExperiment } from "./resolve-experiment";
 import {
-  mappedStoryUuids,
   resolveRelatedExperiments,
   type ResolvedRelatedExperiments,
 } from "./resolve-related-experiments";
@@ -119,30 +118,12 @@ export interface Experiments {
    * Resolves the experiments on a page's related stories (`resolve_relations`)
    * and, unless `exposure: false`, delivers one exposure per experiment that
    * applies. Fetch the page again with `resolveExperimentVariants` as
-   * `resolve_experiment_variants` to render the variants, unless the page was
-   * requested with `experimentVariantsFor`: then use only the exposures. Like
+   * `resolve_experiment_variants` to render the variants. Like
    * `resolveExperiment`, it does not deduplicate.
    */
   resolveRelatedExperiments: (
     options: FactoryResolveRelatedExperimentsOptions,
   ) => FactoryResolvedRelatedExperiments;
-  /**
-   * The `resolve_experiment_variants` value for every story the visitor sees as
-   * a variant, across all running experiments (page experiments included), to
-   * render related stories as variants with the first request. Fires nothing:
-   * pass the UUIDs of the page's `rels` to `resolveRelatedExperiments`
-   * afterwards for the exposures. `undefined` for a visitor in control
-   * everywhere, so the parameter drops out of the request.
-   *
-   * Saves the second request for variant visitors, but their page URLs carry
-   * the value, so each page is cached once per combination of variants among
-   * your visitors (up to 2ⁿ for n two-variant experiments). Send it only with
-   * `resolve_relations`. The CDN rejects URLs over 8 KB (HTTP 414), about 100
-   * stories in a visitor's variants; use two requests past that. Prefer the
-   * two-request flow unless the extra round trip matters more than the cache
-   * hit rate.
-   */
-  experimentVariantsFor: (visitorId: string) => string | undefined;
   /**
    * Delivers a conversion event for every experiment `visitorId` is bucketed
    * into. Resolves once delivery has settled; never rejects.
@@ -408,16 +389,6 @@ export function createExperiments({
       }
       const delivered = fireExposure ? sendAll(resolved.exposures) : Promise.resolve();
       return { ...resolved, delivered };
-    },
-
-    experimentVariantsFor(visitorId) {
-      return (
-        resolveRelatedExperiments({
-          experiments,
-          uuids: mappedStoryUuids(experiments),
-          assignments: assignments(visitorId),
-        }).resolveExperimentVariants || undefined
-      );
     },
 
     track,

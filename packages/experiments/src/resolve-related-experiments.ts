@@ -26,8 +26,7 @@ export interface ResolvedRelatedExperiments {
   /**
    * Original story UUID → UUID of the variant story to render in its place.
    * Holds only the stories the visitor sees as a variant, so it is empty for
-   * a control visitor and the page needs no second request. A page requested
-   * with `experimentVariantsFor` already renders them; use only `exposures`.
+   * a control visitor and the page needs no second request.
    */
   variants: Map<string, string>;
   /** One exposure per experiment that decides a related story, control included. */
@@ -47,16 +46,6 @@ const relatedOriginals = (experiment: Experiment, related: ReadonlySet<string>):
     ),
   );
 
-/** UUIDs of every original story that one of the experiments maps. */
-export const mappedStoryUuids = (experiments: readonly Experiment[]): string[] =>
-  experiments.flatMap((experiment) =>
-    experiment.variants.flatMap((variant) =>
-      variant.story_mappings.flatMap(({ original_uuid: originalUuid }) =>
-        originalUuid == null ? [] : [originalUuid],
-      ),
-    ),
-  );
-
 /**
  * Applies the visitor's `assignments` to every running experiment on one of
  * the related stories `uuids` and maps each story to the variant story to
@@ -64,9 +53,8 @@ export const mappedStoryUuids = (experiments: readonly Experiment[]): string[] =
  * as `resolve_experiment_variants`, and the API returns each story in
  * `variants` with its variant's content.
  *
- * With a second request, only the original's relations are resolved: a story
- * that only a variant's content relates to renders as the original and gets no
- * exposure. `experimentVariantsFor` has no such gap.
+ * Only the original's relations are resolved: a story that only a variant's
+ * content relates to renders as the original and gets no exposure.
  *
  * A story in more than one running experiment belongs to the first experiment
  * that maps it, as `findExperimentBySlug` and the factory's `resolveExperiment`

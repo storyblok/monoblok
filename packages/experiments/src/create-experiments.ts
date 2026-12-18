@@ -137,7 +137,7 @@ export interface Experiments {
    * the two-request flow of `resolveRelatedExperiments` unless that latency
    * matters more than the cache hit rate.
    */
-  experimentVariantsFor: (visitorId: string) => string;
+  experimentVariantsFor: (visitorId: string) => string | undefined;
   /**
    * Delivers a conversion event for every experiment `visitorId` is bucketed
    * into. Resolves once delivery has settled; never rejects.
@@ -406,11 +406,13 @@ export function createExperiments({
     },
 
     experimentVariantsFor(visitorId) {
-      return resolveRelatedExperiments({
-        experiments,
-        uuids: mappedStoryUuids(experiments),
-        assignments: assignments(visitorId),
-      }).resolveExperimentVariants;
+      return (
+        resolveRelatedExperiments({
+          experiments,
+          uuids: mappedStoryUuids(experiments),
+          assignments: assignments(visitorId),
+        }).resolveExperimentVariants || undefined
+      );
     },
 
     track,

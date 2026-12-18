@@ -783,10 +783,12 @@ describe("scenario: experiment variants in the first request", () => {
     expect(sink.events).toHaveLength(0);
   });
 
-  it("is empty for a visitor in control", () => {
+  it("is undefined for a visitor in control, so the parameter is left out", () => {
     const experiments = createExperiments({ experiments: [ctaExperiment] });
 
-    expect(experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_control"))).toBe("");
+    expect(
+      experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_control")),
+    ).toBeUndefined();
   });
 
   it("pairs a story in two experiments with the first experiment's variant", () => {
@@ -807,7 +809,9 @@ describe("scenario: experiment variants in the first request", () => {
     };
     const experiments = createExperiments({ experiments: [ctaExperiment, second] });
 
-    expect(experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_control"))).toBe("");
+    expect(
+      experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_control")),
+    ).toBeUndefined();
     expect(experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_urgent"))).toBe(
       "uuid-cta:uuid-cta-urgent",
     );

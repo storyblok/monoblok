@@ -89,6 +89,42 @@ describe("resolveRelatedExperiments", () => {
     expect(result).toEqual({ variants: new Map(), exposures: [], resolveExperimentVariants: "" });
   });
 
+  it("lists the pairs in the same order whatever the experiments' order", () => {
+    const footer: Experiment = {
+      ...ctaExperiment,
+      id: 791,
+      name: "footer_copy",
+      variants: [
+        ctaExperiment.variants[0],
+        {
+          ...ctaExperiment.variants[1],
+          public_id: "var_footer_bold",
+          story_mappings: [
+            {
+              ...ctaExperiment.variants[1].story_mappings[0],
+              original_uuid: "uuid-a-footer",
+              variant_uuid: "uuid-a-footer-bold",
+            },
+          ],
+        },
+      ],
+    };
+    const resolveIn = (experiments: Experiment[]) =>
+      resolveRelatedExperiments({
+        experiments,
+        uuids: ["uuid-cta", "uuid-a-footer"],
+        assignments: [
+          assignTo(ctaExperiment, "var_cta_urgent"),
+          assignTo(footer, "var_footer_bold"),
+        ],
+      }).resolveExperimentVariants;
+
+    expect(resolveIn([ctaExperiment, footer])).toBe(
+      "uuid-a-footer:uuid-a-footer-bold,uuid-cta:uuid-cta-urgent",
+    );
+    expect(resolveIn([footer, ctaExperiment])).toBe(resolveIn([ctaExperiment, footer]));
+  });
+
   it("skips an experiment the visitor has no assignment for", () => {
     const result = resolveRelatedExperiments({
       experiments: [ctaExperiment],

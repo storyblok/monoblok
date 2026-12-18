@@ -113,8 +113,10 @@ export function resolveRelatedExperiments({
     originals.forEach((uuid) => claimed.add(uuid));
   }
 
+  // Sorted, so the same pairs always make the same URL and cache key.
   const resolveExperimentVariants = [...variants]
     .map(([originalUuid, variantUuid]) => `${originalUuid}:${variantUuid}`)
+    .sort()
     .join(",");
   return { variants, exposures, resolveExperimentVariants };
 }

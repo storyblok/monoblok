@@ -51,8 +51,11 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * or full slug". Defaults to the ID, and `nameField` when there is one.
    */
   targetDescription?: string;
-  /** `list` table columns. Write results get their own fixed columns. */
-  columns: TableColumn<ListedRecord<T>>[];
+  /**
+   * `list` table columns, for a resource with `list`. Write results get their
+   * own fixed columns.
+   */
+  columns?: TableColumn<ListedRecord<T>>[];
   /** What `get` shows on a terminal. Defaults to every field. */
   view?: {
     fields: (record: ListedRecord<T>) => Record<string, unknown>;
@@ -84,10 +87,12 @@ export interface CrudHelp {
 
 export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   /**
-   * Every record, paging if the API pages. One call per run backs targets,
-   * staleness checks and the name pre-check.
+   * Every record of the space, a page at a time as the caller reads. Backs the
+   * `list` verb, and, read in full once per run, name targets, staleness checks
+   * and the name pre-check. Leave `list` out of `verbs` for a resource without
+   * it. Without it, a resource gets only `get` and a single `create`.
    */
-  listAll: () => Promise<T[]>;
+  list?: () => AsyncIterable<T>;
   /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */
   get?: (id: number) => Promise<T>;
   create: (payload: Payload) => Promise<T>;
@@ -96,7 +101,7 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   delete: (record: T) => Promise<void>;
   /**
    * The record a target names, with the resource's own lookup, in place of
-   * `get` by ID and a search through `listAll`. `undefined` when the space has
+   * `get` by ID and a search through `list`. `undefined` when the space has
    * none. For a resource too large to list.
    */
   find?: (target: string) => Promise<T | undefined>;

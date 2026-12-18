@@ -128,9 +128,8 @@ export function embeddedCollection<T extends ResourceRecord, E>({
   }
 
   return {
-    listAll: async () => {
-      known = await read();
-      return [...known];
+    list: async function* () {
+      yield* await readEntries();
     },
     create: async (payload) => {
       const entries = await readEntries();

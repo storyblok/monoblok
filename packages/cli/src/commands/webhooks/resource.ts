@@ -119,9 +119,9 @@ export const webhooksResource: CrudResource<Webhook> = {
     const path = { space_id: spaceId };
     return {
       // One unpaginated request: the API returns every webhook of the space.
-      listAll: async () => {
+      list: async function* () {
         const { data } = await client.webhooks.list({ path, throwOnError: true });
-        return data.webhook_endpoints;
+        yield* data.webhook_endpoints;
       },
       get: async (id) => {
         const { data } = await client.webhooks.get(id, { path, throwOnError: true });

@@ -1,8 +1,7 @@
 import {
   createPhaseTracker,
   createResultOutput,
-  isDeliberateStop,
-  isLimitReached,
+  deliberateStop,
   toPhaseSummary,
 } from "../../../lib/pipe";
 import {
@@ -92,16 +91,12 @@ export async function runFind({
     // the command rather than failures: the results asked for were produced, and
     // the rest of the scope was never worth walking. Everything below still runs,
     // so the summary on stderr reports what the run managed to do.
-    // Once the run has been stopped on purpose, whichever stream reports the
-    // teardown first decides what `pipeline()` rejects with — a buffered stage
-    // flushing as the stop lands surfaces it as a premature close — so the stop
-    // itself is what decides, not the error.
-    const reason = output.signal.aborted ? output.signal.reason : error;
-    if (!isDeliberateStop(error) && !isDeliberateStop(reason)) {
+    const stop = deliberateStop(error, output.signal);
+    if (!stop) {
       throw error;
     }
     earlyExit = true;
-    stoppedByLimit = isLimitReached(error) || isLimitReached(reason);
+    stoppedByLimit = stop === "limit";
   } finally {
     tracker.stop();
     output.close();

@@ -46,18 +46,21 @@ test.describe("@storyblok/js", () => {
   });
 
   test.describe("Bridge", () => {
-    test("should load the bridge for the story being edited", async ({ page, baseURL }) => {
+    test("should start the bridge for the story being edited", async ({ page, baseURL }) => {
       const preview = await openInIframe(page, baseURL, editorUrl(STORY_ID));
       await preview.locator(".with-bridge").click();
       await expect(bridgeStylesheet(preview)).toBeAttached();
     });
 
-    test("should not load the bridge when another story is edited", async ({ page, baseURL }) => {
+    test("should not start the bridge when another story is edited", async ({ page, baseURL }) => {
       const preview = await openInIframe(page, baseURL, editorUrl(STORY_ID + 1));
-      const storyResponse = page.waitForResponse(/cdn\/stories\/js/);
       await preview.locator(".with-bridge").click();
-      await storyResponse;
-      await page.waitForLoadState("networkidle");
+      // The story ID check has run, and the bridge chunk has loaded, so any
+      // start callback it queued would have run.
+      await expect(preview.locator("body[data-bridge-checked]")).toBeAttached();
+      await expect
+        .poll(() => preview.locator("body").evaluate(() => typeof window.StoryblokBridge))
+        .toBe("function");
       await expect(bridgeStylesheet(preview)).not.toBeAttached();
     });
 
@@ -65,7 +68,11 @@ test.describe("@storyblok/js", () => {
       const errors = collectConsoleErrors(page);
       const preview = await openInIframe(page, baseURL, editorUrl(STORY_ID));
       await preview.locator(".without-bridge").click();
-      await page.waitForLoadState("networkidle");
+      await expect(preview.locator("body[data-bridge-checked]")).toBeAttached();
+      // Loading the bridge sets this global synchronously.
+      expect(
+        await preview.locator("body").evaluate(() => typeof window.storyblokRegisterEvent),
+      ).toBe("undefined");
       await expect(bridgeStylesheet(preview)).not.toBeAttached();
       expect(errors).toEqual([]);
     });

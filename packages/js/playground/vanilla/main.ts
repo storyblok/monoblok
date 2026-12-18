@@ -32,6 +32,8 @@ window.initWithBridge = async () => {
     console.log("-- PLAYGROUND --");
     console.log(newStory);
   });
+  // Lets the e2e tests know the story ID check has run.
+  document.body.dataset.bridgeChecked = "";
 };
 
 window.initWithoutBridge = () => {
@@ -42,6 +44,7 @@ window.initWithoutBridge = () => {
 
   // Used to test that the bridge doesn't load, even for the story being edited
   useStoryblokBridge(110300312, () => {});
+  document.body.dataset.bridgeChecked = "";
 };
 
 window.loadStoryblokBridgeScript = () => {

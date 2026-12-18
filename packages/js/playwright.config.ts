@@ -13,7 +13,8 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
     command: "pnpm run playground --port 5276 --strictPort",
-    reuseExistingServer: !process.env.CI,
+    // Don't reuse a server on this port, e.g. another worktree's playground.
+    reuseExistingServer: false,
     timeout: 120_000,
     url,
   },

@@ -1,7 +1,7 @@
 /* eslint-disable no-console */
 import type { StoryblokRichTextDoc, StoryblokRichTextRenderContext } from "@storyblok/js";
 import {
-  apiPlugin,
+  createApiClient,
   onStoryblokEditorEvent,
   renderRichText,
   storyblokInit,
@@ -18,13 +18,11 @@ declare global {
   }
 }
 
+// `useStoryblokBridge` is deprecated, but the e2e tests cover its story ID check.
 window.initWithBridge = async () => {
-  const { storyblokApi } = storyblokInit({
-    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-    use: [apiPlugin],
-  });
+  const client = createApiClient({ accessToken: "OurklwV5XsDJTIE1NJaD2wtt", throwOnError: true });
 
-  const { data } = await storyblokApi!.stories.get("js", {
+  const { data } = await client.stories.get("js", {
     query: { version: "draft" },
   });
 
@@ -37,10 +35,7 @@ window.initWithBridge = async () => {
 };
 
 window.initWithoutBridge = () => {
-  storyblokInit({
-    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-    bridge: false,
-  });
+  storyblokInit({ bridge: false });
 
   // Used to test that the bridge doesn't load, even for the story being edited
   useStoryblokBridge(110300312, () => {});

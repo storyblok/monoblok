@@ -1,55 +1,56 @@
 import { createApiClient } from "@storyblok/api-client";
-import type { ContentApiClientConfig } from "@storyblok/api-client";
 
 import type { SbInitResult, SbSDKOptions } from "./types";
 
-/** The deprecated `apiOptions` that still take effect. */
+/** The `apiOptions` that still take effect. */
 const CARRIED_OVER_API_OPTIONS = new Set(["accessToken", "region"]);
 
-const warnAboutApiOptions = (apiOptions: NonNullable<SbSDKOptions["apiOptions"]>): void => {
-  const keys = Object.keys(apiOptions).filter((key) => apiOptions[key] !== undefined);
-  if (keys.length === 0) {
-    return;
-  }
-  const ignored = keys.filter((key) => !CARRIED_OVER_API_OPTIONS.has(key));
+const warnAboutDeprecation = (apiOptions: NonNullable<SbSDKOptions["apiOptions"]>): void => {
+  const ignored = Object.keys(apiOptions).filter(
+    (key) => apiOptions[key] !== undefined && !CARRIED_OVER_API_OPTIONS.has(key),
+  );
   const ignoredHint =
-    ignored.length > 0 ? ` Ignored: ${ignored.map((key) => `\`${key}\``).join(", ")}.` : "";
+    ignored.length > 0
+      ? ` These \`apiOptions\` are ignored: ${ignored.map((key) => `\`${key}\``).join(", ")}.`
+      : "";
   console.warn(
-    "[Storyblok] The `apiOptions` option is deprecated and will be removed in the next major version. " +
-      "Use `clientOptions`, which takes the `@storyblok/api-client` options. " +
-      `Only \`accessToken\` and \`region\` still take effect.${ignoredHint}`,
+    "[Storyblok] `storyblokInit` with `apiPlugin` is deprecated and will be removed in the next major version. " +
+      "Create the client with `createApiClient({ accessToken, region })` instead." +
+      ignoredHint,
   );
 };
 
 /**
  * Creates the `@storyblok/api-client` instance that `storyblokInit` returns as
- * `storyblokApi`.
+ * `storyblokApi`. Requests throw on an error, and relations and links are
+ * inlined, as they were with `storyblok-js-client`, which earlier versions
+ * used. Like `storyblok-js-client` by default, the client doesn't cache
+ * responses. Of `apiOptions`, only `accessToken` and `region` take effect.
  *
- * Requests throw on an error, and relations and links are inlined, unless
- * `clientOptions` turns that off. Both match `storyblok-js-client`, which
- * earlier versions used.
+ * @deprecated Use `createApiClient` instead. Removed in the next major version.
+ * @todo(next-major): Remove `apiPlugin` with `storyblokInit`.
  */
-export default function apiPlugin(
-  options: SbSDKOptions<boolean, boolean, boolean> = {},
-): SbInitResult<boolean, boolean, boolean> | undefined {
-  const { accessToken: topLevelAccessToken, apiOptions = {}, clientOptions = {} } = options;
-  warnAboutApiOptions(apiOptions);
-
-  const accessToken = clientOptions.accessToken || apiOptions.accessToken || topLevelAccessToken;
+export default function apiPlugin(options: SbSDKOptions = {}): SbInitResult | undefined {
+  const { apiOptions = {} } = options;
+  const accessToken = apiOptions.accessToken || options.accessToken;
   if (!accessToken) {
     console.error(
       "You need to provide an access token to interact with Storyblok API. Read https://www.storyblok.com/docs/api/content-delivery#topics/authentication",
     );
     return undefined;
   }
+  warnAboutDeprecation(apiOptions);
 
-  const config: ContentApiClientConfig<boolean, boolean, boolean> = {
-    ...clientOptions,
-    accessToken,
-    region: clientOptions.region ?? apiOptions.region,
-    throwOnError: clientOptions.throwOnError ?? true,
-    inlineRelations: clientOptions.inlineRelations ?? true,
-    inlineLinks: clientOptions.inlineLinks ?? true,
+  return {
+    storyblokApi: createApiClient({
+      accessToken,
+      region: apiOptions.region,
+      throwOnError: true,
+      inlineRelations: true,
+      inlineLinks: true,
+      // `storyblok-js-client` cached nothing unless configured to, and the
+      // `cache` option it took is ignored here.
+      cache: false,
+    }),
   };
-  return { storyblokApi: createApiClient(config) };
 }

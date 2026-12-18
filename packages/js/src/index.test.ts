@@ -9,7 +9,9 @@ import {
   storyblokInit,
   useStoryblokBridge,
 } from "./index";
-import type { ISbStoryData, SbPluginFactory } from "./index";
+import type { Component } from "@storyblok/api-client";
+
+import type { ContentApiClient, ISbStoryData, SbInitResult, SbPluginFactory } from "./index";
 
 const { onStoryblokEditorEvent, stopListening } = vi.hoisted(() => {
   const stopListening = vi.fn();
@@ -50,8 +52,13 @@ const requestedUrl = (fetchMock: ReturnType<typeof respondWith>): URL => {
   return new URL(input instanceof Request ? input.url : input);
 };
 
+const stubFetch = (fetchMock: ReturnType<typeof respondWith>) => vi.stubGlobal("fetch", fetchMock);
+
+const silenceWarnings = () => vi.spyOn(console, "warn").mockImplementation(() => {});
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("storyblokInit", () => {
@@ -65,13 +72,25 @@ describe("storyblokInit", () => {
     expect(storyblokInit({ use: [one, two] })).toEqual({ one: 1, two: 2 });
   });
 
+  it("should pass plugins the top-level access token in apiOptions", () => {
+    const plugin = vi.fn<SbPluginFactory>(() => undefined);
+    storyblokInit({ accessToken: "token", bridge: false, use: [plugin] });
+    expect(plugin).toHaveBeenCalledWith({ bridge: false, apiOptions: { accessToken: "token" } });
+  });
+
+  it("should not change the apiOptions it is given", () => {
+    const apiOptions = { region: "us" as const };
+    storyblokInit({ accessToken: "token", apiOptions, use: [() => undefined] });
+    expect(apiOptions).toEqual({ region: "us" });
+  });
+});
+
+describe("apiPlugin", () => {
   it("should fetch a story with an api-client instance", async () => {
+    silenceWarnings();
     const fetch = respondWith({ story: { id: 1, name: "Home" }, cv: 1 });
-    const { storyblokApi } = storyblokInit({
-      accessToken: "token",
-      use: [apiPlugin],
-      clientOptions: { fetch },
-    });
+    stubFetch(fetch);
+    const { storyblokApi } = storyblokInit({ accessToken: "token", use: [apiPlugin] });
 
     const { data } = await storyblokApi!.stories.get("home", { query: { version: "draft" } });
 
@@ -80,41 +99,24 @@ describe("storyblokInit", () => {
     expect(requestedUrl(fetch).searchParams.get("token")).toBe("token");
   });
 
-  it("should throw a ClientError on a failed request by default", async () => {
-    const { storyblokApi } = storyblokInit({
-      accessToken: "token",
-      use: [apiPlugin],
-      clientOptions: { fetch: respondWith({ error: "Not found" }, 404) },
-    });
+  it("should throw a ClientError on a failed request", async () => {
+    silenceWarnings();
+    stubFetch(respondWith({ error: "Not found" }, 404));
+    const { storyblokApi } = storyblokInit({ accessToken: "token", use: [apiPlugin] });
 
     await expect(storyblokApi!.stories.get("missing")).rejects.toBeInstanceOf(ClientError);
   });
 
-  it("should return the error with clientOptions.throwOnError: false", async () => {
-    const { storyblokApi } = storyblokInit({
-      accessToken: "token",
-      use: [apiPlugin],
-      clientOptions: { fetch: respondWith({ error: "Not found" }, 404), throwOnError: false },
-    });
-
-    const result = await storyblokApi!.stories.get("missing");
-
-    expect(result.error).toBeInstanceOf(ClientError);
-    expectTypeOf(result.error).toEqualTypeOf<ClientError | undefined>();
-  });
-
-  it("should inline resolved relations by default", async () => {
+  it("should inline resolved relations", async () => {
+    silenceWarnings();
     const author = {
       uuid: "author-uuid",
       name: "Ada",
       content: { _uid: "b", component: "author" },
     };
     const article = { id: 1, content: { _uid: "a", component: "article", author: "author-uuid" } };
-    const { storyblokApi } = storyblokInit({
-      accessToken: "token",
-      use: [apiPlugin],
-      clientOptions: { fetch: respondWith({ story: article, rels: [author], cv: 1 }) },
-    });
+    stubFetch(respondWith({ story: article, rels: [author], cv: 1 }));
+    const { storyblokApi } = storyblokInit({ accessToken: "token", use: [apiPlugin] });
 
     const { data } = await storyblokApi!.stories.get("article", {
       query: { version: "draft", resolve_relations: "article.author" },
@@ -123,33 +125,63 @@ describe("storyblokInit", () => {
     expect(data.story.content).toMatchObject({ author: { name: "Ada" } });
   });
 
-  it("should log an error and return no client without an access token", () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("should not cache responses, as storyblok-js-client did", async () => {
+    silenceWarnings();
+    const fetch = respondWith({ story: { id: 1 }, cv: 1 });
+    stubFetch(fetch);
+    const { storyblokApi } = storyblokInit({ accessToken: "token", use: [apiPlugin] });
 
-    expect(storyblokInit({ use: [apiPlugin] }).storyblokApi).toBeUndefined();
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("access token"));
+    await storyblokApi!.stories.get("home", { query: { cv: 1 } });
+    await storyblokApi!.stories.get("home", { query: { cv: 1 } });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("should keep accessToken and region of the deprecated apiOptions and name the rest", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("should use accessToken and region of apiOptions", async () => {
+    silenceWarnings();
     const fetch = respondWith({ story: { id: 1 }, cv: 1 });
+    stubFetch(fetch);
     const { storyblokApi } = storyblokInit({
+      accessToken: "top-level",
       use: [apiPlugin],
-      apiOptions: { accessToken: "legacy", region: "us", cache: { type: "memory" } },
-      clientOptions: { fetch },
+      apiOptions: { accessToken: "legacy", region: "us" },
     });
 
     await storyblokApi!.stories.get("home", { query: { version: "draft" } });
 
     expect(requestedUrl(fetch).hostname).toBe("api-us.storyblok.com");
     expect(requestedUrl(fetch).searchParams.get("token")).toBe("legacy");
-    expect(warn).toHaveBeenCalledOnce();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("Ignored: `cache`."));
   });
 
-  it("should not warn without apiOptions", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("should warn that it is deprecated", () => {
+    const warn = silenceWarnings();
     storyblokInit({ accessToken: "token", use: [apiPlugin] });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("createApiClient"));
+    expect(warn).toHaveBeenCalledWith(expect.not.stringContaining("ignored"));
+  });
+
+  it("should name the apiOptions it ignores", () => {
+    const warn = silenceWarnings();
+    storyblokInit({
+      use: [apiPlugin],
+      apiOptions: { accessToken: "token", region: "us", cache: { type: "memory" }, https: false },
+    });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("These `apiOptions` are ignored: `cache`, `https`."),
+    );
+  });
+
+  it("should work when called directly", () => {
+    silenceWarnings();
+    expect(apiPlugin({ accessToken: "token" })?.storyblokApi).toBeDefined();
+  });
+
+  it("should log an error and return no client without an access token", () => {
+    const warn = silenceWarnings();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect(storyblokInit({ use: [apiPlugin] }).storyblokApi).toBeUndefined();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("access token"));
     expect(warn).not.toHaveBeenCalled();
   });
 });
@@ -200,6 +232,14 @@ describe("useStoryblokBridge", () => {
     expect(onStoryblokEditorEvent).toHaveBeenCalledWith(expect.any(Function), {
       resolveRelations: ["article.author", "article.tags"],
       resolveLinks: "link",
+    });
+  });
+
+  it("should trim the relations of a comma-separated list", () => {
+    useStoryblokBridge(42, vi.fn(), { resolveRelations: "article.author, article.tags," });
+
+    expect(onStoryblokEditorEvent).toHaveBeenCalledWith(expect.any(Function), {
+      resolveRelations: ["article.author", "article.tags"],
     });
   });
 
@@ -262,5 +302,11 @@ describe("exports", () => {
 
   it("should keep the ISbStoryData type that the CLI's generated files import", () => {
     expectTypeOf<ISbStoryData<{ title: string }>["content"]>().toEqualTypeOf<{ title: string }>();
+  });
+
+  it("should type the client apiPlugin creates", () => {
+    expectTypeOf<SbInitResult["storyblokApi"]>().toEqualTypeOf<
+      ContentApiClient<Component, Record<never, never>, true, true, true> | undefined
+    >();
   });
 });

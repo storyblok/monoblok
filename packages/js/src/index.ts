@@ -18,8 +18,14 @@ const toLivePreviewOptions = ({
 }: StoryblokBridgeConfigV2): LivePreviewOptions => ({
   ...rest,
   resolveRelations:
-    typeof resolveRelations === "string" ? resolveRelations.split(",") : resolveRelations,
-  // The bridge accepts "link" at runtime and the docs list it, but its types omit it.
+    typeof resolveRelations === "string"
+      ? resolveRelations
+          .split(",")
+          .map((relation) => relation.trim())
+          .filter(Boolean)
+      : resolveRelations,
+  // The Preview Bridge passes its options to the Visual Editor as they are,
+  // and the editor accepts "link", but the bridge's types omit it.
   resolveLinks: resolveLinks as LivePreviewOptions["resolveLinks"],
 });
 
@@ -32,7 +38,9 @@ const toLivePreviewOptions = ({
  * @deprecated Use `onStoryblokEditorEvent` instead. Removed in the next major version.
  * @todo(next-major): Remove `useStoryblokBridge` and `registerStoryblokBridge`.
  */
-export const useStoryblokBridge = <T extends StoryblokComponentType<string> = any>(
+export const useStoryblokBridge = <
+  T extends StoryblokComponentType<string> = ISbStoryData["content"],
+>(
   id: number,
   cb: (newStory: ISbStoryData<T>) => void,
   options: StoryblokBridgeConfigV2 = {},
@@ -54,22 +62,32 @@ export const useStoryblokBridge = <T extends StoryblokComponentType<string> = an
   }, toLivePreviewOptions(options));
 };
 
-/** @deprecated Use `onStoryblokEditorEvent` instead. Removed in the next major version. */
+/**
+ * Alias of `useStoryblokBridge`.
+ *
+ * @deprecated Use `onStoryblokEditorEvent` instead. Removed in the next major version.
+ */
 export const registerStoryblokBridge = useStoryblokBridge;
 
-export const storyblokInit = <
-  ThrowOnError extends boolean = true,
-  InlineRelations extends boolean = true,
-  InlineLinks extends boolean = true,
->(
-  pluginOptions: SbSDKOptions<ThrowOnError, InlineRelations, InlineLinks> = {},
-): SbInitResult<ThrowOnError, InlineRelations, InlineLinks> => {
-  const { bridge, use = [] } = pluginOptions;
+/**
+ * Runs the plugins in `use` and returns their merged results, such as the
+ * `storyblokApi` that `apiPlugin` creates.
+ *
+ * @deprecated Use `createApiClient` to create the client and
+ * `onStoryblokEditorEvent` for live updates instead. Removed in the next major version.
+ * @todo(next-major): Remove `storyblokInit`, `apiPlugin` and their types.
+ */
+export const storyblokInit = (pluginOptions: SbSDKOptions = {}): SbInitResult => {
+  const { bridge, accessToken, use = [], apiOptions = {} } = pluginOptions;
+  const options = {
+    bridge,
+    apiOptions: { ...apiOptions, accessToken: apiOptions.accessToken || accessToken },
+  };
 
-  let result: SbInitResult<ThrowOnError, InlineRelations, InlineLinks> = {};
-  use.forEach((pluginFactory: any) => {
-    result = { ...result, ...pluginFactory(pluginOptions) };
-  });
+  let result: SbInitResult = {};
+  for (const pluginFactory of use) {
+    result = { ...result, ...pluginFactory(options) };
+  }
 
   bridgeEnabled = bridge !== false;
 

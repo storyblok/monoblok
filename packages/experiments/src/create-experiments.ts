@@ -12,7 +12,10 @@ import { assignVariant } from "./assign-variant";
 import { createConversion } from "./create-conversion";
 import { findExperimentBySlug } from "./find-experiment-by-slug";
 import { resolveExperiment } from "./resolve-experiment";
-import { resolveRelations, type ResolvedRelations } from "./resolve-relations";
+import {
+  resolveRelatedExperiments,
+  type ResolvedRelatedExperiments,
+} from "./resolve-related-experiments";
 
 export interface CreateExperimentsOptions {
   experiments: Experiment[];
@@ -68,7 +71,7 @@ export interface FactoryResolvedExperiment {
   delivered: Promise<void>;
 }
 
-export interface FactoryResolveRelationsOptions {
+export interface FactoryResolveRelatedExperimentsOptions {
   /**
    * UUIDs of the stories related to the page, such as `rels.map((rel) => rel.uuid)`
    * plus any `rel_uuids`.
@@ -82,7 +85,7 @@ export interface FactoryResolveRelationsOptions {
   exposure?: boolean;
 }
 
-export interface FactoryResolvedRelations extends ResolvedRelations {
+export interface FactoryResolvedRelatedExperiments extends ResolvedRelatedExperiments {
   /**
    * Resolves once the exposure deliveries have settled. Never rejects; failures
    * go to `onError`. Already resolved when nothing was delivered.
@@ -111,10 +114,12 @@ export interface Experiments {
   /**
    * Resolves the experiments on a page's related stories (`resolve_relations`)
    * and, unless `exposure: false`, delivers one exposure per experiment that
-   * applies. Fetch the page again with `param` as `resolve_experiment_variants`
+   * applies. Fetch the page again with `resolveExperimentVariants` as `resolve_experiment_variants`
    * to render the variants. Like `resolveExperiment`, it does not deduplicate.
    */
-  resolveRelations: (options: FactoryResolveRelationsOptions) => FactoryResolvedRelations;
+  resolveRelatedExperiments: (
+    options: FactoryResolveRelatedExperimentsOptions,
+  ) => FactoryResolvedRelatedExperiments;
   /**
    * Delivers a conversion event for every experiment `visitorId` is bucketed
    * into. Resolves once delivery has settled; never rejects.
@@ -362,8 +367,8 @@ export function createExperiments({
       };
     },
 
-    resolveRelations({ uuids, visitorId, exposure: fireExposure = true }) {
-      const resolved = resolveRelations({ experiments, uuids, visitorId });
+    resolveRelatedExperiments({ uuids, visitorId, exposure: fireExposure = true }) {
+      const resolved = resolveRelatedExperiments({ experiments, uuids, visitorId });
       const delivered = fireExposure ? sendAll(resolved.exposures) : Promise.resolve();
       return { ...resolved, delivered };
     },

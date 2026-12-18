@@ -6,8 +6,8 @@ export type {
   CreateExperimentsOptions,
   Experiments,
   FactoryResolvedExperiment,
-  FactoryResolvedRelations,
-  FactoryResolveRelationsOptions,
+  FactoryResolvedRelatedExperiments,
+  FactoryResolveRelatedExperimentsOptions,
   TrackOptions,
 } from "./create-experiments";
 export { defineGoal } from "./define-goal";
@@ -15,8 +15,11 @@ export type { ConversionGoal } from "./define-goal";
 export { findExperimentBySlug } from "./find-experiment-by-slug";
 export { resolveExperiment } from "./resolve-experiment";
 export type { ResolvedExperiment } from "./resolve-experiment";
-export { resolveRelations } from "./resolve-relations";
-export type { ResolvedRelations, ResolveRelationsOptions } from "./resolve-relations";
+export { resolveRelatedExperiments } from "./resolve-related-experiments";
+export type {
+  ResolvedRelatedExperiments,
+  ResolveRelatedExperimentsOptions,
+} from "./resolve-related-experiments";
 export type {
   Adapter,
   Assignment,

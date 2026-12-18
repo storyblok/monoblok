@@ -42,7 +42,7 @@ import {
   assignVariant,
   createExperiments,
   resolveExperiment,
-  resolveRelations,
+  resolveRelatedExperiments,
 } from "@storyblok/experiments";
 import { fetchAdapter } from "@storyblok/experiments/adapters";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -325,7 +325,7 @@ describe("@storyblok/experiments CDN round-trip", () => {
     });
   });
 
-  describe("resolveRelations", () => {
+  describe("resolveRelatedExperiments", () => {
     const visitorIn = (isControl: boolean): string => {
       for (let index = 0; index < 50; index++) {
         const visitorId = `visitor-relations-${index}`;
@@ -342,7 +342,7 @@ describe("@storyblok/experiments CDN round-trip", () => {
       const query = { resolve_relations: RESOLVE_RELATIONS };
       const { data: page } = await capi.stories.get(PAGE_SLUG, { query, throwOnError: true });
 
-      const resolution = resolveRelations({
+      const resolution = resolveRelatedExperiments({
         experiments,
         uuids: (page.rels ?? []).map((rel) => rel.uuid),
         visitorId,
@@ -352,7 +352,7 @@ describe("@storyblok/experiments CDN round-trip", () => {
       }
 
       const { data: variantPage } = await capi.stories.get(PAGE_SLUG, {
-        query: { ...query, resolve_experiment_variants: resolution.param },
+        query: { ...query, resolve_experiment_variants: resolution.resolveExperimentVariants },
         throwOnError: true,
       });
       return { resolution, rels: variantPage.rels ?? [] };

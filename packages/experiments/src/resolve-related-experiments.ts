@@ -1,7 +1,7 @@
 import type { Assignment, Experiment, Exposure } from "./types";
 import { assignVariant } from "./assign-variant";
 
-export interface ResolveRelationsOptions {
+export interface ResolveRelatedExperimentsOptions {
   experiments: Experiment[];
   /**
    * UUIDs of the stories related to the page, such as `rels.map((rel) => rel.uuid)`
@@ -15,7 +15,7 @@ export interface ResolveRelationsOptions {
  * The outcome of resolving a page's related stories for one visitor: which of
  * them to render as a variant, and what to report.
  */
-export interface ResolvedRelations {
+export interface ResolvedRelatedExperiments {
   /**
    * Original story UUID → UUID of the variant story to render in its place.
    * Holds only the stories the visitor sees as a variant, so it is empty for
@@ -29,7 +29,7 @@ export interface ResolvedRelations {
    * `resolve_experiment_variants` parameter of a single-story request. Empty
    * when `variants` is.
    */
-  param: string;
+  resolveExperimentVariants: string;
 }
 
 const exposureFor = (assignment: Assignment): Exposure => ({
@@ -49,17 +49,17 @@ const mapsAnyUuid = (experiment: Experiment, uuids: ReadonlySet<string>): boolea
 /**
  * Buckets `visitorId` into every running experiment on one of the related
  * stories `uuids` and maps each story to the variant story to render. Pure, no
- * I/O: fetch the page again with `param` as `resolve_experiment_variants`, and
+ * I/O: fetch the page again with `resolveExperimentVariants` as `resolve_experiment_variants`, and
  * the API returns each related story with its variant's content.
  *
  * A story in more than one running experiment renders the variant of the
  * first experiment that maps it.
  */
-export function resolveRelations({
+export function resolveRelatedExperiments({
   experiments,
   uuids,
   visitorId,
-}: ResolveRelationsOptions): ResolvedRelations {
+}: ResolveRelatedExperimentsOptions): ResolvedRelatedExperiments {
   const related = new Set(uuids);
   const variants = new Map<string, string>();
   const exposures: Exposure[] = [];
@@ -85,8 +85,8 @@ export function resolveRelations({
     }
   }
 
-  const param = [...variants]
+  const resolveExperimentVariants = [...variants]
     .map(([originalUuid, variantUuid]) => `${originalUuid}:${variantUuid}`)
     .join(",");
-  return { variants, exposures, param };
+  return { variants, exposures, resolveExperimentVariants };
 }

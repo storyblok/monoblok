@@ -2,7 +2,7 @@ import type { Experiment } from "./types";
 import { describe, expect, it } from "vitest";
 import { assignVariant } from "./assign-variant";
 import { ctaExperiment } from "./fixtures";
-import { resolveRelations } from "./resolve-relations";
+import { resolveRelatedExperiments } from "./resolve-related-experiments";
 
 const alwaysVariant = (experiment: Experiment): Experiment => ({
   ...experiment,
@@ -21,7 +21,7 @@ const urgentVisitor = (experiment: Experiment): string => {
   throw new Error("no visitor buckets into a variant");
 };
 
-describe("resolveRelations", () => {
+describe("resolveRelatedExperiments", () => {
   it("skips mappings without UUIDs, as returned by APIs that predate them", () => {
     const withoutUuids: Experiment = {
       ...ctaExperiment,
@@ -35,13 +35,13 @@ describe("resolveRelations", () => {
       })),
     };
 
-    const result = resolveRelations({
+    const result = resolveRelatedExperiments({
       experiments: [withoutUuids],
       uuids: ["uuid-cta"],
       visitorId: urgentVisitor(withoutUuids),
     });
 
-    expect(result).toEqual({ variants: new Map(), exposures: [], param: "" });
+    expect(result).toEqual({ variants: new Map(), exposures: [], resolveExperimentVariants: "" });
   });
 
   it("renders the first experiment's variant for a story in two experiments, exposing both", () => {
@@ -63,7 +63,7 @@ describe("resolveRelations", () => {
       ],
     });
 
-    const result = resolveRelations({
+    const result = resolveRelatedExperiments({
       experiments: [first, second],
       uuids: ["uuid-cta"],
       visitorId: "visitor-1",
@@ -95,12 +95,12 @@ describe("resolveRelations", () => {
       ],
     });
 
-    const result = resolveRelations({
+    const result = resolveRelatedExperiments({
       experiments: [twoStories],
       uuids: ["uuid-footer"],
       visitorId: "visitor-1",
     });
 
-    expect(result.param).toBe("uuid-footer:uuid-footer-urgent");
+    expect(result.resolveExperimentVariants).toBe("uuid-footer:uuid-footer-urgent");
   });
 });

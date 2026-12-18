@@ -681,10 +681,10 @@ describe("scenario: experiments on resolved relations", () => {
     });
     const visitorId = visitorOn(ctaExperiment, "var_cta_urgent");
 
-    const resolution = experiments.resolveRelations({ uuids: ["uuid-cta"], visitorId });
+    const resolution = experiments.resolveRelatedExperiments({ uuids: ["uuid-cta"], visitorId });
 
     expect([...resolution.variants]).toEqual([["uuid-cta", "uuid-cta-urgent"]]);
-    expect(resolution.param).toBe("uuid-cta:uuid-cta-urgent");
+    expect(resolution.resolveExperimentVariants).toBe("uuid-cta:uuid-cta-urgent");
     expect(sink.ofType("exposure")).toEqual([
       {
         type: "exposure",
@@ -703,10 +703,10 @@ describe("scenario: experiments on resolved relations", () => {
     });
     const visitorId = visitorOn(ctaExperiment, "var_cta_control");
 
-    const resolution = experiments.resolveRelations({ uuids: ["uuid-cta"], visitorId });
+    const resolution = experiments.resolveRelatedExperiments({ uuids: ["uuid-cta"], visitorId });
 
     expect(resolution.variants.size).toBe(0);
-    expect(resolution.param).toBe("");
+    expect(resolution.resolveExperimentVariants).toBe("");
     expect(sink.ofType("exposure")).toHaveLength(1);
     expect(sink.ofType("exposure")[0].variant.public_id).toBe("var_cta_control");
   });
@@ -716,7 +716,7 @@ describe("scenario: experiments on resolved relations", () => {
     const config = { experiments: [ctaExperiment], adapters: [sink.adapter] };
     const visitorId = visitorOn(ctaExperiment, "var_cta_urgent");
 
-    const { exposures } = createExperiments(config).resolveRelations({
+    const { exposures } = createExperiments(config).resolveRelatedExperiments({
       uuids: ["uuid-cta"],
       visitorId,
       exposure: false,
@@ -734,7 +734,7 @@ describe("scenario: experiments on resolved relations", () => {
       adapters: [sink.adapter],
     });
 
-    const resolution = experiments.resolveRelations({
+    const resolution = experiments.resolveRelatedExperiments({
       uuids: ["uuid-cta"],
       visitorId: "visitor-7",
     });

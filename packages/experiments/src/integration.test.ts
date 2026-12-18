@@ -727,6 +727,22 @@ describe("scenario: experiments on resolved relations", () => {
     expect(sink.ofType("exposure")).toHaveLength(1);
   });
 
+  it("attributes a deprecated track(goal) to the experiments it exposed", async () => {
+    const sink = createSink();
+    const experiments = createExperiments({
+      experiments: [ctaExperiment],
+      adapters: [sink.adapter],
+    });
+    const visitorId = visitorOn(ctaExperiment, "var_cta_urgent");
+
+    experiments.resolveRelatedExperiments({ uuids: ["uuid-cta"], visitorId });
+    await experiments.track("signup");
+
+    expect(sink.ofType("conversion")).toMatchObject([
+      { experiment: { id: 789 }, variant: { public_id: "var_cta_urgent" }, visitorId },
+    ]);
+  });
+
   it("ignores experiments on stories that are not related to the page", () => {
     const sink = createSink();
     const experiments = createExperiments({

@@ -213,9 +213,10 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
  * 2. The `visitorIdOrProps` branch in `track`, along with the `arguments.length`
  *    ambiguity guard it needs, leaving `track(goal, visitorId, options?)` with a
  *    plain signature and a required `visitorId`.
- * 3. `rememberedAssignments` and the `.set` call in `resolveExperiment`. This is
- *    the only per-visitor state left in the factory; dropping it is what makes a
- *    module-scope instance provably safe rather than safe-by-convention.
+ * 3. `rememberedAssignments` and the `.set` calls in `resolveExperiment` and
+ *    `resolveRelatedExperiments`. This is the only per-visitor state left in the
+ *    factory; dropping it is what makes a module-scope instance provably safe
+ *    rather than safe-by-convention.
  * 4. `Assignment.experimentId`, superseded by `experiment.id` and kept only so
  *    1.x readers keep compiling. Lives in `types.ts`, filled in `assign-variant.ts`.
  *
@@ -239,12 +240,12 @@ export function createExperiments({
   // Async deliveries still in flight, so flush() can await them.
   const pending = new Set<Promise<void>>();
 
-  // Assignments remembered by resolveExperiment, solely to keep the deprecated
-  // `track(goal, props)` form working. Keyed by experiment id only, so it cannot
-  // represent more than one visitor at a time, which is exactly why the
-  // supported form takes an explicit visitorId. Its size is bounded by the
-  // number of running experiments, so it does not grow with traffic. Goes away
-  // with the overload.
+  // Assignments remembered by resolveExperiment and resolveRelatedExperiments,
+  // solely to keep the deprecated `track(goal, props)` form working. Keyed by
+  // experiment id only, so it cannot represent more than one visitor at a time,
+  // which is exactly why the supported form takes an explicit visitorId. Its
+  // size is bounded by the number of running experiments, so it does not grow
+  // with traffic. Goes away with the overload.
   const rememberedAssignments = new Map<number, Assignment>();
 
   // An adapter that throws synchronously or rejects asynchronously must never
@@ -368,11 +369,19 @@ export function createExperiments({
     },
 
     resolveRelatedExperiments({ uuids, visitorId, exposure: fireExposure = true }) {
+      const visitorAssignments = assignments(visitorId);
       const resolved = resolveRelatedExperiments({
         experiments,
         uuids,
-        assignments: assignments(visitorId),
+        assignments: visitorAssignments,
       });
+      for (const assignment of visitorAssignments) {
+        if (
+          resolved.exposures.some((exposure) => exposure.experiment.id === assignment.experiment.id)
+        ) {
+          rememberedAssignments.set(assignment.experiment.id, assignment);
+        }
+      }
       const delivered = fireExposure ? sendAll(resolved.exposures) : Promise.resolve();
       return { ...resolved, delivered };
     },

@@ -5,7 +5,7 @@
  * block since the migration ran is reported rather than silently overwritten.
  */
 import type { StoryForMigration } from "./apply-migration";
-import type { Journal, MigrationRun, StoryInverse } from "./journal";
+import { type Journal, type MigrationRun, type StoryInverse, storyVersionKey } from "./journal";
 import { MigrationError } from "./migration-error";
 import { applyPatches, deepEqual, uidsIn } from "./patch";
 import type { ApplyConflict, BlockPatch } from "./patch";
@@ -13,8 +13,10 @@ import type { ApplyConflict, BlockPatch } from "./patch";
 export type UndoPlan = {
   run: MigrationRun;
   inverse: StoryInverse[];
-  /** The stories to fetch before calling {@link undoStories}. */
+  /** The stories whose main version to fetch before calling {@link undoStories}. */
   stories: number[];
+  /** The release versions of stories to fetch before calling {@link undoStories}. */
+  releaseStories: { story: number; release: number }[];
 };
 
 export async function planUndo(input: {
@@ -50,7 +52,14 @@ export async function planUndo(input: {
         .join("\n")}`,
     );
   }
-  return { run, inverse, stories: inverse.map((entry) => entry.story) };
+  return {
+    run,
+    inverse,
+    stories: inverse.flatMap((entry) => (entry.release === undefined ? [entry.story] : [])),
+    releaseStories: inverse.flatMap(({ story, release }) =>
+      release === undefined ? [] : [{ story, release }],
+    ),
+  };
 }
 
 /**
@@ -82,14 +91,22 @@ async function laterRunsSharingBlocks(
   return sharing;
 }
 
-/** Each story's patched blocks, plus every block nested in what the patches insert or remove. */
+/**
+ * Each story's patched blocks across its versions, plus every block nested in
+ * what the patches insert or remove. Versions are merged because deploying a
+ * release makes its version's blocks the main content a later run changes.
+ */
 function blocksByStory(inverse: StoryInverse[]): Map<number, Set<string>> {
-  return new Map(
-    inverse.map((entry) => [
-      entry.story,
-      new Set(entry.patches.flatMap((patch) => [patch.uid, ...uidsIn(patch.ops)])),
-    ]),
-  );
+  const blocks = new Map<number, Set<string>>();
+  for (const entry of inverse) {
+    const uids = blocks.get(entry.story) ?? new Set<string>();
+    for (const patch of entry.patches) {
+      uids.add(patch.uid);
+      for (const uid of uidsIn(patch.ops)) uids.add(uid);
+    }
+    blocks.set(entry.story, uids);
+  }
+  return blocks;
 }
 
 export type UndoWrite = {
@@ -150,7 +167,8 @@ export type UndoOutcome = {
 export type UndoStoriesInput = {
   inverse: StoryInverse[];
   /**
-   * The stories {@link UndoPlan.stories} named, as they stand now. Pass
+   * The stories {@link UndoPlan.stories} and {@link UndoPlan.releaseStories}
+   * named, each release version with its `release`, as they stand now. Pass
    * `published` and `unpublished_changes`: without them a story the run
    * published is not republished.
    */
@@ -164,7 +182,12 @@ export type UndoStoriesInput = {
 };
 
 export function undoStories(input: UndoStoriesInput): UndoOutcome {
-  const byId = new Map(input.stories.map((story) => [story.id, story]));
+  const byVersion = new Map(
+    input.stories.map((story) => [
+      storyVersionKey({ story: story.id, release: story.release }),
+      story,
+    ]),
+  );
   const outcome: UndoOutcome = {
     writes: [],
     conflicts: [],
@@ -176,7 +199,7 @@ export function undoStories(input: UndoStoriesInput): UndoOutcome {
   };
 
   for (const entry of input.inverse) {
-    const story = byId.get(entry.story);
+    const story = byVersion.get(storyVersionKey(entry));
     if (!story) {
       outcome.unread.push(entry.story);
       continue;
@@ -204,7 +227,7 @@ export function undoStories(input: UndoStoriesInput): UndoOutcome {
       });
     }
     if (result.applied === 0) {
-      if (entry.pendingRepublish) {
+      if (entry.pendingRepublish && entry.release === undefined) {
         retryRepublish(outcome, story, entry.pendingRepublish.draft);
       }
       continue;
@@ -214,7 +237,7 @@ export function undoStories(input: UndoStoriesInput): UndoOutcome {
     if (entry.publishedByRun && !entry.before.published) {
       // A story that is not live has nothing to unpublish.
       if (story.published === true) outcome.firstPublishedByRun.push(story.slug);
-    } else if (entry.publishedByRun) {
+    } else if (entry.publishedByRun && entry.release === undefined) {
       // Republishing ships the whole draft, so it needs positive evidence that
       // the draft holds nothing but the migration and the story is still live.
       publish = story.published === true && story.unpublished_changes === false;

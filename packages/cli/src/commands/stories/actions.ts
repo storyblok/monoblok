@@ -50,7 +50,7 @@ export const fetchStories = async (
 export const fetchStory = async (
   spaceId: string,
   storyId: string | number,
-  { signal }: { signal?: AbortSignal } = {},
+  { signal, release }: { signal?: AbortSignal; release?: number } = {},
 ): Promise<Story | undefined> => {
   try {
     const client = getMapiClient();
@@ -59,6 +59,7 @@ export const fetchStory = async (
       path: {
         space_id: Number(spaceId),
       },
+      ...(release === undefined ? {} : { query: { release_id: release } }),
       signal,
       throwOnError: true,
     });
@@ -108,6 +109,7 @@ export const createStory = async (
  * @param payload.story - The story data to update
  * @param payload.force_update - Whether to force the update (optional)
  * @param payload.publish - Whether to publish the story (optional)
+ * @param payload.release_id - The pending release whose version of the story to update (optional)
  * @returns Promise with the updated story
  */
 export const updateStory = async (
@@ -117,6 +119,7 @@ export const updateStory = async (
     story: StoryUpdate;
     force_update?: string;
     publish?: number;
+    release_id?: number;
   },
 ): Promise<Story> => {
   try {
@@ -135,6 +138,7 @@ export const updateStory = async (
       query: {
         force_update: payload.force_update === "1",
         ...(payload.publish ? { publish: Boolean(payload.publish) } : {}),
+        ...(payload.release_id === undefined ? {} : { release_id: payload.release_id }),
       },
       throwOnError: true,
     });

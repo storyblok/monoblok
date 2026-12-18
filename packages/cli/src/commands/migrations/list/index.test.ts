@@ -63,6 +63,18 @@ describe("migrations list command", () => {
     };
   };
 
+  it("should list a rollback file whose last line a stopped run cut off", async () => {
+    space.hasRollbackFile(
+      "card.1700000000000",
+      { storyId: 1, name: "Home", content: {} },
+      '{"storyId":2,"name":"Ab',
+    );
+
+    expect(await listed()).toEqual([
+      expect.stringMatching(/card\.1700000000000 {2}migration functions {2}2 stories/),
+    ]);
+  });
+
   it("should list migrations that have no recorded run as pending after the runs", async () => {
     space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
     await run("run");

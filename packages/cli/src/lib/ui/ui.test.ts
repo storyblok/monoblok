@@ -345,6 +345,35 @@ describe("ui", () => {
       expect(stop).toHaveBeenCalledTimes(1);
     });
 
+    // A redraw moves the cursor up over every bar the set holds, so bars kept
+    // from a stopped set would overwrite the lines printed after them.
+    it("should draw only the bars of a new set after the last set stopped", () => {
+      const ui = new UI({ enabled: true });
+      withStderrTTY(true, () => {
+        for (const title of ["Fetching", "Applying", "Updating"]) {
+          ui.createProgressBar({ title }).setTotal(1);
+        }
+      });
+      ui.stopAllProgressBars();
+      ui.info("Migrated 1 story.");
+      vi.mocked(process.stderr.write).mockClear();
+
+      withStderrTTY(true, () => {
+        ui.createProgressBar({ title: "Fetching" }).setTotal(1);
+      });
+      ui.stopAllProgressBars();
+
+      const output = vi
+        .mocked(process.stderr.write)
+        .mock.calls.map(([chunk]) => String(chunk))
+        .join("");
+      const rows = output
+        .replaceAll(/\x1b\[[\d;?]*[A-Za-z]/g, "")
+        .trimEnd()
+        .split("\n");
+      expect(rows).toEqual([expect.stringContaining("Fetching")]);
+    });
+
     // A spinner is progress, not diagnostics: --verbose has no say in it.
     it("should animate a spinner on a terminal without --verbose", () => {
       const ui = new UI({ enabled: true });

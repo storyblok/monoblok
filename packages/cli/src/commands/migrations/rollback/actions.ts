@@ -5,8 +5,9 @@ import {
   getComponentNameFromFilename,
   resolvePath,
 } from "../../../utils/filesystem";
+import type { ReleaseCoverage } from "@storyblok/schema";
 import type { BlokContent } from "../../stories/constants";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { CommandError } from "../../../utils";
 
 export interface RollbackDataStory {
@@ -15,10 +16,42 @@ export interface RollbackDataStory {
   content: BlokContent;
   published?: boolean;
   unpublished_changes?: boolean;
+  /** The pending release whose version of the story this is; absent for the main version. */
+  releaseId?: number;
 }
 
 export interface RollbackData {
   stories: RollbackDataStory[];
+  /** The releases a run with `--releases` covered; absent in files of other runs. */
+  releases?: ReleaseCoverage[];
+}
+
+/**
+ * A release's version of a story keeps its story id out of `storyId`, so a
+ * CLI that doesn't know release versions fails on the line instead of writing
+ * the release's content to the story.
+ */
+type ReleaseLine = Omit<RollbackDataStory, "storyId" | "releaseId"> & {
+  release: { id: number; storyId: number };
+};
+
+/** The line of a rollback file of a run with `--releases` that names what each release held. */
+type ReleasesLine = { releases: ReleaseCoverage[] };
+const RELEASES_LINE_START = '{"releases":';
+
+function rollbackFilePath(
+  space: string,
+  path: string,
+  migrationNames: string[],
+  migrationTimestamp: number,
+): string {
+  const componentNames = migrationNames.map((n) => getComponentNameFromFilename(n));
+  // Deduplicate component names and join the component names for final rollback name
+  const rollbackName = [...new Set(componentNames)].join("~");
+  return join(
+    resolvePath(path, `migrations/${space}/rollbacks`),
+    `${rollbackName}.${migrationTimestamp}.jsonl`,
+  );
 }
 
 /**
@@ -32,6 +65,7 @@ export interface RollbackData {
  * @param options.story.content - Story content
  * @param options.story.published - Story publication status
  * @param options.story.unpublished_changes - Story unpublished changes status
+ * @param options.story.release - The pending release whose version of the story this is
  * @param options.migrationTimestamp - The timestamp when the migration started
  * @param options.migrationNames - Names of the migration files being applied
  */
@@ -50,28 +84,74 @@ export async function saveRollbackData({
     content: BlokContent;
     published?: boolean;
     unpublished_changes?: boolean;
+    release?: number;
   };
   migrationTimestamp: number;
   migrationNames: string[];
 }): Promise<void> {
-  const rollbackData: RollbackDataStory = {
-    storyId: story.id,
-    name: story.name,
-    content: story.content,
-    published: story.published,
-    unpublished_changes: story.unpublished_changes,
-  };
+  const rollbackData: RollbackDataStory | ReleaseLine =
+    story.release === undefined
+      ? {
+          storyId: story.id,
+          name: story.name,
+          content: story.content,
+          published: story.published,
+          unpublished_changes: story.unpublished_changes,
+        }
+      : {
+          release: { id: story.release, storyId: story.id },
+          name: story.name,
+          content: story.content,
+        };
 
-  // Resolve the path for rollbacks
-  const rollbacksPath = resolvePath(path, `migrations/${space}/rollbacks`);
-  const componentNames = migrationNames.map((n) => getComponentNameFromFilename(n));
-  // Deduplicate component names and join the component names for final rollback name
-  const rollbackName = [...new Set(componentNames)].join("~");
-  const rollbackFileName = `${rollbackName}.${migrationTimestamp}.jsonl`;
-  const rollbackFilePath = join(rollbacksPath, rollbackFileName);
+  await appendToFile(
+    rollbackFilePath(space, path, migrationNames, migrationTimestamp),
+    JSON.stringify(rollbackData),
+  );
+}
 
-  // Save the rollback data as JSONL
-  await appendToFile(rollbackFilePath, JSON.stringify(rollbackData));
+/** Records the releases a run with `--releases` covered in its rollback file. */
+export async function saveRollbackReleases({
+  space,
+  path,
+  migrationTimestamp,
+  migrationNames,
+  releases,
+}: {
+  space: string;
+  path: string;
+  migrationTimestamp: number;
+  migrationNames: string[];
+  releases: ReleaseCoverage[];
+}): Promise<void> {
+  await appendToFile(
+    rollbackFilePath(space, path, migrationNames, migrationTimestamp),
+    JSON.stringify({ releases } satisfies ReleasesLine),
+  );
+}
+
+/** Removes the rollback file of a run that changed no story, which would only list releases. */
+export async function removeRollbackFileWithoutStories({
+  space,
+  path,
+  migrationTimestamp,
+  migrationNames,
+}: {
+  space: string;
+  path: string;
+  migrationTimestamp: number;
+  migrationNames: string[];
+}): Promise<void> {
+  const file = rollbackFilePath(space, path, migrationNames, migrationTimestamp);
+  if (!(await fileExists(file))) return;
+  const lines = (await readFile(file, "utf-8")).split("\n").filter(Boolean);
+  if (lines.every((line) => line.startsWith(RELEASES_LINE_START))) await rm(file);
+}
+
+type RollbackLine = RollbackDataStory | ReleaseLine | ReleasesLine;
+
+function isReleasesLine(line: RollbackLine): line is ReleasesLine {
+  return "releases" in line;
 }
 
 /**
@@ -100,13 +180,19 @@ export async function readRollbackFile({
       ? rollbackFilePath
       : `${rollbackFilePath}.jsonl`;
 
-    return {
-      stories: (await readFile(filePath, "utf-8"))
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((x) => JSON.parse(x)),
-    };
+    const lines = (await readFile(filePath, "utf-8"))
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((x): RollbackLine => JSON.parse(x));
+    const stories = lines.flatMap((line): RollbackDataStory[] => {
+      if (isReleasesLine(line)) return [];
+      if (!("release" in line)) return [line];
+      const { release, ...rest } = line;
+      return [{ ...rest, storyId: release.storyId, releaseId: release.id }];
+    });
+    const releases = lines.find(isReleasesLine)?.releases;
+    return releases ? { stories, releases } : { stories };
   } catch (error) {
     throw new CommandError(`Failed to read rollback file: ${(error as Error).message}`);
   }
@@ -156,7 +242,9 @@ export async function listRollbackFiles({
       const name = file.slice(0, -ROLLBACK_FILE_EXTENSION.length);
       const timestamp = Number(name.split(".").pop());
       // Files renamed by hand lose the timestamp the run wrote; they sort first.
-      const lines = (await readFile(join(directory, file), "utf-8")).split("\n").filter(Boolean);
+      const lines = (await readFile(join(directory, file), "utf-8"))
+        .split("\n")
+        .filter((line) => line && !line.startsWith(RELEASES_LINE_START));
       return {
         name,
         createdAt: new Date(Number.isFinite(timestamp) ? timestamp : 0),

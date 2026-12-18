@@ -1,5 +1,6 @@
 import { Transform } from "node:stream";
-import type { BlokContent, Story } from "../../../stories/constants";
+import type { BlokContent } from "../../../stories/constants";
+import type { StoryInRelease } from "./stories-stream";
 import {
   ERROR_CODES,
   type FailedMigration,
@@ -24,6 +25,8 @@ export interface MigrationStreamOptions {
   componentName?: string;
   /** A dry run writes no rollback file, since it changes no story. */
   dryRun?: boolean;
+  /** When the run started, which names its rollback file, so every pipeline of a run shares one. */
+  timestamp?: number;
   onProgress: (current: number) => void;
   onTotal: (total: number) => void;
   onError?: (failed: FailedMigration) => void;
@@ -41,7 +44,7 @@ export interface MigrationStreamResult {
  * Outputs successful migration results for further processing by update streams
  */
 export class MigrationStream extends Transform {
-  private timestamp: number = Date.now();
+  private timestamp: number;
   private results: MigrationStreamResult;
   private migrationFunctions: Map<string, ((block: any) => any) | null> = new Map();
   private totalProcessed: number = 0;
@@ -51,6 +54,7 @@ export class MigrationStream extends Transform {
       objectMode: true,
     });
 
+    this.timestamp = options.timestamp ?? Date.now();
     this.results = {
       successful: [],
       failed: [],
@@ -60,7 +64,7 @@ export class MigrationStream extends Transform {
   }
 
   async _transform(
-    chunk: Story,
+    chunk: StoryInRelease,
     _encoding: string,
     callback: (error?: Error | null, data?: any) => void,
   ) {
@@ -105,7 +109,7 @@ export class MigrationStream extends Transform {
     this.options.onError?.(failed);
   }
 
-  private async processStory(story: Story): Promise<
+  private async processStory(story: StoryInRelease): Promise<
     Array<{
       storyId: number;
       name: string | undefined;
@@ -113,6 +117,7 @@ export class MigrationStream extends Transform {
       content: BlokContent;
       published?: boolean;
       unpublished_changes?: boolean;
+      release?: number;
     }>
   > {
     // Filter migrations based on component name if provided
@@ -145,6 +150,7 @@ export class MigrationStream extends Transform {
       content: BlokContent;
       published?: boolean;
       unpublished_changes?: boolean;
+      release?: number;
     }> = [];
 
     // Process each relevant migration
@@ -157,7 +163,7 @@ export class MigrationStream extends Transform {
   }
 
   private async applyMigrationsToStory(
-    story: Story,
+    story: StoryInRelease,
     migrationFiles: MigrationFile[],
   ): Promise<{
     storyId: number;
@@ -166,6 +172,7 @@ export class MigrationStream extends Transform {
     content: BlokContent;
     published?: boolean;
     unpublished_changes?: boolean;
+    release?: number;
   } | null> {
     const migrationNames = migrationFiles.map((f) => f.name);
     let migrationName: string | undefined;
@@ -223,6 +230,7 @@ export class MigrationStream extends Transform {
               content: story.content as BlokContent,
               published: story.published ?? undefined,
               unpublished_changes: story.unpublished_changes ?? undefined,
+              release: story.release,
             },
             migrationTimestamp: this.timestamp,
             migrationNames,
@@ -244,6 +252,7 @@ export class MigrationStream extends Transform {
           content: storyContent,
           published: story.published ?? undefined,
           unpublished_changes: story.unpublished_changes ?? undefined,
+          release: story.release,
         };
       } else if (processed && !contentChanged) {
         this.results.skipped.push({

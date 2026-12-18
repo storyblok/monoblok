@@ -16,6 +16,8 @@ export interface MigrationsRunOptions extends CommandOptions {
   /** `false` when `--no-validate` skips checking content migrations against their snapshots. */
   validate: boolean;
   allowPendingReleases?: boolean;
+  /** `all`, or a comma-separated list of the pending releases to migrate the content of too. */
+  releases?: string;
 }
 
 export interface ReadMigrationFilesOptions {

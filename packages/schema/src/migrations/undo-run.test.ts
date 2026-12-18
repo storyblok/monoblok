@@ -684,3 +684,115 @@ describe("undoStories after a recorded run", () => {
     expect(second.writes).toEqual([]);
   });
 });
+
+describe("undo of release versions", () => {
+  const inRelease = (story: number, release: number, patches: BlockPatch[]): StoryInverse => ({
+    ...entry(story, patches),
+    release,
+  });
+
+  it("should plan the main stories and the release versions apart", async () => {
+    const journal = journalHolding([run], {
+      "run-1": [entry(1, [renameBack]), inRelease(1, 7, [renameBack]), inRelease(2, 8, [])],
+    });
+
+    const plan = await planUndo({ journal, space: "12345", id: "run-1" });
+
+    expect(plan.stories).toEqual([1]);
+    expect(plan.releaseStories).toEqual([
+      { story: 1, release: 7 },
+      { story: 2, release: 8 },
+    ]);
+  });
+
+  it("should refuse while a later run changed the main content's block the run changed in a release, which a deploy makes main content", async () => {
+    const journal = journalHolding([run, { ...run, id: "run-2", migration: "0002-later" }], {
+      "run-1": [inRelease(1, 7, [renameBack])],
+      "run-2": [entry(1, [restoreTitle("a")])],
+    });
+
+    await expect(planUndo({ journal, space: "12345", id: "run-1" })).rejects.toThrow(/run-2/);
+  });
+
+  it("should refuse while a later run changed the same block in the same release", async () => {
+    const journal = journalHolding([run, { ...run, id: "run-2", migration: "0002-later" }], {
+      "run-1": [inRelease(1, 7, [renameBack])],
+      "run-2": [inRelease(1, 7, [restoreTitle("a")])],
+    });
+
+    await expect(planUndo({ journal, space: "12345", id: "run-1" })).rejects.toThrow(/run-2/);
+  });
+
+  it("should restore each version of a story from its own inverse", () => {
+    const outcome = undoStories({
+      inverse: [entry(1, [renameBack]), inRelease(1, 7, [{ ...renameBack, uid: "b" }])],
+      stories: [
+        home([{ _uid: "a", component: "card", headline: "Hi" }]),
+        home([{ _uid: "b", component: "card", headline: "Hi" }], { release: 7 }),
+      ],
+    });
+
+    expect(
+      outcome.writes.map((write) => ({ release: write.story.release, content: write.content })),
+    ).toEqual([
+      {
+        release: undefined,
+        content: {
+          _uid: "r",
+          component: "page",
+          body: [{ _uid: "a", component: "card", title: "Hi" }],
+        },
+      },
+      {
+        release: 7,
+        content: {
+          _uid: "r",
+          component: "page",
+          body: [{ _uid: "b", component: "card", title: "Hi" }],
+        },
+      },
+    ]);
+  });
+
+  it("should never publish a release version", () => {
+    const outcome = undoStories({
+      inverse: [{ ...inRelease(1, 7, [renameBack]), publishedByRun: true }],
+      stories: [
+        home([{ _uid: "a", component: "card", headline: "Hi" }], {
+          release: 7,
+          published: true,
+          unpublished_changes: false,
+        }),
+      ],
+    });
+
+    expect(outcome.writes[0]?.publish).toBe(false);
+  });
+
+  it("should report a release version it was not handed as unread", () => {
+    const outcome = undoStories({
+      inverse: [inRelease(1, 7, [renameBack])],
+      stories: [home([{ _uid: "a", component: "card", headline: "Hi" }])],
+    });
+
+    expect(outcome.writes).toEqual([]);
+    expect(outcome.unread).toEqual([1]);
+  });
+});
+
+describe("undoStories of a release version marked for a republish", () => {
+  it("should never publish it, since only the main version is published", () => {
+    const outcome = undoStories({
+      inverse: [
+        {
+          ...entry(1, [renameBack], true),
+          release: 7,
+          pendingRepublish: { draft: { _uid: "r", component: "page", body: [] } },
+        },
+      ],
+      stories: [home([], { release: 7, published: true, unpublished_changes: true })],
+    });
+
+    expect(outcome.writes).toEqual([]);
+  });
+});

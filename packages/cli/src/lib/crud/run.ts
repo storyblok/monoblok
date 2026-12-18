@@ -92,6 +92,11 @@ export type BatchContext = {
   /** The record's ID, once known, so a failure can name it. */
   id?: number;
   name?: string;
+  /**
+   * Writes a result line for another record the handler wrote on the way,
+   * such as a parent folder it created, before the record's own.
+   */
+  write: (result: ResultLine) => Promise<void>;
 };
 
 /**
@@ -176,22 +181,25 @@ export async function runBatch<T>({
         stopped = true;
         break;
       }
-      const context: BatchContext = {};
+      const write = async (result: ResultLine) => {
+        // Result lines carry no field values beyond the resource's result fields, and
+        // a diff marks a secret only as changed, so they are written unscrubbed.
+        await writer.write(dryRun ? { ...result, _dry_run: true } : result);
+        logger.info(`${noun.singular} ${result.action}`, {
+          ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
+          dryRun,
+          ...(result._reason && { reason: result._reason }),
+        });
+        if (result._skipped) {
+          skipped += 1;
+        } else {
+          done += 1;
+        }
+      };
+      const context: BatchContext = { write };
       try {
         for (const result of [await handle(item, context)].flat()) {
-          // Result lines carry no field values beyond the resource's result fields, and
-          // a diff marks a secret only as changed, so they are written unscrubbed.
-          await writer.write(dryRun ? { ...result, _dry_run: true } : result);
-          logger.info(`${noun.singular} ${result.action}`, {
-            ...(keyField ? { [keyField]: result[keyField] } : { id: result.id }),
-            dryRun,
-            ...(result._reason && { reason: result._reason }),
-          });
-          if (result._skipped) {
-            skipped += 1;
-          } else {
-            done += 1;
-          }
+          await write(result);
         }
       } catch (maybeError) {
         failed += 1;

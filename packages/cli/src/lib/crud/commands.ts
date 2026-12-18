@@ -3,6 +3,7 @@
 
 import { Command } from "commander";
 import { isDeepStrictEqual } from "node:util";
+import { getMapiClient } from "../../api";
 import { session } from "../../session";
 import { notLoggedInMessage, sessionCredential } from "../../utils/auth";
 import { EXIT_CODE_USAGE_ERROR, isPromptCancellation } from "../../utils/error";
@@ -12,7 +13,15 @@ import { MalformedInputError, readRecords } from "../pipe/input";
 import type { InputRecord } from "../pipe/input";
 import { SECRET_CHANGED } from "../pipe";
 import type { Diff, ResultLine } from "../pipe";
-import { getStderrTarget, getStdoutTarget, getUI, page, renderFields, sanitize } from "../ui";
+import {
+  getStderrTarget,
+  getStdoutTarget,
+  getUI,
+  page,
+  renderBody,
+  renderFields,
+  sanitize,
+} from "../ui";
 import { getStdinTarget } from "../ui/stream-target";
 import { assertCanConfirm, confirmWrite } from "./confirm";
 import { CrudError, reportError, toCrudError, usageError } from "./errors";
@@ -28,7 +37,14 @@ import {
 } from "./redact";
 import { announce, createResultWriter, runBatch } from "./run";
 import type { BatchContext, BatchItem } from "./run";
-import { ambiguousName, findByTarget, resolveTarget, targetId, targetNotFound } from "./target";
+import {
+  ambiguousName,
+  describeTarget,
+  findByTarget,
+  resolveTarget,
+  targetId,
+  targetNotFound,
+} from "./target";
 import { addHelpFooter, commandPath, usageHint } from "./help";
 import type { CrudOperations, CrudResource, CrudVerb, HelpExample, ResourceRecord } from "./types";
 
@@ -84,6 +100,7 @@ type ResourceInfo = Pick<
 /** What every verb needs once the caller is logged in and has named a space. */
 type RunContext<T extends ResourceRecord> = {
   resource: CrudResource<T>;
+  spaceId: number;
   operations: CrudOperations<T>;
 };
 
@@ -119,7 +136,7 @@ function connect<T extends ResourceRecord>(
   if (!Number.isInteger(spaceId) || spaceId <= 0) {
     throw usageError("--space takes a numeric space ID.");
   }
-  return { resource, operations: lookUpOnce(resource.connect({ spaceId })) };
+  return { resource, spaceId, operations: lookUpOnce(resource.connect({ spaceId })) };
 }
 
 const CANCELED = "Canceled. Nothing was written.";
@@ -455,12 +472,54 @@ function removeRecord<T extends ResourceRecord>(records: T[], record: T): void {
   }
 }
 
-/** By ID with one request; by name, or an all-digit name, through the list. */
+/**
+ * After a lookup found nothing: a missing space or a rejected token is
+ * reported as such, not as a missing story. Skipped after a successful
+ * lookup, so it adds no request there.
+ */
+async function checkSpace(spaceId: number): Promise<void> {
+  try {
+    await getMapiClient().spaces.get({ path: { space_id: spaceId }, throwOnError: true });
+  } catch (maybeError) {
+    if (isGone(maybeError)) {
+      throw new CrudError("No space has this ID, or the access token cannot see it.", {
+        status: 404,
+        cause: maybeError,
+      });
+    }
+    throw maybeError;
+  }
+}
+
+/**
+ * With the resource's own lookup when it has one. Otherwise by ID with one
+ * request, and by name, or an all-digit name, through the list.
+ */
 async function findTarget<T extends ResourceRecord>(
   context: RunContext<T>,
   target: string,
 ): Promise<T> {
-  const { resource, operations } = context;
+  try {
+    const record = await lookUp(context, target);
+    if (record) {
+      return record;
+    }
+  } catch (maybeError) {
+    if (!isGone(maybeError)) {
+      throw maybeError;
+    }
+  }
+  await checkSpace(context.spaceId);
+  throw targetNotFound(context.resource);
+}
+
+async function lookUp<T extends ResourceRecord>(
+  { resource, operations }: RunContext<T>,
+  target: string,
+): Promise<T | undefined> {
+  if (operations.find) {
+    return operations.find(target);
+  }
   const { get } = operations;
   const id = targetId(target);
   if (get && id !== undefined) {
@@ -666,11 +725,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
     ...parent.configureHelp(),
     subcommandTerm: (verb) => `${verb.name()} ${verb.usage()}`,
   });
-  const targetHelp = resource.keyField
-    ? `${noun.singular} ${resource.keyField}`
-    : resource.nameField
-      ? `${noun.singular} ID or ${resource.nameField}`
-      : `${noun.singular} ID`;
+  const targetHelp = `${noun.singular} ${describeTarget(resource)}`;
 
   const builders: Record<CrudVerb, () => void> = {
     list: () => {
@@ -711,7 +766,12 @@ export function addCrudVerbs<T extends ResourceRecord>(
             const context = connect(resource, optionsOf<CommonOptions>(cmd));
             const record = stripSecrets(await findTarget(context, target), resource.secretFields);
             if (getStdoutTarget() === "terminal") {
-              await page(`${renderFields(record)}\n`);
+              const { view } = resource;
+              const fields = renderFields(view ? view.fields(record) : record);
+              const bodies = Object.entries(view?.body?.(record) ?? {})
+                .map(([field, value]) => renderBody(field, value))
+                .filter((body) => body !== undefined);
+              await page(`${[fields, ...bodies].join("\n\n")}\n`);
             } else {
               getUI().writeMachineOutput(JSON.stringify(record));
             }

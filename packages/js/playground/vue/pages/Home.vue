@@ -8,11 +8,11 @@ const { storyblokApi } = storyblokInit({
   use: [apiPlugin],
 });
 
-const { data: homeData } = await storyblokApi.get("cdn/stories/js", {
-  version: "draft",
+const { data: homeData } = await storyblokApi.stories.get("js", {
+  query: { version: "draft" },
 });
-const { data: testData } = await storyblokApi.get("cdn/stories/js/testing-bridge-instances", {
-  version: "draft",
+const { data: testData } = await storyblokApi.stories.get("js/testing-bridge-instances", {
+  query: { version: "draft" },
 });
 console.log(testData);
 

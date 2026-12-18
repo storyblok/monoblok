@@ -1,150 +1,102 @@
-import { loadBridge } from "./bridge";
+import { onStoryblokEditorEvent } from "@storyblok/live-preview";
+import type { LivePreviewOptions } from "@storyblok/live-preview";
+
 import type {
-  ISbEventPayload,
   ISbStoryData,
   SbInitResult,
   SbSDKOptions,
   StoryblokBridgeConfigV2,
-  StoryblokBridgeV2,
   StoryblokComponentType,
 } from "./types";
 
-export interface StoryblokBridgeEvent {
-  action: string;
-  storyId: number;
-  story: ISbStoryData;
-}
+let bridgeEnabled = true;
+
+const toLivePreviewOptions = ({
+  resolveRelations,
+  resolveLinks,
+  ...rest
+}: StoryblokBridgeConfigV2): LivePreviewOptions => ({
+  ...rest,
+  resolveRelations:
+    typeof resolveRelations === "string" ? resolveRelations.split(",") : resolveRelations,
+  // The bridge accepts "link" at runtime and the docs list it, but its types omit it.
+  resolveLinks: resolveLinks as LivePreviewOptions["resolveLinks"],
+});
 
 /**
- * Normalises StoryblokBridgeConfigV2 options for the bundled
- * @storyblok/preview-bridge constructor, which has a slightly different
- * BridgeParams shape than the legacy CDN bridge.
+ * Calls `cb` with the story the Visual Editor sends while it is being edited,
+ * if the page is the Visual Editor preview of the story with this `id`. Saving
+ * or publishing reloads the page.
  *
- * Changes applied:
- * - `resolveRelations` string → string[] (CDN bridge accepted both; bundled
- *    bridge only accepts string[])
- * - `language` → removed with a deprecation warning (the new bridge receives
- *    language context via the `_storyblok_lang` URL parameter set by the
- *    Visual Editor; it no longer needs to be passed as a constructor option)
- * - `resolveLinks: 'link'` → passed through unchanged. The official docs list
- *    it as a valid value; the TypeScript BridgeParams type omitting it is a
- *    types/docs gap, not a runtime restriction.
+ * @returns A function that stops listening.
+ * @deprecated Use `onStoryblokEditorEvent` instead. Removed in the next major version.
+ * @todo(next-major): Remove `useStoryblokBridge` and `registerStoryblokBridge`.
  */
-function normalizeBridgeOptions(
-  options: StoryblokBridgeConfigV2,
-): Omit<StoryblokBridgeConfigV2, "language"> {
-  const { language, resolveRelations, ...rest } = options;
-
-  if (language) {
-    console.warn(
-      "[Storyblok] The `language` bridge option is no longer supported by the bundled bridge. " +
-        "Language context is now passed automatically by the Visual Editor via the " +
-        "`_storyblok_lang` URL parameter.",
-    );
-  }
-
-  return {
-    ...rest,
-    ...(resolveRelations !== undefined && {
-      resolveRelations: Array.isArray(resolveRelations) ? resolveRelations : [resolveRelations],
-    }),
-  };
-}
-
 export const useStoryblokBridge = <T extends StoryblokComponentType<string> = any>(
   id: number,
   cb: (newStory: ISbStoryData<T>) => void,
   options: StoryblokBridgeConfigV2 = {},
-) => {
-  const isServer = typeof window === "undefined";
-  const isBridgeLoaded = !isServer && typeof window.storyblokRegisterEvent !== "undefined";
-  const storyId = new URL(window.location?.href).searchParams.get("_storyblok");
-  const inStory = storyId !== null && +storyId === id;
-
-  if (!isBridgeLoaded || !inStory) {
-    return;
+): (() => void) => {
+  if (!bridgeEnabled || typeof window === "undefined") {
+    return () => {};
   }
-
-  if (!id) {
-    console.warn("Story ID is not defined. Please provide a valid ID.");
-    return;
+  const editedStoryId = new URL(window.location.href).searchParams.get("_storyblok");
+  if (editedStoryId === null || Number(editedStoryId) !== id) {
+    return () => {};
   }
-
-  window.storyblokRegisterEvent(() => {
-    const sbBridge: StoryblokBridgeV2 = new window.StoryblokBridge(normalizeBridgeOptions(options));
-    sbBridge.on(["input", "published", "change"], (event: ISbEventPayload<T> | undefined) => {
-      if (!event) {
-        return;
-      }
-      if (event.action === "input" && event.story?.id === id) {
-        cb(event.story);
-      } else if (
-        (event.action === "change" || event.action === "published") &&
-        (event.storyId as number) === id
-      ) {
-        window.location.reload();
-      }
-    });
-  });
+  return onStoryblokEditorEvent((story) => {
+    // Skip events without content: the Visual Editor sends them while it shows
+    // an older version of the story.
+    if (story.id === id && story.content) {
+      // The caller chooses `T`; the bridge doesn't check the story against it.
+      cb(story as unknown as ISbStoryData<T>);
+    }
+  }, toLivePreviewOptions(options));
 };
 
-export const storyblokInit = (pluginOptions: SbSDKOptions = {}) => {
-  const { bridge, accessToken, use = [], apiOptions = {}, bridgeUrl } = pluginOptions;
+/** @deprecated Use `onStoryblokEditorEvent` instead. Removed in the next major version. */
+export const registerStoryblokBridge = useStoryblokBridge;
 
-  if (bridgeUrl) {
-    console.warn(
-      "[Storyblok] The `bridgeUrl` option is deprecated and will be removed in a future major version. " +
-        "The Storyblok bridge is now bundled and is no longer loaded from a CDN URL.",
-    );
-  }
+export const storyblokInit = <
+  ThrowOnError extends boolean = true,
+  InlineRelations extends boolean = true,
+  InlineLinks extends boolean = true,
+>(
+  pluginOptions: SbSDKOptions<ThrowOnError, InlineRelations, InlineLinks> = {},
+): SbInitResult<ThrowOnError, InlineRelations, InlineLinks> => {
+  const { bridge, use = [] } = pluginOptions;
 
-  apiOptions.accessToken = apiOptions.accessToken || accessToken;
-
-  // Initialize plugins
-  const options = { bridge, apiOptions };
-  let result: SbInitResult = {};
-
+  let result: SbInitResult<ThrowOnError, InlineRelations, InlineLinks> = {};
   use.forEach((pluginFactory: any) => {
-    result = { ...result, ...pluginFactory(options) };
+    result = { ...result, ...pluginFactory(pluginOptions) };
   });
 
-  /*
-   ** Load bridge if you are on the Visual Editor.
-   ** For more security: https://www.storyblok.com/faq/how-to-verify-the-preview-query-parameters-of-the-visual-editor
-   */
-  const isServer = typeof window === "undefined";
-  const inEditor = !isServer && window.location?.search?.includes("_storyblok_tk");
-  if (bridge !== false && inEditor) {
-    loadBridge();
-  }
+  bridgeEnabled = bridge !== false;
 
   return result;
 };
 
-export const loadStoryblokBridge = () => loadBridge();
-
-export { useStoryblokBridge as registerStoryblokBridge };
-
 export { default as apiPlugin } from "./api";
-export { default as storyblokEditable } from "./editable";
 
-// Reexport all types so users can have access to them
-export * from "./types";
+// Re-exported so users can create a client and check for its errors without
+// installing `@storyblok/api-client` themselves.
+export { ClientError, createApiClient } from "@storyblok/api-client";
+export type { ContentApiClient, ContentApiClientConfig } from "@storyblok/api-client";
 
-export type { BridgeParams } from "@storyblok/preview-bridge";
-export { default as editableField } from "./editableField";
+export { editableField, onStoryblokEditorEvent, storyblokEditable } from "@storyblok/live-preview";
+export type { BridgeParams, LivePreviewOptions, LivePreviewStory } from "@storyblok/live-preview";
+
+export type * from "./types";
 
 // Re-exporting same exports from @storyblok/richtext
 export { buildStoryblokImage, renderRichText, splitTableRows } from "@storyblok/richtext";
 
 export type {
-  SbRichTextDoc,
-  SbRichTextImageOptions,
-  SbRichTextMark,
-  SbRichTextNode,
-  SbRichTextProps,
-  SbRichTextRenderContext,
-  SbRichTextRendererMap,
+  StoryblokRichTextDoc,
+  StoryblokRichTextImageOptions,
+  StoryblokRichTextMark,
+  StoryblokRichTextNode,
+  StoryblokRichTextProps,
+  StoryblokRichTextRenderContext,
+  StoryblokRichTextRendererMap,
 } from "@storyblok/richtext";
-
-export { default as StoryblokClient } from "storyblok-js-client";

@@ -1,8 +1,8 @@
 /* eslint-disable no-console */
-import type { SbRichTextDoc, SbRichTextRenderContext } from "@storyblok/js";
+import type { StoryblokRichTextDoc, StoryblokRichTextRenderContext } from "@storyblok/js";
 import {
   apiPlugin,
-  loadStoryblokBridge,
+  onStoryblokEditorEvent,
   renderRichText,
   storyblokInit,
   useStoryblokBridge,
@@ -13,7 +13,7 @@ declare global {
   interface Window {
     initWithBridge: any;
     initWithoutBridge: any;
-    loadStoryblokBridgeScript: any;
+    subscribeToEditor: any;
     renderRichText: any;
   }
 }
@@ -24,8 +24,8 @@ window.initWithBridge = async () => {
     use: [apiPlugin],
   });
 
-  const { data } = await storyblokApi!.get("cdn/stories/js", {
-    version: "draft",
+  const { data } = await storyblokApi!.stories.get("js", {
+    query: { version: "draft" },
   });
 
   useStoryblokBridge(data.story.id, (newStory) => {
@@ -47,19 +47,22 @@ window.initWithoutBridge = () => {
   document.body.dataset.bridgeChecked = "";
 };
 
-window.loadStoryblokBridgeScript = () => {
-  loadStoryblokBridge();
+window.subscribeToEditor = () => {
+  onStoryblokEditorEvent((story) => {
+    console.log(story);
+  });
+  document.body.dataset.bridgeChecked = "";
 };
 
 window.renderRichText = () => {
-  const options: SbRichTextRenderContext = {
+  const options: StoryblokRichTextRenderContext = {
     renderers: {
       blok: ({ attrs }) =>
         `<span data-blok="${JSON.stringify(attrs?.body?.[0]).replace(/"/g, "&quot;")}" style="display: none"></span>`,
       link: ({ children, attrs }) => `<button href="${attrs?.href}">${children}</button>`,
     },
   };
-  const html = renderRichText(richTextFixture as SbRichTextDoc, options);
+  const html = renderRichText(richTextFixture as StoryblokRichTextDoc, options);
 
   const richTextContainer = document.getElementById("rich-text-container") as HTMLDivElement;
 

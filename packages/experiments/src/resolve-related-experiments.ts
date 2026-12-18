@@ -13,8 +13,7 @@ export interface ResolveRelatedExperimentsOptions {
   uuids: readonly string[];
   /**
    * The visitor's assignments, such as the result of `assignVariant` for each
-   * experiment.
-   * Experiments without one are skipped.
+   * experiment. Experiments without one are skipped.
    */
   assignments: readonly Assignment[];
 }
@@ -27,7 +26,8 @@ export interface ResolvedRelatedExperiments {
   /**
    * Original story UUID → UUID of the variant story to render in its place.
    * Holds only the stories the visitor sees as a variant, so it is empty for
-   * a control visitor and the page needs no second request.
+   * a control visitor and the page needs no second request. A page requested
+   * with `experimentVariantsFor` already renders them; use only `exposures`.
    */
   variants: Map<string, string>;
   /** One exposure per experiment that decides a related story, control included. */
@@ -64,14 +64,15 @@ export const mappedStoryUuids = (experiments: readonly Experiment[]): string[] =
  * as `resolve_experiment_variants`, and the API returns each story in
  * `variants` with its variant's content.
  *
- * Only the original's relations are resolved: a story that only a variant's
- * content relates to is not resolved against its experiments.
+ * With a second request, only the original's relations are resolved: a story
+ * that only a variant's content relates to renders as the original and gets no
+ * exposure. `experimentVariantsFor` has no such gap.
  *
  * A story in more than one running experiment belongs to the first experiment
- * that maps it, as `findExperimentBySlug` and the factory's
- * `resolveExperiment` do for a page. A later experiment is
- * skipped, without an exposure, when every related story it maps is taken.
- * When only some are taken, it is exposed and renders only the free ones.
+ * that maps it, as `findExperimentBySlug` and the factory's `resolveExperiment`
+ * do for a page. A later experiment is skipped, without an exposure, when every
+ * related story it maps is taken. When only some are taken, it is exposed and
+ * renders only the free ones.
  */
 export function resolveRelatedExperiments({
   experiments,

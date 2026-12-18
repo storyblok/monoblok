@@ -119,23 +119,28 @@ export interface Experiments {
    * Resolves the experiments on a page's related stories (`resolve_relations`)
    * and, unless `exposure: false`, delivers one exposure per experiment that
    * applies. Fetch the page again with `resolveExperimentVariants` as
-   * `resolve_experiment_variants` to render the variants. Like
+   * `resolve_experiment_variants` to render the variants, unless the page was
+   * requested with `experimentVariantsFor`: then use only the exposures. Like
    * `resolveExperiment`, it does not deduplicate.
    */
   resolveRelatedExperiments: (
     options: FactoryResolveRelatedExperimentsOptions,
   ) => FactoryResolvedRelatedExperiments;
   /**
-   * The `resolve_experiment_variants` value for every story mapped in one of
-   * the visitor's variants, to render related stories as variants with the
-   * first request. Fires nothing: pass the page's `rels` to
-   * `resolveRelatedExperiments` afterwards for the exposures. Empty for a
-   * visitor in control everywhere; leave the parameter out then.
+   * The `resolve_experiment_variants` value for every story the visitor sees as
+   * a variant, across all running experiments (page experiments included), to
+   * render related stories as variants with the first request. Fires nothing:
+   * pass the UUIDs of the page's `rels` to `resolveRelatedExperiments`
+   * afterwards for the exposures. `undefined` for a visitor in control
+   * everywhere, so the parameter drops out of the request.
    *
-   * Saves the second request for variant visitors, but the value is in every
-   * page URL, so each page is cached once per combination of variants. Prefer
-   * the two-request flow of `resolveRelatedExperiments` unless that latency
-   * matters more than the cache hit rate.
+   * Saves the second request for variant visitors, but their page URLs carry
+   * the value, so each page is cached once per combination of variants among
+   * your visitors (up to 2ⁿ for n two-variant experiments). Send it only with
+   * `resolve_relations`. The CDN rejects URLs over 8 KB (HTTP 414), about 100
+   * stories in a visitor's variants; use two requests past that. Prefer the
+   * two-request flow unless the extra round trip matters more than the cache
+   * hit rate.
    */
   experimentVariantsFor: (visitorId: string) => string | undefined;
   /**

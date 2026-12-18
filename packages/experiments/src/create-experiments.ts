@@ -72,6 +72,12 @@ export interface FactoryResolvedExperiment {
 }
 
 export interface FactoryResolveRelatedExperimentsOptions {
+  /**
+   * UUIDs of the stories related to the page: `rels.map((rel) => rel.uuid)`.
+   * Stories that come back only in `rel_uuids`, past the space's resolve
+   * limit, can't render as a variant; request the page with `resolve_level: 2`
+   * to get every related story in `rels`.
+   */
   uuids: readonly string[];
   visitorId: string;
   /**
@@ -136,8 +142,9 @@ export interface Experiments {
      * @deprecated Pass `visitorId` explicitly:
      * `track('signup', visitorId, { props })`.
      *
-     * This form attributes the conversion to assignments remembered from a
-     * `resolveExperiment` call on this same instance. That only holds when both
+     * This form attributes the conversion to assignments remembered from
+     * `resolveExperiment` and `resolveRelatedExperiments` calls on this same
+     * instance. That only holds when both
      * happen in one request, so it silently records nothing when the conversion
      * arrives in a later request (the usual SSR case), and misattributes on an
      * instance shared between visitors.

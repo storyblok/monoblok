@@ -58,6 +58,7 @@ const relatedOriginals = (experiment: Experiment, related: ReadonlySet<string>):
  * A story in more than one running experiment belongs to the first experiment
  * that maps it, as `resolveExperiment` does for a page. A later experiment is
  * skipped, without an exposure, when every related story it maps is taken.
+ * When only some are taken, it is exposed and renders only the free ones.
  */
 export function resolveRelatedExperiments({
   experiments,

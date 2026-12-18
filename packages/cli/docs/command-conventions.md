@@ -40,6 +40,8 @@ The rules for addressing a record:
 - A target that matches nothing fails, for `update` and `delete` alike. `delete --if-exists` skips
   it instead.
 - A resource without a unique identifier takes IDs only and has no `--if-not-exists`.
+- `delete` takes several targets and handles each on its own: one that matches nothing fails only
+  itself.
 - `update` and `delete` take `-` in place of the target to read records from stdin. A piped record
   addresses its record by `id`, or by the unique identifier when its `id` is missing or `null`.
 - Errors never repeat the target: it may be a misplaced secret.
@@ -101,7 +103,8 @@ The rules for stdout, stderr, and exit codes:
   table and `get` prints the fields, through the pager. JSONL is the contract; the table can change.
 - A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, or `skip`), or the
   `keyField` in place of `id` and `name` for a record without an `id`. A skip adds `_skipped: true`
-  and `_reason` (`exists`, `unchanged`, or `not_found`). Writes never print the full record.
+  and `_reason` (`exists`, `unchanged`, `not_found`, or, for stories, `deleted_with_folder` or
+  `referenced`). Writes never print the full record.
 - Secret fields (`secretFields`) never reach output: `list` and `get` replace each with a read-only
   `has_<field>` flag, `_diff` shows `"[changed]"`, and errors are scrubbed of secret values.
 - When stderr isn't a terminal, it holds only errors, each as one JSON line: `error`, plus `status`,

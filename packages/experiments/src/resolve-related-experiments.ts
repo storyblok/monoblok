@@ -5,13 +5,15 @@ export interface ResolveRelatedExperimentsOptions {
   experiments: Experiment[];
   /**
    * UUIDs of the stories related to the page: `rels.map((rel) => rel.uuid)`.
-   * Stories that come back only in `rel_uuids`, past the space's resolve
-   * limit, can't render as a variant; request the page with `resolve_level: 2`
-   * to get every related story in `rels`.
+   * Past the space's resolve limit (nested relations included), the API
+   * returns no `rels`, only `rel_uuids`, and no related story can render as a
+   * variant. With more direct relations than the limit and no nested path,
+   * request the page with `resolve_level: 2` to get them all in `rels`.
    */
   uuids: readonly string[];
   /**
-   * The visitor's assignments, such as `assignVariant` for each experiment.
+   * The visitor's assignments, such as the result of `assignVariant` for each
+   * experiment.
    * Experiments without one are skipped.
    */
   assignments: readonly Assignment[];
@@ -66,7 +68,8 @@ export const mappedStoryUuids = (experiments: readonly Experiment[]): string[] =
  * content relates to is not resolved against its experiments.
  *
  * A story in more than one running experiment belongs to the first experiment
- * that maps it, as `resolveExperiment` does for a page. A later experiment is
+ * that maps it, as `findExperimentBySlug` and the factory's
+ * `resolveExperiment` do for a page. A later experiment is
  * skipped, without an exposure, when every related story it maps is taken.
  * When only some are taken, it is exposed and renders only the free ones.
  */

@@ -75,9 +75,10 @@ export interface FactoryResolvedExperiment {
 export interface FactoryResolveRelatedExperimentsOptions {
   /**
    * UUIDs of the stories related to the page: `rels.map((rel) => rel.uuid)`.
-   * Stories that come back only in `rel_uuids`, past the space's resolve
-   * limit, can't render as a variant; request the page with `resolve_level: 2`
-   * to get every related story in `rels`.
+   * Past the space's resolve limit (nested relations included), the API
+   * returns no `rels`, only `rel_uuids`, and no related story can render as a
+   * variant. With more direct relations than the limit and no nested path,
+   * request the page with `resolve_level: 2` to get them all in `rels`.
    */
   uuids: readonly string[];
   visitorId: string;
@@ -158,8 +159,8 @@ export interface Experiments {
      *
      * This form attributes the conversion to assignments remembered from
      * `resolveExperiment` and `resolveRelatedExperiments` calls on this same
-     * instance. That only holds when both
-     * happen in one request, so it silently records nothing when the conversion
+     * instance. That only holds when the resolve call and the conversion happen
+     * in one request, so it silently records nothing when the conversion
      * arrives in a later request (the usual SSR case), and misattributes on an
      * instance shared between visitors.
      *

@@ -1,4 +1,5 @@
 import type { Assignment, Experiment, Exposure } from "./types";
+import { createExposure } from "./create-exposure";
 
 export interface ResolveRelatedExperimentsOptions {
   experiments: Experiment[];
@@ -34,13 +35,6 @@ export interface ResolvedRelatedExperiments {
    */
   resolveExperimentVariants: string;
 }
-
-const exposureFor = (assignment: Assignment): Exposure => ({
-  type: "exposure",
-  experiment: { ...assignment.experiment },
-  variant: { name: assignment.variant.name, public_id: assignment.variant.public_id },
-  visitorId: assignment.visitorId,
-});
 
 const relatedOriginals = (experiment: Experiment, related: ReadonlySet<string>): string[] =>
   experiment.variants.flatMap((variant) =>
@@ -79,7 +73,7 @@ export function resolveRelatedExperiments({
     if (!assignment) {
       continue;
     }
-    exposures.push(exposureFor(assignment));
+    exposures.push(createExposure(assignment));
 
     for (const mapping of assignment.variant.story_mappings) {
       const { original_uuid: originalUuid, variant_uuid: variantUuid } = mapping;

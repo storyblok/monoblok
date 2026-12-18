@@ -368,7 +368,11 @@ export function createExperiments({
     },
 
     resolveRelatedExperiments({ uuids, visitorId, exposure: fireExposure = true }) {
-      const resolved = resolveRelatedExperiments({ experiments, uuids, visitorId });
+      const resolved = resolveRelatedExperiments({
+        experiments,
+        uuids,
+        assignments: assignments(visitorId),
+      });
       const delivered = fireExposure ? sendAll(resolved.exposures) : Promise.resolve();
       return { ...resolved, delivered };
     },

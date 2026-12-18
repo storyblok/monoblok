@@ -1,5 +1,4 @@
 import type { Assignment, Experiment, Exposure } from "./types";
-import { assignVariant } from "./assign-variant";
 
 export interface ResolveRelatedExperimentsOptions {
   experiments: Experiment[];
@@ -8,7 +7,11 @@ export interface ResolveRelatedExperimentsOptions {
    * plus any `rel_uuids`.
    */
   uuids: readonly string[];
-  visitorId: string;
+  /**
+   * The visitor's assignments, such as `assignVariant` for each experiment.
+   * Experiments without one are skipped.
+   */
+  assignments: readonly Assignment[];
 }
 
 /**
@@ -47,8 +50,8 @@ const mapsAnyUuid = (experiment: Experiment, uuids: ReadonlySet<string>): boolea
   );
 
 /**
- * Buckets `visitorId` into every running experiment on one of the related
- * stories `uuids` and maps each story to the variant story to render. Pure, no
+ * Applies the visitor's `assignments` to every running experiment on one of
+ * the related stories `uuids` and maps each story to the variant story to render. Pure, no
  * I/O: fetch the page again with `resolveExperimentVariants` as `resolve_experiment_variants`, and
  * the API returns each related story with its variant's content.
  *
@@ -58,7 +61,7 @@ const mapsAnyUuid = (experiment: Experiment, uuids: ReadonlySet<string>): boolea
 export function resolveRelatedExperiments({
   experiments,
   uuids,
-  visitorId,
+  assignments,
 }: ResolveRelatedExperimentsOptions): ResolvedRelatedExperiments {
   const related = new Set(uuids);
   const variants = new Map<string, string>();
@@ -68,7 +71,7 @@ export function resolveRelatedExperiments({
     if (!mapsAnyUuid(experiment, related)) {
       continue;
     }
-    const assignment = assignVariant({ experiment, visitorId });
+    const assignment = assignments.find((candidate) => candidate.experiment.id === experiment.id);
     if (!assignment) {
       continue;
     }

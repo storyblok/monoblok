@@ -345,7 +345,10 @@ describe("@storyblok/experiments CDN round-trip", () => {
       const resolution = resolveRelatedExperiments({
         experiments,
         uuids: (page.rels ?? []).map((rel) => rel.uuid),
-        visitorId,
+        assignments: experiments.flatMap((candidate) => {
+          const assignment = assignVariant({ experiment: candidate, visitorId });
+          return assignment ? [assignment] : [];
+        }),
       });
       if (resolution.variants.size === 0) {
         return { resolution, rels: page.rels ?? [] };

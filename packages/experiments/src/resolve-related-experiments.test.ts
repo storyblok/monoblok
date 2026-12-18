@@ -1,27 +1,55 @@
-import type { Experiment } from "./types";
+import type { Assignment, Experiment } from "./types";
 import { describe, expect, it } from "vitest";
-import { assignVariant } from "./assign-variant";
 import { ctaExperiment } from "./fixtures";
 import { resolveRelatedExperiments } from "./resolve-related-experiments";
 
-const alwaysVariant = (experiment: Experiment): Experiment => ({
-  ...experiment,
-  variants: experiment.variants.map((variant) =>
-    variant.is_control ? { ...variant, weight: 0 } : variant,
-  ),
-});
+const VISITOR_ID = "visitor-1";
 
-const urgentVisitor = (experiment: Experiment): string => {
-  for (let index = 1; index < 200; index++) {
-    const visitorId = `visitor-${index}`;
-    if (!assignVariant({ experiment, visitorId })?.variant.is_control) {
-      return visitorId;
-    }
+const assignTo = (experiment: Experiment, publicId: string): Assignment => {
+  const variant = experiment.variants.find((candidate) => candidate.public_id === publicId);
+  if (!variant) {
+    throw new Error(`${experiment.name} has no variant ${publicId}`);
   }
-  throw new Error("no visitor buckets into a variant");
+  return {
+    experiment: { id: experiment.id, name: experiment.name },
+    experimentId: experiment.id,
+    visitorId: VISITOR_ID,
+    variant,
+  };
 };
 
 describe("resolveRelatedExperiments", () => {
+  it("maps a related story to the variant the visitor is assigned to", () => {
+    const result = resolveRelatedExperiments({
+      experiments: [ctaExperiment],
+      uuids: ["uuid-cta"],
+      assignments: [assignTo(ctaExperiment, "var_cta_urgent")],
+    });
+
+    expect(result).toEqual({
+      variants: new Map([["uuid-cta", "uuid-cta-urgent"]]),
+      exposures: [
+        {
+          type: "exposure",
+          experiment: { id: 789, name: "cta_copy" },
+          variant: { name: "urgent", public_id: "var_cta_urgent" },
+          visitorId: VISITOR_ID,
+        },
+      ],
+      resolveExperimentVariants: "uuid-cta:uuid-cta-urgent",
+    });
+  });
+
+  it("skips an experiment the visitor has no assignment for", () => {
+    const result = resolveRelatedExperiments({
+      experiments: [ctaExperiment],
+      uuids: ["uuid-cta"],
+      assignments: [],
+    });
+
+    expect(result).toEqual({ variants: new Map(), exposures: [], resolveExperimentVariants: "" });
+  });
+
   it("skips mappings without UUIDs, as returned by APIs that predate them", () => {
     const withoutUuids: Experiment = {
       ...ctaExperiment,
@@ -38,16 +66,14 @@ describe("resolveRelatedExperiments", () => {
     const result = resolveRelatedExperiments({
       experiments: [withoutUuids],
       uuids: ["uuid-cta"],
-      visitorId: urgentVisitor(withoutUuids),
+      assignments: [assignTo(withoutUuids, "var_cta_urgent")],
     });
 
     expect(result).toEqual({ variants: new Map(), exposures: [], resolveExperimentVariants: "" });
   });
 
   it("renders the first experiment's variant for a story in two experiments, exposing both", () => {
-    // Zero control weight puts every visitor into the variant, so both experiments apply.
-    const first = alwaysVariant(ctaExperiment);
-    const second = alwaysVariant({
+    const second: Experiment = {
       ...ctaExperiment,
       id: 790,
       name: "cta_copy_2",
@@ -61,12 +87,12 @@ describe("resolveRelatedExperiments", () => {
           ],
         },
       ],
-    });
+    };
 
     const result = resolveRelatedExperiments({
-      experiments: [first, second],
+      experiments: [ctaExperiment, second],
       uuids: ["uuid-cta"],
-      visitorId: "visitor-1",
+      assignments: [assignTo(ctaExperiment, "var_cta_urgent"), assignTo(second, "var_cta_calm")],
     });
 
     expect(result.variants).toEqual(new Map([["uuid-cta", "uuid-cta-urgent"]]));
@@ -74,7 +100,7 @@ describe("resolveRelatedExperiments", () => {
   });
 
   it("maps only the related stories of a variant that maps several", () => {
-    const twoStories = alwaysVariant({
+    const twoStories: Experiment = {
       ...ctaExperiment,
       variants: [
         ctaExperiment.variants[0],
@@ -93,12 +119,12 @@ describe("resolveRelatedExperiments", () => {
           ],
         },
       ],
-    });
+    };
 
     const result = resolveRelatedExperiments({
       experiments: [twoStories],
       uuids: ["uuid-footer"],
-      visitorId: "visitor-1",
+      assignments: [assignTo(twoStories, "var_cta_urgent")],
     });
 
     expect(result.resolveExperimentVariants).toBe("uuid-footer:uuid-footer-urgent");

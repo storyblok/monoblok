@@ -58,7 +58,7 @@ export function resolveExperiment({
     return { slug };
   }
 
-  const exposure = createExposure(assignment);
+  const exposure = createExposure({ ...assignment, experiment, variant });
 
   // Control renders the original slug; a variant renders its mapped slug.
   if (variant.is_control) {

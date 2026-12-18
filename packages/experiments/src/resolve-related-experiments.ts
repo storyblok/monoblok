@@ -87,13 +87,17 @@ export function resolveRelatedExperiments({
       continue;
     }
     const assignment = assignments.find((candidate) => candidate.experiment.id === experiment.id);
-    if (!assignment) {
+    const variant =
+      assignment &&
+      experiment.variants.find((candidate) => candidate.public_id === assignment.variant.public_id);
+    if (!assignment || !variant) {
       continue;
     }
-    exposures.push(createExposure(assignment));
+    exposures.push(createExposure({ ...assignment, experiment, variant }));
 
-    for (const mapping of assignment.variant.story_mappings) {
-      const { original_uuid: originalUuid, variant_uuid: variantUuid } = mapping;
+    // A control variant may map a story to itself; it renders the original.
+    const storyMappings = variant.is_control ? [] : variant.story_mappings;
+    for (const { original_uuid: originalUuid, variant_uuid: variantUuid } of storyMappings) {
       if (
         originalUuid != null &&
         variantUuid != null &&

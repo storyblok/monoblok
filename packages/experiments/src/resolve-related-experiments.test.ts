@@ -1,6 +1,6 @@
 import type { Assignment, Experiment } from "./types";
 import { describe, expect, it } from "vitest";
-import { ctaExperiment } from "./fixtures";
+import { ctaExperiment, homepageExperiment } from "./fixtures";
 import { resolveRelatedExperiments } from "./resolve-related-experiments";
 
 const VISITOR_ID = "visitor-1";
@@ -38,6 +38,55 @@ describe("resolveRelatedExperiments", () => {
       ],
       resolveExperimentVariants: "uuid-cta:uuid-cta-urgent",
     });
+  });
+
+  it("keeps a story original for a control assignment that maps it to itself", () => {
+    const homeUuid = "00000000-0000-4000-8000-000000000001";
+
+    const result = resolveRelatedExperiments({
+      experiments: [homepageExperiment],
+      uuids: [homeUuid],
+      assignments: [assignTo(homepageExperiment, "var_control")],
+    });
+
+    expect(result.variants).toEqual(new Map());
+    expect(result.resolveExperimentVariants).toBe("");
+    expect(result.exposures.map((exposure) => exposure.variant.public_id)).toEqual(["var_control"]);
+  });
+
+  it("takes the experiment and variant from the config, not a stored assignment", () => {
+    const stored: Assignment = {
+      ...assignTo(ctaExperiment, "var_cta_urgent"),
+      experiment: { id: 789, name: "old_name" },
+      variant: { ...ctaExperiment.variants[1], name: "old_urgent", story_mappings: [] },
+    };
+
+    const result = resolveRelatedExperiments({
+      experiments: [ctaExperiment],
+      uuids: ["uuid-cta"],
+      assignments: [stored],
+    });
+
+    expect(result.variants).toEqual(new Map([["uuid-cta", "uuid-cta-urgent"]]));
+    expect(result.exposures[0]).toMatchObject({
+      experiment: { id: 789, name: "cta_copy" },
+      variant: { name: "urgent", public_id: "var_cta_urgent" },
+    });
+  });
+
+  it("skips an assignment to a variant the experiment no longer has", () => {
+    const removed: Assignment = {
+      ...assignTo(ctaExperiment, "var_cta_urgent"),
+      variant: { ...ctaExperiment.variants[1], public_id: "var_removed" },
+    };
+
+    const result = resolveRelatedExperiments({
+      experiments: [ctaExperiment],
+      uuids: ["uuid-cta"],
+      assignments: [removed],
+    });
+
+    expect(result).toEqual({ variants: new Map(), exposures: [], resolveExperimentVariants: "" });
   });
 
   it("skips an experiment the visitor has no assignment for", () => {

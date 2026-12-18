@@ -1,8 +1,8 @@
 /* eslint-disable no-console */
-import type { SbRichTextDoc, SbRichTextRenderContext } from "@storyblok/js";
+import type { StoryblokRichTextDoc, StoryblokRichTextRenderContext } from "@storyblok/js";
 import {
-  apiPlugin,
-  loadStoryblokBridge,
+  createApiClient,
+  onStoryblokEditorEvent,
   renderRichText,
   storyblokInit,
   useStoryblokBridge,
@@ -13,19 +13,17 @@ declare global {
   interface Window {
     initWithBridge: any;
     initWithoutBridge: any;
-    loadStoryblokBridgeScript: any;
+    subscribeToEditor: any;
     renderRichText: any;
   }
 }
 
+// `useStoryblokBridge` is deprecated, but the e2e tests cover its story ID check.
 window.initWithBridge = async () => {
-  const { storyblokApi } = storyblokInit({
-    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-    use: [apiPlugin],
-  });
+  const client = createApiClient({ accessToken: "OurklwV5XsDJTIE1NJaD2wtt", throwOnError: true });
 
-  const { data } = await storyblokApi!.get("cdn/stories/js", {
-    version: "draft",
+  const { data } = await client.stories.get("js", {
+    query: { version: "draft" },
   });
 
   useStoryblokBridge(data.story.id, (newStory) => {
@@ -37,29 +35,29 @@ window.initWithBridge = async () => {
 };
 
 window.initWithoutBridge = () => {
-  storyblokInit({
-    accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-    bridge: false,
-  });
+  storyblokInit({ bridge: false });
 
   // Used to test that the bridge doesn't load, even for the story being edited
   useStoryblokBridge(110300312, () => {});
   document.body.dataset.bridgeChecked = "";
 };
 
-window.loadStoryblokBridgeScript = () => {
-  loadStoryblokBridge();
+window.subscribeToEditor = () => {
+  onStoryblokEditorEvent((story) => {
+    console.log(story);
+  });
+  document.body.dataset.bridgeChecked = "";
 };
 
 window.renderRichText = () => {
-  const options: SbRichTextRenderContext = {
+  const options: StoryblokRichTextRenderContext = {
     renderers: {
       blok: ({ attrs }) =>
         `<span data-blok="${JSON.stringify(attrs?.body?.[0]).replace(/"/g, "&quot;")}" style="display: none"></span>`,
       link: ({ children, attrs }) => `<button href="${attrs?.href}">${children}</button>`,
     },
   };
-  const html = renderRichText(richTextFixture as SbRichTextDoc, options);
+  const html = renderRichText(richTextFixture as StoryblokRichTextDoc, options);
 
   const richTextContainer = document.getElementById("rich-text-container") as HTMLDivElement;
 

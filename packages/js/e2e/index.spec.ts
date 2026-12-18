@@ -55,12 +55,7 @@ test.describe("@storyblok/js", () => {
     test("should not start the bridge when another story is edited", async ({ page, baseURL }) => {
       const preview = await openInIframe(page, baseURL, editorUrl(STORY_ID + 1));
       await preview.locator(".with-bridge").click();
-      // The story ID check has run, and the bridge chunk has loaded, so any
-      // start callback it queued would have run.
       await expect(preview.locator("body[data-bridge-checked]")).toBeAttached();
-      await expect
-        .poll(() => preview.locator("body").evaluate(() => typeof window.StoryblokBridge))
-        .toBe("function");
       await expect(bridgeStylesheet(preview)).not.toBeAttached();
     });
 
@@ -69,23 +64,22 @@ test.describe("@storyblok/js", () => {
       const preview = await openInIframe(page, baseURL, editorUrl(STORY_ID));
       await preview.locator(".without-bridge").click();
       await expect(preview.locator("body[data-bridge-checked]")).toBeAttached();
-      // Loading the bridge sets this global synchronously.
-      expect(
-        await preview.locator("body").evaluate(() => typeof window.storyblokRegisterEvent),
-      ).toBe("undefined");
       await expect(bridgeStylesheet(preview)).not.toBeAttached();
       expect(errors).toEqual([]);
     });
 
-    test("should set the bridge's window globals with loadStoryblokBridge", async ({ page }) => {
+    test("should start the bridge with onStoryblokEditorEvent", async ({ page, baseURL }) => {
+      const preview = await openInIframe(page, baseURL, editorUrl(STORY_ID));
+      await preview.locator(".subscribe").click();
+      await expect(bridgeStylesheet(preview)).toBeAttached();
+    });
+
+    test("should not start the bridge outside the Visual Editor", async ({ page, baseURL }) => {
       const errors = collectConsoleErrors(page);
-      await page.goto("/");
-      await page.locator(".load-bridge").click();
-      await page.waitForFunction(
-        () =>
-          typeof window.storyblokRegisterEvent === "function" &&
-          typeof window.StoryblokBridge === "function",
-      );
+      const preview = await openInIframe(page, baseURL, "/");
+      await preview.locator(".subscribe").click();
+      await expect(preview.locator("body[data-bridge-checked]")).toBeAttached();
+      await expect(bridgeStylesheet(preview)).not.toBeAttached();
       expect(errors).toEqual([]);
     });
   });

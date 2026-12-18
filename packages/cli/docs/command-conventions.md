@@ -29,6 +29,11 @@ A resource gets these subcommands, all or a subset (`addCrudVerbs`):
 
 Every verb takes `--space`, `-s` with a numeric space ID.
 
+A resource whose writes aren't field edits adds domain verbs, such as `plugins install` and
+`plugins uninstall`, built from the layer's verb helpers (`addVerbCommand`, `runBatch`,
+`confirmWrite`). They follow the rules below as `create` and `delete` do: `--if-not-exists` and
+`--if-exists`, `--dry-run`, `--yes`, `-` and result lines.
+
 ## Targets
 
 The rules for addressing a record:
@@ -99,9 +104,13 @@ The rules for stdout, stderr, and exit codes:
 - Stdout carries data only. Piped or redirected, `list` prints one record per line (JSONL), `get`
   one JSON object, and writes one result line per record. On a terminal, `list` and writes print a
   table and `get` prints the fields, through the pager. JSONL is the contract; the table can change.
-- A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, or `skip`), or the
-  `keyField` in place of `id` and `name` for a record without an `id`. A skip adds `_skipped: true`
-  and `_reason` (`exists`, `unchanged`, or `not_found`). Writes never print the full record.
+- A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, a domain verb such
+- A result line holds `id`, `name`, and `action` (`create`, `update`, `delete`, a domain verb such
+  as `install`, or `skip`), or the `keyField` in place of `id` and `name` for a record without an
+  `id`. A command that handles several kinds of records adds `type`, so the line pipes into the next
+  command as the same kind. A skip adds `_skipped: true` and `_reason` (`exists`, `unchanged`, or
+  `not_found`). A write that leaves a step to the Storyblok UI adds `_pending` (`accept_terms`,
+  `grant_access`). Writes never print the full record.
 - Secret fields (`secretFields`) never reach output: `list` and `get` replace each with a read-only
   `has_<field>` flag, `_diff` shows `"[changed]"`, and errors are scrubbed of secret values.
 - When stderr isn't a terminal, it holds only errors, each as one JSON line: `error`, plus `status`,

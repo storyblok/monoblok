@@ -44,13 +44,16 @@ const describeChange = ([field, change]: [string, Diff[string]]): string =>
     ? `${field}: ${SECRET_CHANGED}`
     : `${field}: ${formatValue(change.from)} → ${formatValue(change.to)}`;
 
+const describePending = (line: ResultLine): string | undefined =>
+  line._pending && `left to do in Storyblok: ${line._pending.join(", ").replaceAll("_", " ")}`;
+
 const describeResult = (line: ResultLine): string => {
-  if (line._reason) {
-    return line._reason.replace("_", " ");
-  }
-  return Object.entries(line._diff ?? {})
-    .map(describeChange)
-    .join("; ");
+  const details = line._reason
+    ? line._reason.replace("_", " ")
+    : Object.entries(line._diff ?? {})
+        .map(describeChange)
+        .join("; ");
+  return [details, describePending(line)].filter(Boolean).join("; ");
 };
 
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
@@ -79,7 +82,15 @@ function resultColumns(keyField: string | undefined): TableColumn<ResultLine>[] 
   ];
 }
 
-const PAST_TENSE = { create: "Created", update: "Updated", delete: "Deleted" } as const;
+const PAST_TENSE = {
+  create: "Created",
+  update: "Updated",
+  delete: "Deleted",
+  install: "Installed",
+  uninstall: "Uninstalled",
+} as const;
+
+export type BatchVerb = keyof typeof PAST_TENSE;
 
 export type BatchItem<T> = {
   /** The line on stdin the record starts on. Unset for a target named on the command line. */
@@ -99,10 +110,10 @@ export type BatchContext = {
  */
 async function withAllowedValues(
   maybeError: unknown,
-  operations: Pick<CrudOperations, "allowedValues">,
+  operations: Pick<CrudOperations, "allowedValues"> | undefined,
 ) {
   const error = toCrudError(maybeError);
-  const lookups = operations.allowedValues;
+  const lookups = operations?.allowedValues;
   if (error.status !== 422 || !error.details || !lookups) {
     return error;
   }
@@ -141,13 +152,14 @@ export async function runBatch<T>({
   verbose,
   handle,
 }: {
-  verb: "create" | "update" | "delete";
+  verb: BatchVerb;
   noun: Noun;
   /** Set for records without an `id`; see `CrudResource.keyField`. */
   keyField?: string;
   items: BatchItem<T>[];
   dryRun: boolean;
-  operations: Pick<CrudOperations, "allowedValues">;
+  /** For the values a field accepts, next to a 422 on that field. */
+  operations?: Pick<CrudOperations, "allowedValues">;
   scrubber: SecretScrubber;
   verbose: boolean;
   handle: (item: BatchItem<T>, context: BatchContext) => Promise<ResultLine>;

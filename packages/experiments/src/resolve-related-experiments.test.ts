@@ -72,13 +72,13 @@ describe("resolveRelatedExperiments", () => {
     expect(result).toEqual({ variants: new Map(), exposures: [], resolveExperimentVariants: "" });
   });
 
-  it("renders the first experiment's variant for a story in two experiments, exposing both", () => {
+  describe("a story in two experiments", () => {
     const second: Experiment = {
       ...ctaExperiment,
       id: 790,
       name: "cta_copy_2",
       variants: [
-        ctaExperiment.variants[0],
+        { ...ctaExperiment.variants[0], public_id: "var_cta_2_control" },
         {
           ...ctaExperiment.variants[1],
           public_id: "var_cta_calm",
@@ -88,15 +88,68 @@ describe("resolveRelatedExperiments", () => {
         },
       ],
     };
+    const resolveBoth = (assignments: Assignment[]) =>
+      resolveRelatedExperiments({
+        experiments: [ctaExperiment, second],
+        uuids: ["uuid-cta"],
+        assignments,
+      });
 
-    const result = resolveRelatedExperiments({
-      experiments: [ctaExperiment, second],
-      uuids: ["uuid-cta"],
-      assignments: [assignTo(ctaExperiment, "var_cta_urgent"), assignTo(second, "var_cta_calm")],
+    it("maps it to the first experiment's variant and exposes only that experiment", () => {
+      const result = resolveBoth([
+        assignTo(ctaExperiment, "var_cta_urgent"),
+        assignTo(second, "var_cta_calm"),
+      ]);
+
+      expect(result.variants).toEqual(new Map([["uuid-cta", "uuid-cta-urgent"]]));
+      expect(result.exposures.map((exposure) => exposure.variant.public_id)).toEqual([
+        "var_cta_urgent",
+      ]);
     });
 
-    expect(result.variants).toEqual(new Map([["uuid-cta", "uuid-cta-urgent"]]));
-    expect(result.exposures.map((exposure) => exposure.experiment.id)).toEqual([789, 790]);
+    it("keeps it original for the first experiment's control and exposes only that control", () => {
+      const result = resolveBoth([
+        assignTo(ctaExperiment, "var_cta_control"),
+        assignTo(second, "var_cta_calm"),
+      ]);
+
+      expect(result.variants).toEqual(new Map());
+      expect(result.exposures.map((exposure) => exposure.variant.public_id)).toEqual([
+        "var_cta_control",
+      ]);
+    });
+
+    it("leaves it to the first experiment when the second also maps another story", () => {
+      const footerMapping = {
+        original_story_id: 7,
+        original_uuid: "uuid-footer",
+        original_slug: "footer",
+        variant_story_id: 8,
+        variant_uuid: "uuid-footer-calm",
+        variant_slug: "blocks/footer-cta_copy_2-calm",
+      };
+      const secondWithFooter: Experiment = {
+        ...second,
+        variants: [
+          second.variants[0],
+          {
+            ...second.variants[1],
+            story_mappings: [...second.variants[1].story_mappings, footerMapping],
+          },
+        ],
+      };
+
+      const result = resolveRelatedExperiments({
+        experiments: [ctaExperiment, secondWithFooter],
+        uuids: ["uuid-cta", "uuid-footer"],
+        assignments: [
+          assignTo(ctaExperiment, "var_cta_control"),
+          assignTo(secondWithFooter, "var_cta_calm"),
+        ],
+      });
+
+      expect(result.variants).toEqual(new Map([["uuid-footer", "uuid-footer-calm"]]));
+    });
   });
 
   it("maps only the related stories of a variant that maps several", () => {

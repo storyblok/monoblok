@@ -42,10 +42,10 @@ const exposureFor = (assignment: Assignment): Exposure => ({
   visitorId: assignment.visitorId,
 });
 
-const mapsAnyUuid = (experiment: Experiment, uuids: ReadonlySet<string>): boolean =>
-  experiment.variants.some((variant) =>
-    variant.story_mappings.some(
-      (mapping) => mapping.original_uuid != null && uuids.has(mapping.original_uuid),
+const relatedOriginals = (experiment: Experiment, related: ReadonlySet<string>): string[] =>
+  experiment.variants.flatMap((variant) =>
+    variant.story_mappings.flatMap(({ original_uuid: originalUuid }) =>
+      originalUuid != null && related.has(originalUuid) ? [originalUuid] : [],
     ),
   );
 
@@ -55,8 +55,9 @@ const mapsAnyUuid = (experiment: Experiment, uuids: ReadonlySet<string>): boolea
  * I/O: fetch the page again with `resolveExperimentVariants` as `resolve_experiment_variants`, and
  * the API returns each related story with its variant's content.
  *
- * A story in more than one running experiment renders the variant of the
- * first experiment that maps it.
+ * A story in more than one running experiment belongs to the first experiment
+ * that maps it, as `resolveExperiment` does for a page. A later experiment is
+ * skipped, without an exposure, when every related story it maps is taken.
  */
 export function resolveRelatedExperiments({
   experiments,
@@ -66,9 +67,12 @@ export function resolveRelatedExperiments({
   const related = new Set(uuids);
   const variants = new Map<string, string>();
   const exposures: Exposure[] = [];
+  // Stories an earlier experiment already decided, as control or variant.
+  const claimed = new Set<string>();
 
   for (const experiment of experiments) {
-    if (!mapsAnyUuid(experiment, related)) {
+    const originals = relatedOriginals(experiment, related);
+    if (originals.every((uuid) => claimed.has(uuid))) {
       continue;
     }
     const assignment = assignments.find((candidate) => candidate.experiment.id === experiment.id);
@@ -79,13 +83,16 @@ export function resolveRelatedExperiments({
 
     for (const mapping of assignment.variant.story_mappings) {
       const { original_uuid: originalUuid, variant_uuid: variantUuid } = mapping;
-      if (originalUuid == null || variantUuid == null || !related.has(originalUuid)) {
-        continue;
-      }
-      if (!variants.has(originalUuid)) {
+      if (
+        originalUuid != null &&
+        variantUuid != null &&
+        related.has(originalUuid) &&
+        !claimed.has(originalUuid)
+      ) {
         variants.set(originalUuid, variantUuid);
       }
     }
+    originals.forEach((uuid) => claimed.add(uuid));
   }
 
   const resolveExperimentVariants = [...variants]

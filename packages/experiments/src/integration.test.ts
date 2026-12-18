@@ -759,3 +759,57 @@ describe("scenario: experiments on resolved relations", () => {
     expect(sink.ofType("exposure")).toHaveLength(1);
   });
 });
+
+describe("scenario: experiment variants in the first request", () => {
+  function visitorOn(experiment: Experiment, publicId: string): string {
+    for (let index = 1; index < 200; index++) {
+      const visitorId = `visitor-${index}`;
+      if (variantOf(experiment, visitorId) === publicId) {
+        return visitorId;
+      }
+    }
+    throw new Error(`no visitor buckets into ${publicId}`);
+  }
+
+  it("pairs every story of the visitor's variants without exposing them", () => {
+    const sink = createSink();
+    const experiments = createExperiments({
+      experiments: [homepageExperiment, ctaExperiment],
+      adapters: [sink.adapter],
+    });
+    const visitorId = visitorOn(ctaExperiment, "var_cta_urgent");
+
+    expect(experiments.experimentVariantsFor(visitorId)).toContain("uuid-cta:uuid-cta-urgent");
+    expect(sink.events).toHaveLength(0);
+  });
+
+  it("is empty for a visitor in control", () => {
+    const experiments = createExperiments({ experiments: [ctaExperiment] });
+
+    expect(experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_control"))).toBe("");
+  });
+
+  it("pairs a story in two experiments with the first experiment's variant", () => {
+    const second: Experiment = {
+      ...ctaExperiment,
+      id: 790,
+      name: "cta_copy_2",
+      variants: [
+        { ...ctaExperiment.variants[0], weight: 0 },
+        {
+          ...ctaExperiment.variants[1],
+          public_id: "var_cta_calm",
+          story_mappings: [
+            { ...ctaExperiment.variants[1].story_mappings[0], variant_uuid: "uuid-cta-calm" },
+          ],
+        },
+      ],
+    };
+    const experiments = createExperiments({ experiments: [ctaExperiment, second] });
+
+    expect(experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_control"))).toBe("");
+    expect(experiments.experimentVariantsFor(visitorOn(ctaExperiment, "var_cta_urgent"))).toBe(
+      "uuid-cta:uuid-cta-urgent",
+    );
+  });
+});

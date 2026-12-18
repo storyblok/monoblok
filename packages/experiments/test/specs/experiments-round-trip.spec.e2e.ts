@@ -384,6 +384,22 @@ describe("@storyblok/experiments CDN round-trip", () => {
       expect(rels[0].uuid).toBe(originalStoryUuid);
       expect(rels[0].content.title).toBe(ORIGINAL_TITLE);
     });
+
+    it("renders the variant content with the first request using experimentVariantsFor", async () => {
+      const capi = createApiClient({ accessToken: previewToken });
+      const resolve_experiment_variants = createExperiments({
+        experiments,
+      }).experimentVariantsFor(visitorIn(false));
+
+      const { data: page } = await capi.stories.get(PAGE_SLUG, {
+        query: { resolve_relations: RESOLVE_RELATIONS, resolve_experiment_variants },
+        throwOnError: true,
+      });
+
+      expect(resolve_experiment_variants).toContain(`${originalStoryUuid}:${variantStoryUuid}`);
+      expect(page.rels?.[0].uuid).toBe(originalStoryUuid);
+      expect(page.rels?.[0].content.title).toBe(VARIANT_TITLE);
+    });
   });
 
   describe("resolveExperiment", () => {

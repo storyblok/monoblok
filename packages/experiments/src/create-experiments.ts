@@ -13,6 +13,7 @@ import { createConversion } from "./create-conversion";
 import { findExperimentBySlug } from "./find-experiment-by-slug";
 import { resolveExperiment } from "./resolve-experiment";
 import {
+  mappedStoryUuids,
   resolveRelatedExperiments,
   type ResolvedRelatedExperiments,
 } from "./resolve-related-experiments";
@@ -123,6 +124,19 @@ export interface Experiments {
   resolveRelatedExperiments: (
     options: FactoryResolveRelatedExperimentsOptions,
   ) => FactoryResolvedRelatedExperiments;
+  /**
+   * The `resolve_experiment_variants` value for every story mapped in one of
+   * the visitor's variants, to render related stories as variants with the
+   * first request. Fires nothing: pass the page's `rels` to
+   * `resolveRelatedExperiments` afterwards for the exposures. Empty for a
+   * visitor in control everywhere; leave the parameter out then.
+   *
+   * Saves the second request for variant visitors, but the value is in every
+   * page URL, so each page is cached once per combination of variants. Prefer
+   * the two-request flow of `resolveRelatedExperiments` unless that latency
+   * matters more than the cache hit rate.
+   */
+  experimentVariantsFor: (visitorId: string) => string;
   /**
    * Delivers a conversion event for every experiment `visitorId` is bucketed
    * into. Resolves once delivery has settled; never rejects.
@@ -388,6 +402,14 @@ export function createExperiments({
       }
       const delivered = fireExposure ? sendAll(resolved.exposures) : Promise.resolve();
       return { ...resolved, delivered };
+    },
+
+    experimentVariantsFor(visitorId) {
+      return resolveRelatedExperiments({
+        experiments,
+        uuids: mappedStoryUuids(experiments),
+        assignments: assignments(visitorId),
+      }).resolveExperimentVariants;
     },
 
     track,

@@ -45,6 +45,16 @@ const relatedOriginals = (experiment: Experiment, related: ReadonlySet<string>):
     ),
   );
 
+/** UUIDs of every original story that one of the experiments maps. */
+export const mappedStoryUuids = (experiments: readonly Experiment[]): string[] =>
+  experiments.flatMap((experiment) =>
+    experiment.variants.flatMap((variant) =>
+      variant.story_mappings.flatMap(({ original_uuid: originalUuid }) =>
+        originalUuid == null ? [] : [originalUuid],
+      ),
+    ),
+  );
+
 /**
  * Applies the visitor's `assignments` to every running experiment on one of
  * the related stories `uuids` and maps each story to the variant story to

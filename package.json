@@ -23,9 +23,6 @@
     "test:types": "nx run-many --target=test:types",
     "test:coverage": "nx run-many --target=test:coverage"
   },
-  "dependencies": {
-    "cypress": "^15.21.0"
-  },
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",
     "@commitlint/config-conventional": "^19.8.1",
@@ -41,7 +38,6 @@
     "vite-plus": "0.2.8"
   },
   "resolutions": {
-    "cypress": "^15.21.0",
     "happy-dom": "^21.0.4"
   },
   "packageManager": "pnpm@10.27.0",

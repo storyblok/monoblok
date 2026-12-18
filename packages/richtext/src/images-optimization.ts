@@ -44,7 +44,7 @@ export function optimizeImage(
     filter: string,
     filterParams: string[],
   ) {
-    if (typeof value !== "number" || value <= min || value >= max) {
+    if (!Number.isFinite(value) || value < min || value > max) {
       console.warn(
         `[StoryblokRichText] - ${filter.charAt(0).toUpperCase() + filter.slice(1)} value must be a number between ${min} and ${max} (inclusive)`,
       );
@@ -91,13 +91,13 @@ export function optimizeImage(
       const { blur, brightness, fill, format, grayscale, quality, rotate } = filters || {};
 
       if (blur) {
-        validateAndPushFilterParam(blur, 0, 100, "blur", filterParams);
+        validateAndPushFilterParam(blur, 0, 150, "blur", filterParams);
       }
       if (quality) {
         validateAndPushFilterParam(quality, 0, 100, "quality", filterParams);
       }
       if (brightness) {
-        validateAndPushFilterParam(brightness, 0, 100, "brightness", filterParams);
+        validateAndPushFilterParam(brightness, -100, 100, "brightness", filterParams);
       }
       if (fill) {
         filterParams.push(`fill(${fill})`);

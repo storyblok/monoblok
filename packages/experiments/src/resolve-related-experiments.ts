@@ -4,8 +4,10 @@ import { createExposure } from "./create-exposure";
 export interface ResolveRelatedExperimentsOptions {
   experiments: Experiment[];
   /**
-   * UUIDs of the stories related to the page, such as `rels.map((rel) => rel.uuid)`
-   * plus any `rel_uuids`.
+   * UUIDs of the stories related to the page: `rels.map((rel) => rel.uuid)`.
+   * Stories that come back only in `rel_uuids`, past the space's resolve
+   * limit, can't render as a variant; request the page with `resolve_level: 2`
+   * to get every related story in `rels`.
    */
   uuids: readonly string[];
   /**
@@ -26,7 +28,7 @@ export interface ResolvedRelatedExperiments {
    * a control visitor and the page needs no second request.
    */
   variants: Map<string, string>;
-  /** One exposure per experiment on a related story, control included. */
+  /** One exposure per experiment that decides a related story, control included. */
   exposures: Exposure[];
   /**
    * `variants` as `original_uuid:variant_uuid` pairs, the value of the
@@ -45,9 +47,13 @@ const relatedOriginals = (experiment: Experiment, related: ReadonlySet<string>):
 
 /**
  * Applies the visitor's `assignments` to every running experiment on one of
- * the related stories `uuids` and maps each story to the variant story to render. Pure, no
- * I/O: fetch the page again with `resolveExperimentVariants` as `resolve_experiment_variants`, and
- * the API returns each related story with its variant's content.
+ * the related stories `uuids` and maps each story to the variant story to
+ * render. Pure, no I/O: fetch the page again with `resolveExperimentVariants`
+ * as `resolve_experiment_variants`, and the API returns each story in
+ * `variants` with its variant's content.
+ *
+ * Only the original's relations are resolved: a story that only a variant's
+ * content relates to is not resolved against its experiments.
  *
  * A story in more than one running experiment belongs to the first experiment
  * that maps it, as `resolveExperiment` does for a page. A later experiment is

@@ -72,10 +72,6 @@ export interface FactoryResolvedExperiment {
 }
 
 export interface FactoryResolveRelatedExperimentsOptions {
-  /**
-   * UUIDs of the stories related to the page, such as `rels.map((rel) => rel.uuid)`
-   * plus any `rel_uuids`.
-   */
   uuids: readonly string[];
   visitorId: string;
   /**
@@ -114,8 +110,9 @@ export interface Experiments {
   /**
    * Resolves the experiments on a page's related stories (`resolve_relations`)
    * and, unless `exposure: false`, delivers one exposure per experiment that
-   * applies. Fetch the page again with `resolveExperimentVariants` as `resolve_experiment_variants`
-   * to render the variants. Like `resolveExperiment`, it does not deduplicate.
+   * applies. Fetch the page again with `resolveExperimentVariants` as
+   * `resolve_experiment_variants` to render the variants. Like
+   * `resolveExperiment`, it does not deduplicate.
    */
   resolveRelatedExperiments: (
     options: FactoryResolveRelatedExperimentsOptions,

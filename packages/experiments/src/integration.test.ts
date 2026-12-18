@@ -673,7 +673,7 @@ describe("scenario: experiments on resolved relations", () => {
     throw new Error(`no visitor buckets into ${publicId}`);
   }
 
-  it("asks the API for the variant content of a related story", () => {
+  it("maps a variant visitor's related story to its variant and exposes them", () => {
     const sink = createSink();
     const experiments = createExperiments({
       experiments: [ctaExperiment],

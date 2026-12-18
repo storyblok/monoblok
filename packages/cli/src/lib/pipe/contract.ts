@@ -76,7 +76,8 @@ export type ResultLine = {
   _reason?: "exists" | "unchanged" | "not_found";
   _dry_run?: true;
   _diff?: Diff;
-  [keyField: string]: unknown;
+  /** The key field, such as `code`, or other result fields, such as a story's `uuid` and `full_slug`. */
+  [field: string]: unknown;
 };
 
 /** How a diff shows a changed secret field: never by value. */

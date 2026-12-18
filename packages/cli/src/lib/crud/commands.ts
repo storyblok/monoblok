@@ -1,7 +1,7 @@
 // Each command is built standalone and attached with `addCommand`, so its error
 // output can't leak into other commands (ADR-0035).
 
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
@@ -11,8 +11,8 @@ import { notLoggedInMessage, sessionCredential } from "../../utils/auth";
 import { EXIT_CODE_USAGE_ERROR, isPromptCancellation } from "../../utils/error";
 import { getReporter } from "../reporter/reporter";
 import { recordTelemetryError } from "../telemetry/run";
-import { MalformedInputError, readRecords } from "../pipe/input";
-import type { InputRecord } from "../pipe/input";
+import { MalformedInputError, readRecords, streamRecords } from "../pipe/input";
+import type { InputRecord, MalformedItem } from "../pipe/input";
 import { createResultOutput, deliberateStop, parseLimit, SECRET_CHANGED } from "../pipe";
 import type { Diff, ResultLine } from "../pipe";
 import {
@@ -27,7 +27,7 @@ import {
 import { getStdinTarget } from "../ui/stream-target";
 import { assertCanConfirm, confirmWrite } from "./confirm";
 import { CrudError, reportError, toCrudError, usageError } from "./errors";
-import { composePayload, missingRequired, parseFlagPatch } from "./fields";
+import { applyPaths, composePayload, missingRequired, parseFlagPatch } from "./fields";
 import type { FlagPatch, Payload } from "./fields";
 import {
   RedactedOption,
@@ -48,7 +48,14 @@ import {
   targetNotFound,
 } from "./target";
 import { addHelpFooter, commandPath, usageHint } from "./help";
-import type { CrudOperations, CrudResource, CrudVerb, HelpExample, ResourceRecord } from "./types";
+import type {
+  CrudOperations,
+  CrudResource,
+  CrudVerb,
+  HelpExample,
+  ResourceOption,
+  ResourceRecord,
+} from "./types";
 
 const STDIN_ARGUMENT = "-";
 
@@ -98,7 +105,7 @@ type DeleteOptions = CommonOptions & {
 
 type ResourceInfo = Pick<
   CrudResource,
-  "noun" | "fields" | "secretFields" | "nameField" | "keyField"
+  "noun" | "fields" | "secretFields" | "nameField" | "keyField" | "resultFields"
 >;
 
 /** What every verb needs once the caller is logged in and has named a space. */
@@ -121,9 +128,24 @@ function lookUpOnce<T extends ResourceRecord>(operations: CrudOperations<T>): Cr
   return { ...operations, allowedValues: Object.fromEntries(lookups) };
 }
 
+/** The values of the resource's own flags for `verb`, by attribute name. */
+function resourceOptions(
+  resource: Pick<CrudResource, "options">,
+  verb: CrudVerb,
+  options: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    (resource.options?.[verb] ?? []).map(({ flags, description }) => {
+      const name = new Option(flags, description).attributeName();
+      return [name, options[name]];
+    }),
+  );
+}
+
 function connect<T extends ResourceRecord>(
   resource: CrudResource<T>,
   options: CommonOptions,
+  verb: CrudVerb,
 ): RunContext<T> {
   const { state } = session();
   if (!state.isLoggedIn || !sessionCredential(state) || !state.region) {
@@ -140,7 +162,8 @@ function connect<T extends ResourceRecord>(
   if (!Number.isInteger(spaceId) || spaceId <= 0) {
     throw usageError("--space takes a numeric space ID.");
   }
-  return { resource, spaceId, operations: lookUpOnce(resource.connect({ spaceId })) };
+  const scope = { spaceId, options: resourceOptions(resource, verb, options) };
+  return { resource, spaceId, operations: lookUpOnce(resource.connect(scope)) };
 }
 
 const CANCELED = "Canceled. Nothing was written.";
@@ -210,11 +233,7 @@ function hasFlagPatch(options: PayloadOptions): boolean {
 }
 
 async function readItems(scrubber: SecretScrubber): Promise<BatchItem<InputRecord>[]> {
-  if (getStdinTarget() === "terminal") {
-    throw usageError(
-      "`-` reads records from stdin, but stdin is a terminal. Pipe records in, or redirect a file with `< records.jsonl`.",
-    );
-  }
+  assertStdinIsNotATerminal();
   try {
     const items = await readRecords();
     for (const { value } of items) {
@@ -226,6 +245,33 @@ async function readItems(scrubber: SecretScrubber): Promise<BatchItem<InputRecor
       throw usageError(maybeError.message);
     }
     throw maybeError;
+  }
+}
+
+function assertStdinIsNotATerminal(): void {
+  if (getStdinTarget() === "terminal") {
+    throw usageError(
+      "`-` reads records from stdin, but stdin is a terminal. Pipe records in, or redirect a file with `< records.jsonl`.",
+    );
+  }
+}
+
+/**
+ * Records from stdin, each read just before it is handled. A malformed one is passed on, to stop the
+ * run there. Closes stdin when the run stops, so a command still writing to it stops too.
+ */
+async function* streamItems(
+  scrubber: SecretScrubber,
+): AsyncGenerator<BatchItem<InputRecord> | MalformedItem> {
+  try {
+    for await (const item of streamRecords()) {
+      if (!("error" in item)) {
+        scrubber.collect(item.value);
+      }
+      yield item;
+    }
+  } finally {
+    process.stdin.destroy();
   }
 }
 
@@ -270,7 +316,10 @@ function recordId(record: Record<string, unknown> | undefined): number | null {
   return typeof record?.id === "number" ? record.id : null;
 }
 
-/** How a result line names its record: by ID and name, or by key field for a record without an `id`. */
+/**
+ * How a result line names its record: by ID and the resource's result fields,
+ * by default its name, or by key field for a record without an `id`.
+ */
 function resultIdentity(
   resource: ResourceInfo,
   id: number | null,
@@ -278,6 +327,10 @@ function resultIdentity(
 ): Partial<ResultLine> {
   if (resource.keyField) {
     return { [resource.keyField]: record?.[resource.keyField] ?? null };
+  }
+  if (resource.resultFields) {
+    const fields = resource.resultFields.map((field) => [field, record?.[field] ?? null]);
+    return { id, ...Object.fromEntries(fields) };
   }
   return { id, name: nameOf(resource, record) };
 }
@@ -328,6 +381,7 @@ function assertFresh(
   line: InputRecord | undefined,
   server: ResourceRecord,
   force: boolean,
+  staleReason?: string,
 ): void {
   if (force || line?.updated_at === undefined || line.updated_at === server.updated_at) {
     return;
@@ -338,7 +392,8 @@ function assertFresh(
     );
   }
   throw new CrudError(
-    `The ${resource.noun.singular} changed since this record was read (updated_at ${String(server.updated_at)}, the record has ${String(line.updated_at)}). Pass --force to go ahead anyway.`,
+    staleReason ??
+      `The ${resource.noun.singular} changed since this record was read (updated_at ${String(server.updated_at)}, the record has ${String(line.updated_at)}). Pass --force to go ahead anyway.`,
   );
 }
 
@@ -350,12 +405,57 @@ function changedFields(desired: Payload, server: Payload): Payload {
   );
 }
 
+const isContainer = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+/** One entry per changed value: inside objects and arrays, by dotted path. */
+function diffInto(diff: Diff, path: string, from: unknown, to: unknown): void {
+  if (isContainer(from) && isContainer(to) && Array.isArray(from) === Array.isArray(to)) {
+    for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) {
+      if (!sameValue(from[key], to[key])) {
+        diffInto(diff, `${path}.${key}`, from[key], to[key]);
+      }
+    }
+    return;
+  }
+  diff[path] = { from: from ?? null, to: to ?? null };
+}
+
+/** A `json` field, such as a story's `content`, is diffed by path, so a change inside it shows as itself. */
 function toDiff(resource: ResourceInfo, changes: Payload, server: Record<string, unknown>): Diff {
-  return Object.fromEntries(
-    Object.entries(changes).map(([field, to]) => [
-      field,
-      isSecret(resource, field) ? SECRET_CHANGED : { from: server[field] ?? null, to },
-    ]),
+  const diff: Diff = {};
+  for (const [field, to] of Object.entries(changes)) {
+    if (isSecret(resource, field)) {
+      diff[field] = SECRET_CHANGED;
+    } else if (resource.fields.writable[field]?.type === "json") {
+      diffInto(diff, field, server[field], to);
+    } else {
+      diff[field] = { from: server[field] ?? null, to };
+    }
+  }
+  return diff;
+}
+
+/** A write's result line for `record`. */
+function resultLine(
+  resource: ResourceInfo,
+  record: ResourceRecord,
+  rest: Pick<ResultLine, "action" | "_skipped" | "_reason" | "_diff">,
+): ResultLine {
+  return { ...resultIdentity(resource, recordId(record), record), ...rest };
+}
+
+/** The record a write should leave: {@link composePayload}, then the `--set` and `--unset` paths. */
+async function compose<T extends ResourceRecord>(
+  { resource, operations }: RunContext<T>,
+  line: InputRecord | undefined,
+  patch: FlagPatch,
+  base?: Payload,
+): Promise<Payload> {
+  return applyPaths(
+    composePayload(resource.fields, line, patch, base),
+    patch.paths,
+    operations.pathType,
   );
 }
 
@@ -488,6 +588,8 @@ async function checkSpace(spaceId: number): Promise<void> {
     if (isGone(maybeError)) {
       throw new CrudError("No space has this ID, or the access token cannot see it.", {
         status: 404,
+        // Every further lookup would fail the same way.
+        stopsBatch: true,
         cause: maybeError,
       });
     }
@@ -515,6 +617,39 @@ async function findTarget<T extends ResourceRecord>(
   }
   await checkSpace(context.spaceId);
   throw targetNotFound(context.resource);
+}
+
+/**
+ * For a resource with `find`: the record a piped line names, by the first of
+ * the resource's line keys the line has. The space is checked once a lookup
+ * first finds nothing, so a missing space fails the run once, not every line.
+ */
+async function findLine<T extends ResourceRecord>(
+  { resource, operations }: RunContext<T>,
+  line: InputRecord,
+  checkSpaceOnce: () => Promise<void>,
+): Promise<T> {
+  const keys = resource.lineKeys ?? ["id"];
+  const key = keys.find((candidate) => line[candidate] !== undefined && line[candidate] !== null);
+  if (key === undefined) {
+    throw new CrudError(`The record has none of ${keys.join(", ")}.`);
+  }
+  const value = line[key];
+  if (key === "id" ? typeof value !== "number" : typeof value !== "string") {
+    throw new CrudError(`"${key}" takes ${key === "id" ? "a number" : "a string"}.`);
+  }
+  try {
+    const record = await operations.find?.(String(value), key);
+    if (record) {
+      return record;
+    }
+  } catch (maybeError) {
+    if (!isGone(maybeError)) {
+      throw maybeError;
+    }
+  }
+  await checkSpaceOnce();
+  throw new CrudError(`No ${resource.noun.singular} matches the record's ${key}.`);
 }
 
 async function lookUp<T extends ResourceRecord>(
@@ -618,16 +753,24 @@ function argumentName(noun: string): string {
   return noun.replaceAll(" ", "-").toLowerCase();
 }
 
+function addResourceOption(command: Command, { flags, description, parse }: ResourceOption): void {
+  const option = new Option(flags, description);
+  command.addOption(parse ? option.argParser(parse) : option);
+}
+
 function addVerbCommand(
   parent: Command,
   name: CrudVerb,
-  { docsUrl, examples, notes }: CrudResource["help"],
+  { help: { docsUrl, examples, notes }, options }: Pick<CrudResource, "help" | "options">,
 ): Command {
   const command = addHelpFooter(withCrudErrors(new Command(name)), {
     examples: examples[name] ?? [],
     notes: notes?.[name],
     lines: () => [`Docs: ${docsUrl}/${name}`],
   });
+  for (const option of options?.[name] ?? []) {
+    addResourceOption(command, option);
+  }
   crudCommands.add(command);
   parent.addCommand(command);
   return command;
@@ -671,11 +814,13 @@ function addPayloadOptions(
     visible: fields.filter((field) => !isSecret(resource, field)),
   };
   const nullableFields = fields.filter((field) => resource.fields.writable[field].nullable);
+  const hasJson = fields.some((field) => resource.fields.writable[field].type === "json");
+  const paths = hasJson ? ", or a dotted path into a JSON field" : "";
   const hasListField = fields.some((field) => resource.fields.writable[field].type === "string[]");
   command
     .option(
       "--set <field=value>",
-      `set a field, repeatable. Fields: ${fields.join(", ")}${hasListField ? ". Lists are comma-separated" : ""}`,
+      `set a field${paths}, repeatable. Fields: ${fields.join(", ")}${hasListField ? ". Lists are comma-separated" : ""}`,
       (value: string, previous: RedactedOption[] = []) => [
         ...previous,
         redactedSet(value, fieldNames),
@@ -688,7 +833,7 @@ function addPayloadOptions(
   if (unset && nullableFields.length > 0) {
     command.option(
       "--unset <field>",
-      `clear a field, repeatable. Fields: ${nullableFields.join(", ")}`,
+      `clear a field${paths}, repeatable. Fields: ${nullableFields.join(", ")}`,
       (value: string, previous: RedactedOption[] = []) => [
         ...previous,
         redactedField(value, fieldNames),
@@ -757,7 +902,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
         throw new Error(`A list of ${noun.plural} needs table columns.`);
       }
       const command = addSpaceOption(
-        addVerbCommand(parent, "list", resource.help)
+        addVerbCommand(parent, "list", resource)
           .description(`List the space's ${noun.plural}`)
           .option("--limit <n>", `stop after this many ${noun.plural}`),
       );
@@ -765,7 +910,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
         action(resource, async (_scrubber, _options: ListOptions, cmd: Command) => {
           const options = optionsOf<ListOptions>(cmd);
           const limit = parseLimit(options.limit, usageError);
-          const records = listRecords(connect(resource, options).operations);
+          const records = listRecords(connect(resource, options, "list").operations);
           async function* withoutSecrets() {
             for await (const record of records) {
               yield stripSecrets(record, resource.secretFields);
@@ -796,7 +941,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
 
     get: () => {
       const command = addSpaceOption(
-        addVerbCommand(parent, "get", resource.help)
+        addVerbCommand(parent, "get", resource)
           .description(`Print one ${noun.singular}`)
           .argument(`<${argumentName(noun.singular)}>`, targetHelp),
       );
@@ -804,7 +949,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
         action(
           resource,
           async (_scrubber, target: string, _options: CommonOptions, cmd: Command) => {
-            const context = connect(resource, optionsOf<CommonOptions>(cmd));
+            const context = connect(resource, optionsOf<CommonOptions>(cmd), "get");
             const record = stripSecrets(await findTarget(context, target), resource.secretFields);
             if (getStdoutTarget() === "terminal") {
               const { view } = resource;
@@ -825,7 +970,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
     create: () => {
       const command = addSpaceOption(
         addPayloadOptions(
-          addVerbCommand(parent, "create", resource.help)
+          addVerbCommand(parent, "create", resource)
             .description(`Create a ${noun.singular}, or many from stdin with -`)
             .argument("[-]", `read ${noun.plural} from stdin: ${STDIN_HELP}`),
           resource,
@@ -855,7 +1000,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
             if (options.ifNotExists && !resource.nameField) {
               throw usageError(`--if-not-exists needs a unique name, which ${noun.plural} lack.`);
             }
-            const context = connect(resource, options);
+            const context = connect(resource, options, "create");
             if (input === undefined) {
               noticeIgnoredStdin();
             }
@@ -882,7 +1027,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
               verbose: Boolean(options.verbose),
               handle: async ({ value: line }, batch: BatchContext) => {
                 batch.name = errorName(resource, line);
-                const payload = composePayload(resource.fields, line, patch);
+                const payload = await compose(context, line, patch);
                 batch.name = errorName(resource, payload);
                 scrubber.collect(payload);
                 const name = nameOf(resource, payload);
@@ -925,7 +1070,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
         addForceOption(
           addPayloadOptions(
             addTargetArgument(
-              addVerbCommand(parent, "update", updatable.help).description(
+              addVerbCommand(parent, "update", updatable).description(
                 `Update a ${noun.singular}, or many from stdin with -`,
               ),
               noun.singular,
@@ -960,13 +1105,69 @@ export function addCrudVerbs<T extends ResourceRecord>(
               throw usageError("Nothing to update: pass --set, --unset, or --data.");
             }
             assertForceFitsTarget(options.force, readsStdin);
-            const context = connect(updatable, options);
+            const context = connect(updatable, options, "update");
             if (!readsStdin) {
               noticeIgnoredStdin();
             }
+            const force = Boolean(options.force);
+
+            if (context.operations.find) {
+              // Fetched one by one, so stdin is streamed: the run never holds the selection.
+              if (readsStdin) {
+                assertStdinIsNotATerminal();
+              }
+              announceDryRun(options.dryRun);
+              let spaceCheck: Promise<void> | undefined;
+              const checkSpaceOnce = () => (spaceCheck ??= checkSpace(context.spaceId));
+              await runBatch({
+                verb: "update",
+                noun,
+                items: readsStdin ? streamItems(scrubber) : [{ value: undefined }],
+                dryRun: Boolean(options.dryRun),
+                operations: context.operations,
+                scrubber,
+                verbose: Boolean(options.verbose),
+                handle: async ({ value: line }, batch: BatchContext): Promise<ResultLine> => {
+                  const server = line
+                    ? await findLine(context, line, checkSpaceOnce)
+                    : await findTarget(context, target);
+                  batch.id = recordId(server) ?? undefined;
+                  scrubber.collect(server);
+                  const desired = await compose(context, line, patch, server);
+                  scrubber.collect(desired);
+                  const changes = changedFields(desired, server);
+                  // Unchanged first: a write that changes nothing can't undo an edit (ADR-0046).
+                  if (Object.keys(changes).length === 0) {
+                    return resultLine(updatable, server, {
+                      action: "skip",
+                      _skipped: true,
+                      _reason: "unchanged",
+                    });
+                  }
+                  assertFresh(
+                    updatable,
+                    line,
+                    server,
+                    force,
+                    context.operations.staleReason?.(server),
+                  );
+                  assertRequired(updatable, desired, { fromFlags: line === undefined });
+                  await context.operations.check?.(changes, server);
+                  if (options.dryRun) {
+                    return resultLine(updatable, server, {
+                      action: "update",
+                      _diff: toDiff(updatable, changes, server),
+                    });
+                  }
+                  const updated = await context.operations.update(server, changes, { force });
+                  return resultLine(updatable, updated, { action: "update" });
+                },
+              });
+              return;
+            }
+
             const items = readsStdin ? await readItems(scrubber) : [{ value: undefined }];
             announceDryRun(options.dryRun);
-
             const records = await listAll(context.operations);
 
             await runBatch({
@@ -990,9 +1191,9 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 batch.id = recordId(server) ?? undefined;
                 batch.name = errorName(updatable, server);
                 scrubber.collect(server);
-                assertFresh(updatable, line, server, Boolean(options.force));
+                assertFresh(updatable, line, server, force);
 
-                const desired = composePayload(updatable.fields, line, patch, server);
+                const desired = await compose(context, line, patch, server);
                 scrubber.collect(desired);
                 const changes = changedFields(desired, server);
                 if (Object.keys(changes).length === 0) {
@@ -1024,7 +1225,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                     _diff: toDiff(updatable, changes, server),
                   };
                 }
-                const updated = await context.operations.update(server, changes);
+                const updated = await context.operations.update(server, changes, { force });
                 replaceRecord(records, server, updated);
                 return {
                   ...resultIdentity(updatable, recordId(updated), updated),
@@ -1042,7 +1243,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
         addDryRunOption(
           addForceOption(
             addTargetArgument(
-              addVerbCommand(parent, "delete", resource.help).description(
+              addVerbCommand(parent, "delete", resource).description(
                 `Delete a ${noun.singular}, or many from stdin with -`,
               ),
               noun.singular,
@@ -1078,7 +1279,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
             };
             // Before any request: the run cannot go ahead whatever the space holds.
             assertCanConfirm(confirmOptions);
-            const context = connect(resource, options);
+            const context = connect(resource, options, "delete");
             if (!readsStdin) {
               noticeIgnoredStdin();
             }

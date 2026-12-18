@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composePayload, missingRequired, parseFlagPatch } from "./fields";
+import { applyPaths, composePayload, missingRequired, parseFlagPatch } from "./fields";
 import type { ResourceFields } from "./fields";
 
 const fields: ResourceFields = {
@@ -179,7 +179,7 @@ describe("composePayload", () => {
 
   it("should fail a line whose number JSON parsed as Infinity", () => {
     expect(() =>
-      composePayload(fields, { weight: Number.POSITIVE_INFINITY }, { assignments: {} }),
+      composePayload(fields, { weight: Number.POSITIVE_INFINITY }, { assignments: {}, paths: [] }),
     ).toThrow(/number/);
   });
 
@@ -201,5 +201,61 @@ describe("composePayload", () => {
 describe("missingRequired", () => {
   it("should count a required field holding only whitespace as missing", () => {
     expect(missingRequired(fields, { name: " ", tags: ["a"] })).toEqual(["name"]);
+  });
+});
+
+describe("applyPaths", () => {
+  const apply = (payload: Record<string, unknown>, set: string[], unset: string[] = []) =>
+    applyPaths(payload, parseFlagPatch(fields, flags({ set, unset })).paths);
+
+  it("should name every path in the record as it was, whatever the order of removals", async () => {
+    const config = { list: ["a", "b", "c", "d"] };
+
+    expect(
+      await apply({ config }, ["config.list.1=B"], ["config.list.0", "config.list.2"]),
+    ).toEqual({ config: { list: ["B", "d"] } });
+    expect(config.list).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("should remove the named elements when an object key is removed between them", async () => {
+    const config = { list: ["a", "b", "c", "d"], title: "x" };
+
+    expect(await apply({ config }, [], ["config.list.0", "config.title", "config.list.2"])).toEqual(
+      { config: { list: ["b", "d"] } },
+    );
+  });
+
+  it("should refuse an array index with a leading zero, a second name for one element", async () => {
+    await expect(
+      apply({ config: { list: ["a", "b"] } }, [], ["config.list.0", "config.list.00"]),
+    ).rejects.toThrow('--unset: the record has no "config.list.00".');
+  });
+
+  it("should refuse a path inside one that --unset removes", () => {
+    expect(() =>
+      parseFlagPatch(fields, flags({ set: ["config.list.0.title=x"], unset: ["config.list.0"] })),
+    ).toThrow(expect.objectContaining({ exitCode: 2, message: expect.stringContaining("inside") }));
+  });
+
+  it("should refuse a path through an object's prototype", async () => {
+    expect(() => parseFlagPatch(fields, flags({ set: ["config.__proto__.x=1"] }))).toThrow(
+      /__proto__/,
+    );
+    await expect(apply({ config: {} }, ["config.toString.x=1"])).rejects.toThrow(/has no/);
+  });
+
+  it("should write a number as a string where the field holds one", async () => {
+    const paths = parseFlagPatch(fields, flags({ set: ["config.price=10.5"] })).paths;
+
+    expect(await applyPaths({ config: {} }, paths, async () => "numeric string")).toEqual({
+      config: { price: "10.5" },
+    });
+    await expect(
+      applyPaths(
+        { config: {} },
+        parseFlagPatch(fields, flags({ set: ["config.price=1e3"] })).paths,
+        async () => "numeric string",
+      ),
+    ).rejects.toThrow(/takes a number/);
   });
 });

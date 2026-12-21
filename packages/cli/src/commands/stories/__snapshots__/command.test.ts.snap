@@ -16,11 +16,11 @@ Options:
   --set <field=value>  set a field, or a dotted path into a JSON field,
                        repeatable. Fields: name, disble_fe_editor,
                        disable_fe_editor, default_root, is_folder, group_id,
-                       path, slug, is_startpage, parent_id, sort_by_date,
-                       meta_data, publish_at, expire_at, first_published_at,
-                       pinned, position, tag_list, taxonomy_term_ids,
-                       base_version_id, translated_slugs_attributes, content.
-                       Lists are comma-separated
+                       path, sort_by_date, meta_data, publish_at, expire_at,
+                       first_published_at, pinned, position, tag_list,
+                       taxonomy_term_ids, base_version_id,
+                       translated_slugs_attributes, content. Lists are
+                       comma-separated
   --data <json>        fields as a JSON object, applied to every record with -;
                        --set takes precedence
   -d, --dry-run        validate and print what would be created, without writing

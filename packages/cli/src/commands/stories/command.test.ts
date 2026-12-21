@@ -901,6 +901,7 @@ describe("stories update", () => {
         uuid: same.uuid,
         full_slug: same.full_slug,
         name: same.name,
+        is_folder: false,
         updated_at: same.updated_at,
         action: "skip",
         _skipped: true,
@@ -911,6 +912,7 @@ describe("stories update", () => {
         uuid: changed.uuid,
         full_slug: changed.full_slug,
         name: "New",
+        is_folder: false,
         updated_at: "2026-12-03T10:00:01.000Z",
         action: "update",
       },
@@ -1458,11 +1460,12 @@ describe("stories delete", () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line));
   const deleted = (...stories: FakeStory[]) =>
-    stories.map(({ id, uuid, full_slug, name, updated_at }) => ({
+    stories.map(({ id, uuid, full_slug, name, is_folder, updated_at }) => ({
       id,
       uuid,
       full_slug,
       name,
+      is_folder,
       updated_at,
       action: "delete",
     }));
@@ -1726,6 +1729,7 @@ describe("stories delete", () => {
         uuid: null,
         full_slug: story.full_slug,
         name: null,
+        is_folder: null,
         updated_at: null,
         action: "skip",
         _skipped: true,
@@ -1933,6 +1937,7 @@ describe("stories create", () => {
         uuid: created?.uuid,
         full_slug: "blog/hello",
         name: "hello",
+        is_folder: false,
         updated_at: created?.updated_at,
         action: "create",
       },
@@ -2000,8 +2005,8 @@ describe("stories create", () => {
       { full_slug: "news/2026/launch", action: "create" },
     ]);
     expect(getReport("storyblok-stories-create-", SPACE)?.summary).toMatchObject({
-      // One record in, three created: the total counts the input, as for a folder's delete.
-      createResults: { total: 1, succeeded: 3 },
+      // One record in, three created: the total counts result lines, as for a folder's delete.
+      createResults: { total: 3, succeeded: 3 },
     });
   });
 
@@ -2105,6 +2110,7 @@ describe("stories create", () => {
         uuid: existing.uuid,
         full_slug: "home",
         name: "Home",
+        is_folder: false,
         updated_at: existing.updated_at,
         action: "skip",
         _skipped: true,
@@ -2130,6 +2136,7 @@ describe("stories create", () => {
         uuid: null,
         full_slug: "news",
         name: "news",
+        is_folder: true,
         updated_at: null,
         action: "create",
         _diff: {
@@ -2227,34 +2234,48 @@ describe("stories create", () => {
     ]);
   });
 
-  it("should create a folder's start page from a full slug ending in a slash, with the slug given", async () => {
+  it("should create a folder's start page from a full slug ending in a slash, with the folder's slug", async () => {
     const [blog] = preconditions.hasStories({ slug: "blog", is_folder: true });
     preconditions.stdinCarriesStories({
       ...makeStory({ slug: "home", full_slug: "blog/", parent_id: 899 }),
       is_startpage: true,
     });
-
     await run("create", "--space", SPACE, "-");
+    await run("create", "blog/", "--space", SPACE, "--set", "content.component=page");
 
-    expect(process.exitCode).toBeFalsy();
     expect(createdStory()).toEqual([
-      expect.objectContaining({ slug: "home", is_startpage: true, parent_id: blog.id }),
+      expect.objectContaining({ slug: "blog", is_startpage: true, parent_id: blog.id }),
+      {
+        name: "blog",
+        slug: "blog",
+        is_startpage: true,
+        parent_id: blog.id,
+        content: { component: "page" },
+      },
     ]);
     expect(resultLines()[0]).toMatchObject({ full_slug: "blog/", action: "create" });
   });
 
-  it("should fail with exit 2 on a start page without a slug", async () => {
+  it("should fail with exit 2 on is_startpage in the flags, and leave it out of a line", async () => {
     preconditions.hasStories({ slug: "blog", is_folder: true });
+    const flags = ["--set", "content.component=page"];
 
-    await run("create", "blog/", "--space", SPACE, "--set", "content.component=page");
-
+    await run("create", "blog/hello", "--space", SPACE, ...flags, "--set", "is_startpage=true");
     expect(process.exitCode).toBe(2);
     expect(stderrErrors()).toEqual([
-      expect.objectContaining({
-        error: "A start page needs its slug: pass --set slug, or slug in the line.",
-      }),
+      expect.objectContaining({ error: '"is_startpage" comes from the full slug. Leave it out.' }),
     ]);
-    expect(api.creates).toEqual([]);
+
+    process.exitCode = undefined;
+    preconditions.stdinCarriesStories({
+      full_slug: "blog/hello",
+      is_startpage: true,
+      content: { component: "page" },
+    });
+    await run("create", "--space", SPACE, "-");
+    expect(process.exitCode).toBeFalsy();
+    expect(createdStory()).toEqual([expect.not.objectContaining({ is_startpage: true })]);
+    expect(api.stories.at(-1)?.full_slug).toBe("blog/hello");
   });
 
   it("should drop group_id from a piped line, which links alternates in its own space", async () => {
@@ -2334,6 +2355,102 @@ describe("stories create", () => {
         status: 422,
       }),
     ]);
+  });
+
+  it("should report another writer's story at the full slug as the API's error under --publish", async () => {
+    server.use(
+      http.post(`${BASE}/stories`, () => {
+        // Someone else creates the story between the lookup and this create.
+        api.stories.push(makeStory({ slug: "home" }));
+        return HttpResponse.json({ slug: ["Slug `home` already taken"] }, { status: 422 });
+      }),
+    );
+
+    await run("create", "home", "--space", SPACE, "--set", "content.component=page", "--publish");
+
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ status: 422, details: { slug: ["Slug `home` already taken"] } }),
+    ]);
+  });
+
+  it("should copy a folder whose content the API filled in, without a block check", async () => {
+    preconditions.stdinCarriesStories({
+      full_slug: "docs",
+      is_folder: true,
+      content: { component: "root", body: [] },
+    });
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(createdStory()).toEqual([expect.objectContaining({ slug: "docs", is_folder: true })]);
+  });
+
+  it("should look up an existing full slug with one request under --if-not-exists", async () => {
+    preconditions.hasStories({ slug: "home" });
+
+    await run(
+      "create",
+      "home",
+      "--space",
+      SPACE,
+      "--set",
+      "content.component=page",
+      "--if-not-exists",
+    );
+    await run(
+      "create",
+      "about",
+      "--space",
+      SPACE,
+      "--set",
+      "content.component=page",
+      "--if-not-exists",
+      "--publish",
+    );
+
+    expect(api.requests.filter((request) => request.startsWith(STORIES))).toEqual([
+      `${STORIES}?with_slug=home`,
+      `${STORIES}?with_slug=about`,
+      `${STORIES}?publish=true`,
+    ]);
+  });
+
+  it("should leave out a line's publishing times, and send its translated slugs without IDs", async () => {
+    preconditions.stdinCarriesStories({
+      full_slug: "home",
+      content: { component: "page" },
+      first_published_at: "2026-01-01T10:00:00.000Z",
+      publish_at: "2027-01-15T10:00:00.000Z",
+      expire_at: null,
+      translated_slugs: [{ id: 5, lang: "de", slug: "start", name: "Start", published: true }],
+    });
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(createdStory()).toEqual([
+      {
+        name: "home",
+        slug: "home",
+        content: { component: "page" },
+        translated_slugs_attributes: [{ lang: "de", slug: "start", name: "Start" }],
+      },
+    ]);
+  });
+
+  it("should type a value by the block that a later --set gives", async () => {
+    await run(
+      "create",
+      "home",
+      "--space",
+      SPACE,
+      "--set",
+      "content.featured=false",
+      "--set",
+      "content.component=page",
+    );
+
+    expect(createdStory()[0].content).toEqual({ featured: false, component: "page" });
   });
 
   it("should show examples and the docs page in the help of create", async () => {

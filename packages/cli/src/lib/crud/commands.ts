@@ -811,7 +811,6 @@ type CreateTarget<T extends ResourceRecord> = NonNullable<CrudResource<T>["creat
 /** Never repeats the value: a misplaced secret stays out of the error. */
 function assertTargetFieldsNotInFlags<T extends ResourceRecord>(
   createTarget: CreateTarget<T>,
-  target: string,
   patch: FlagPatch,
 ): void {
   const given = new Set([
@@ -819,7 +818,7 @@ function assertTargetFieldsNotInFlags<T extends ResourceRecord>(
     ...Object.keys(patch.data ?? {}),
     ...patch.paths.map((path) => path.field),
   ]);
-  const field = createTarget.fields(target).find((candidate) => given.has(candidate));
+  const field = createTarget.fields.find((candidate) => given.has(candidate));
   if (field) {
     throw usageError(`"${field}" comes from the ${createTarget.label}. Leave it out.`);
   }
@@ -843,14 +842,12 @@ function lineTarget<T extends ResourceRecord>(
 /** A piped line without the fields its target decides, such as a story's parent from another space. */
 function withoutTargetFields<T extends ResourceRecord>(
   createTarget: CreateTarget<T>,
-  target: string,
   line: InputRecord,
 ): InputRecord {
-  const fields: readonly string[] = [
-    ...createTarget.fields(target),
-    ...(createTarget.dropped ?? []),
-  ];
-  return Object.fromEntries(Object.entries(line).filter(([key]) => !fields.includes(key)));
+  const fields: readonly string[] = [...createTarget.fields, ...(createTarget.dropped ?? [])];
+  return Object.fromEntries(
+    Object.entries(createTarget.fromLine?.(line) ?? line).filter(([key]) => !fields.includes(key)),
+  );
 }
 
 /**
@@ -919,20 +916,22 @@ async function createAtTargets<T extends ResourceRecord>(
     const target = line ? lineTarget(createTarget, line) : input;
     const fromFlags = line === undefined;
     if (line) {
-      assertTargetFieldsNotInFlags(createTarget, target, patch);
+      assertTargetFieldsNotInFlags(createTarget, patch);
     }
     const payload = await compose(
       context,
-      line && withoutTargetFields(createTarget, target, line),
+      line && withoutTargetFields(createTarget, line),
       patch,
       base,
     );
     scrubber.collect(payload);
     // A dry run looks too, to fail where the real run would.
+    let absent = false;
     if (options.ifNotExists || dryRun) {
       let existing: T | undefined;
       try {
-        existing = await find(target, createTarget.lineKey);
+        // Whether it exists, not its content: the skip line doesn't show it.
+        existing = await find(target, createTarget.lineKey, { content: false });
       } catch (maybeError) {
         if (!isGone(maybeError)) {
           throw maybeError;
@@ -965,6 +964,7 @@ async function createAtTargets<T extends ResourceRecord>(
         });
       }
       await checkSpaceOnce();
+      absent = true;
     }
     assertRequired(resource, payload, { fromFlags });
     await operations.check?.(payload);
@@ -986,7 +986,7 @@ async function createAtTargets<T extends ResourceRecord>(
       planned.add(target);
       return wouldCreate(target, placed);
     }
-    const created = await operations.create(placed, target);
+    const created = await operations.create(placed, target, { absent });
     return resultLine(resource, created, { action: "create" });
   }
 }
@@ -1269,6 +1269,17 @@ export function addCrudVerbs<T extends ResourceRecord>(
       const verb = addVerbCommand(parent, "create", resource).description(
         `Create a ${noun.singular}, or many from stdin with -`,
       );
+      // Help lists only the fields `--set` takes, without the ones a target decides.
+      const hidden: readonly string[] = createTarget?.fields ?? [];
+      const settable = {
+        ...resource,
+        fields: {
+          ...resource.fields,
+          writable: Object.fromEntries(
+            Object.entries(resource.fields.writable).filter(([field]) => !hidden.includes(field)),
+          ),
+        },
+      };
       const command = addSpaceOption(
         addPayloadOptions(
           createTarget
@@ -1278,7 +1289,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 `${createTarget.description}, or - to read ${STDIN_HELP} from stdin`,
               )
             : verb.argument("[-]", `read ${noun.plural} from stdin: ${STDIN_HELP}`),
-          resource,
+          settable,
           {
             unset: false,
             dryRunHelp: "validate and print what would be created, without writing",
@@ -1306,7 +1317,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 );
               }
               if (input !== STDIN_ARGUMENT) {
-                assertTargetFieldsNotInFlags(createTarget, input, patch);
+                assertTargetFieldsNotInFlags(createTarget, patch);
               }
               const context = connect(resource, options, "create");
               if (input !== STDIN_ARGUMENT) {

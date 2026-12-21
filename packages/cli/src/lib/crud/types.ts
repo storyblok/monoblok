@@ -105,9 +105,11 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
     description: string;
     lineKey: keyof T & string;
     /** Fields a target decides: a usage error in the flags, dropped from a piped line. */
-    fields: (target: string) => readonly (keyof T & string)[];
+    fields: readonly (keyof T & string)[];
     /** Fields that tie a piped line to its record in its own space: dropped from the line. */
     dropped?: readonly (keyof T & string)[];
+    /** A piped line's fields as the create takes them, such as read-only ones it can send another way. */
+    fromLine?: (line: Record<string, unknown>) => Record<string, unknown>;
   };
   /** Flags the resource adds per verb. */
   options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
@@ -151,7 +153,8 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */
   get?: (id: number) => Promise<T>;
   /** `target` is the `createTarget` the payload was placed at, for a resource with one. */
-  create: (payload: Payload, target?: string) => Promise<T>;
+  /** `absent`: the run just looked `target` up and found nothing. */
+  create: (payload: Payload, target?: string, run?: { absent?: boolean }) => Promise<T>;
   /**
    * For a resource with `createTarget`: the payload with what `target` decides,
    * such as a story's slug and parent folder, checked after every other check
@@ -182,9 +185,10 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
    * none. For a resource too large to list: `update` then fetches each
    * record, and stdin is streamed rather than read in full. `key` is the
    * line field the target comes from, one of `lineKeys`; it is unset for a
-   * target from the command line.
+   * target from the command line. With `content: false`, the record may lack
+   * fields a listing doesn't have, such as a story's `content`.
    */
-  find?: (target: string, key?: string) => Promise<T | undefined>;
+  find?: (target: string, key?: string, options?: { content?: boolean }) => Promise<T | undefined>;
   /**
    * For a resource with `find`: why `update` refuses a line whose `updated_at` isn't `current`'s,
    * when that isn't an edit since the line was read.

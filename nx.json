@@ -75,7 +75,6 @@
   "release": {
     "projectsRelationship": "independent",
     "projects": ["packages/*"],
-    "releaseTagPatternCheckAllBranchesWhen": ["alpha", "beta", "next", "rc"],
     "version": {
       "conventionalCommits": true,
       "updateDependents": "never",
@@ -91,6 +90,10 @@
         "createRelease": "github",
         "file": false
       }
+    },
+    "releaseTag": {
+      "checkAllBranchesWhen": ["alpha", "beta", "next", "rc"],
+      "strictPreid": false
     }
   }
 }

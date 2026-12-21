@@ -88,3 +88,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0045.md`: Entries of an array on a parent, such as a space's languages, are CLI CRUD
   resources identified by a key field. Each write changes one entry and fails when that entry
   changed since the run last read the parent.
+- `adr-0046.md`: `@storyblok/js` 7 is a thin layer over `@storyblok/api-client` and
+  `@storyblok/live-preview`. It removes `storyblokInit` and `apiPlugin` and keeps, deprecated, only
+  APIs that still work.

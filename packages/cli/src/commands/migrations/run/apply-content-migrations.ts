@@ -1,6 +1,6 @@
 import chalk from "chalk";
 import { relative } from "pathe";
-import { applyMigration, settleRun, validateMigration } from "@storyblok/schema";
+import { applyMigration, settleRun, storyVersionKey, validateMigration } from "@storyblok/schema";
 import type {
   ApplyMigrationOutcome,
   IsTranslatable,
@@ -10,6 +10,8 @@ import type {
   PublishMode,
   SchemaLike,
   StoryForMigration,
+  ReleaseCoverage,
+  StoryInverse,
 } from "@storyblok/schema";
 import { CommandError, fetchAllPages, isRecord, toError } from "../../../utils";
 import { createPipelineBackpressureLock } from "../../../utils/backpressure-lock";
@@ -28,10 +30,14 @@ import {
   DraftNotPublishedError,
   plural,
   isPartialRun,
+  listStoriesInRelease,
+  releaseHolds,
+  releaseLabel,
   storyAccess,
+  storyVersionLabel,
   toStoryForMigration,
 } from "../content-migrations";
-import type { StoryAccess } from "../content-migrations";
+import type { NamedRelease, StoryAccess } from "../content-migrations";
 import { withoutStaleOps } from "./stale-ops";
 import type { LiveFields } from "./stale-ops";
 
@@ -79,6 +85,16 @@ async function findCandidateStories(
   return [...ids];
 }
 
+/** A story's main version, or the version a pending release holds of it. */
+type StoryVersion = { story: number; release?: number };
+
+function containsBlock(value: unknown, blocks: ReadonlySet<string>): boolean {
+  if (Array.isArray(value)) return value.some((item) => containsBlock(item, blocks));
+  if (!isRecord(value)) return false;
+  if (typeof value.component === "string" && blocks.has(value.component)) return true;
+  return Object.values(value).some((item) => containsBlock(item, blocks));
+}
+
 const BLOCKS_UNAVAILABLE =
   "Could not list the space's blocks, so no migration was applied. Every op of a content migration is checked against them first, so one a later schema push superseded doesn't undo that push. Run the command again.";
 
@@ -110,8 +126,26 @@ function liveFields(components: readonly Component[]): LiveFields {
   );
 }
 
-function changeSummary(run: MigrationRun): string {
-  return `${plural(run.stories, "story", "stories")} (${plural(run.blocks, "block", "blocks")})`;
+function storiesAndBlocks(inverse: readonly StoryInverse[]): string {
+  const blocks = inverse.reduce((total, entry) => total + entry.patches.length, 0);
+  return `${plural(inverse.length, "story", "stories")} (${plural(blocks, "block", "blocks")})`;
+}
+
+/** What a run changed: in the main content, then in each release. */
+function changeSummary(
+  inverse: readonly StoryInverse[],
+  releases: readonly NamedRelease[],
+): string {
+  const main = inverse.filter((entry) => entry.release === undefined);
+  const parts = [
+    ...(main.length > 0 || inverse.length === 0 ? [storiesAndBlocks(main)] : []),
+    ...releases.flatMap((release) => {
+      const changed = inverse.filter((entry) => entry.release === release.id);
+      return changed.length > 0 ? [`${storiesAndBlocks(changed)} in ${releaseLabel(release)}`] : [];
+    }),
+  ];
+  if (parts.length <= 2) return parts.join(" and ");
+  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
 }
 
 /**
@@ -119,29 +153,44 @@ function changeSummary(run: MigrationRun): string {
  * with what the run's earlier migrations changed, so a later migration sees an
  * earlier one's output.
  */
-function storyCache(space: string, access: StoryAccess) {
-  const known = new Map<number, StoryForMigration>();
-  /** Stories an earlier migration changed. */
-  const changed = new Set<number>();
-  const unreadable = new Set<number>();
+function storyCache(space: string, access: StoryAccess, releases: readonly NamedRelease[]) {
+  const known = new Map<string, StoryForMigration>();
+  /** Story versions an earlier migration changed. */
+  const changed = new Set<string>();
+  const unreadable = new Set<string>();
 
-  async function readMissing(ids: number[]): Promise<number> {
+  async function readMissing(versions: StoryVersion[]): Promise<number> {
     const lock = createPipelineBackpressureLock();
     let unread = 0;
     await Promise.all(
-      ids
-        .filter((id) => !known.has(id) && !unreadable.has(id))
-        .map(async (id) => {
+      versions
+        .filter((version) => {
+          const key = storyVersionKey(version);
+          return !known.has(key) && !unreadable.has(key);
+        })
+        .map(async (version) => {
+          const key = storyVersionKey(version);
           await lock.acquire();
           try {
-            const story = await access.read(id);
-            if (story) known.set(id, toStoryForMigration(story));
+            const story = await access.read(version.story, version.release);
+            const held =
+              version.release === undefined || (story && releaseHolds(story, version.release));
+            if (story && held) known.set(key, toStoryForMigration(story, version.release));
           } catch (maybeError) {
             unread++;
-            unreadable.add(id);
+            unreadable.add(key);
             const error = toError(maybeError);
-            getUI().warn(`Story ${id} could not be read, so it was not migrated: ${error.message}`);
-            getLogger().error("Failed to read story", { storyId: id, space, error });
+            const label =
+              version.release === undefined
+                ? `Story ${version.story}`
+                : `Story ${version.story} in ${releaseLabel(releases.find(({ id }) => id === version.release) ?? version.release)}`;
+            getUI().warn(`${label} could not be read, so it was not migrated: ${error.message}`);
+            getLogger().error("Failed to read story", {
+              storyId: version.story,
+              release: version.release,
+              space,
+              error,
+            });
           } finally {
             lock.release();
           }
@@ -159,12 +208,33 @@ function storyCache(space: string, access: StoryAccess) {
      * unchanged anyway.
      */
     async storiesFor(
-      candidates: number[],
+      candidates: StoryVersion[],
     ): Promise<{ stories: StoryForMigration[]; unread: number; allRead: boolean }> {
       const unread = await readMissing(candidates);
-      const ids = new Set([...candidates, ...changed]);
-      const stories = [...ids].flatMap((id) => known.get(id) ?? []);
-      return { stories, unread, allRead: candidates.every((id) => !unreadable.has(id)) };
+      const keys = new Set([...candidates.map(storyVersionKey), ...changed]);
+      const stories = [...keys].flatMap((key) => known.get(key) ?? []);
+      return {
+        stories,
+        unread,
+        allRead: candidates.every((version) => !unreadable.has(storyVersionKey(version))),
+      };
+    },
+    /**
+     * The release versions among `versions` that hold one of `blocks`. One that
+     * couldn't be read is kept, so the run counts it as unread.
+     */
+    async holding(
+      versions: StoryVersion[],
+      blocks: readonly string[],
+    ): Promise<{ candidates: StoryVersion[]; unread: number }> {
+      const unread = await readMissing(versions);
+      const targets = new Set(blocks);
+      const candidates = versions.filter((version) => {
+        const key = storyVersionKey(version);
+        const story = known.get(key);
+        return story ? containsBlock(story.content, targets) : unreadable.has(key);
+      });
+      return { candidates, unread };
     },
     /**
      * What a migration changed. The publish state stays as it was read: the run
@@ -172,8 +242,9 @@ function storyCache(space: string, access: StoryAccess) {
      * decides about publishing from the same state.
      */
     planned(story: StoryForMigration, content: Record<string, unknown>): void {
-      changed.add(story.id);
-      known.set(story.id, { ...story, content });
+      const key = storyVersionKey({ story: story.id, release: story.release });
+      changed.add(key);
+      known.set(key, { ...story, content });
     },
   };
 }
@@ -191,12 +262,13 @@ type StoryWrite = {
  * published when any of them publishes.
  */
 function storyWrites() {
-  const byStory = new Map<number, StoryWrite>();
+  const byStory = new Map<string, StoryWrite>();
   return {
     add(id: string, outcome: ApplyMigrationOutcome): void {
       for (const write of outcome.writes) {
-        const known = byStory.get(write.story.id);
-        byStory.set(write.story.id, {
+        const key = storyVersionKey({ story: write.story.id, release: write.story.release });
+        const known = byStory.get(key);
+        byStory.set(key, {
           story: known?.story ?? write.story,
           content: write.content,
           publish: (known?.publish ?? false) || write.publish,
@@ -491,6 +563,8 @@ export type ApplyContentMigrationsOptions = {
   scope: StoryScopeParams;
   /** The space's blocks, from {@link fetchSpaceBlocks}. */
   components: readonly Component[];
+  /** The pending releases whose version of the stories the run migrates too. */
+  releases?: readonly NamedRelease[];
 };
 
 /**
@@ -507,6 +581,7 @@ export async function applyContentMigrations({
   publish,
   scope,
   components,
+  releases = [],
 }: ApplyContentMigrationsOptions): Promise<void> {
   const ui = getUI();
   const logger = getLogger();
@@ -523,7 +598,10 @@ export async function applyContentMigrations({
     runsInPlace.filter((run) => !isPartialRun(run)).map((run) => run.migration),
   );
   const access = storyAccess(space);
-  const cache = storyCache(space, access);
+  const cache = storyCache(space, access, releases);
+  const label = (story: { slug: string; release?: number }) => storyVersionLabel(story, releases);
+  /** The stories each release holds, listed once the first migration needs them. */
+  let coverage: ReleaseCoverage[] | undefined;
   const writes = storyWrites();
   /** Migrations that changed at least one story, in the order they ran. */
   const applied: {
@@ -555,11 +633,30 @@ export async function applyContentMigrations({
       continue;
     }
     const spinner = ui.createSpinner(`${entry.id}: fetching stories...`);
-    const candidates = await findCandidateStories(space, migration.targets, scope);
+    const mainCandidates = (await findCandidateStories(space, migration.targets, scope)).map(
+      (story) => ({ story }),
+    );
+    coverage ??= await Promise.all(
+      releases.map(async (release) => ({
+        id: release.id,
+        stories: (await listStoriesInRelease(space, release.id, scope)).map(({ id }) => id),
+      })),
+    );
+    const releaseStories = coverage.flatMap(({ id: release, stories: ids }) =>
+      ids.map((story) => ({ story, release })),
+    );
+    const inReleases = await cache.holding(releaseStories, migration.targets);
+    const candidates = [...mainCandidates, ...inReleases.candidates];
     const { stories, unread, allRead } = await cache.storiesFor(candidates);
-    failed += unread;
+    failed += unread + inReleases.unread;
+    const releaseCounts = releases.flatMap((release) => {
+      const count = inReleases.candidates.filter(
+        (version) => version.release === release.id,
+      ).length;
+      return count > 0 ? [`, ${count} in ${releaseLabel(release)}`] : [];
+    });
     spinner.succeed(
-      `${entry.id}: ${plural(candidates.length, "story contains", "stories contain")} ${migration.targets.join(", ")}`,
+      `${entry.id}: ${plural(mainCandidates.length, "story contains", "stories contain")} ${migration.targets.join(", ")}${releaseCounts.join("")}`,
     );
 
     appliedAt = nextAppliedAt(appliedAt);
@@ -571,10 +668,11 @@ export async function applyContentMigrations({
       publish,
       appliedAt,
       isTranslatable,
+      ...(coverage.length > 0 ? { releases: coverage } : {}),
     });
 
     for (const refusal of outcome.refusals) {
-      ui.warn(`${chalk.bold(refusal.slug)}:${formatReasons(refusal.reason.split("\n"))}`);
+      ui.warn(`${chalk.bold(label(refusal))}:${formatReasons(refusal.reason.split("\n"))}`);
     }
     // Stories already migrated by an earlier run neither change nor refuse.
     const refusedEverything =
@@ -598,12 +696,12 @@ export async function applyContentMigrations({
       ui.info(
         outcome.writes.length === 0
           ? `${entry.id}: would change no stories.`
-          : `${entry.id}: would change ${changeSummary(outcome.run)}.`,
+          : `${entry.id}: would change ${changeSummary(outcome.inverse, releases)}.`,
       );
       ui.list(
         outcome.writes.map(
           (write, index) =>
-            `${write.story.slug}: ${plural(outcome.inverse[index].patches.length, "block", "blocks")}`,
+            `${label(write.story)}: ${plural(outcome.inverse[index].patches.length, "block", "blocks")}`,
         ),
       );
       continue;
@@ -642,18 +740,34 @@ export async function applyContentMigrations({
       await journal.record({ ...outcome.run, interrupted: true }, outcome.inverse);
     }
 
-    /** Whether each story's write landed published, by story id. */
-    const landed = new Map<number, boolean>();
+    /** Whether each story version's write landed published, by {@link storyVersionKey}. */
+    const landed = new Map<string, boolean>();
+    /** Release versions left out because the release no longer held the story, by {@link storyVersionKey}. */
+    const leftRelease = new Set<string>();
     for (const write of writes.all()) {
-      const context = { storyId: write.story.id, migrations: write.migrations, space };
+      const { release } = write.story;
+      const key = storyVersionKey({ story: write.story.id, release });
+      const context = { storyId: write.story.id, release, migrations: write.migrations, space };
       try {
-        await access.write(write.story.id, write.content, write.publish);
-        landed.set(write.story.id, write.publish);
+        // The story may have left the release since it was read, and a write
+        // would add it back.
+        if (release !== undefined) {
+          const current = await access.read(write.story.id, release);
+          if (!current || !releaseHolds(current, release)) {
+            leftRelease.add(key);
+            ui.warn(
+              `${chalk.bold(label(write.story))} was left as it is: the release no longer holds it.`,
+            );
+            continue;
+          }
+        }
+        await access.write(write.story.id, write.content, write.publish, release);
+        landed.set(key, write.publish);
         logger.info("Story migrated", context);
       } catch (maybeError) {
         // The draft changed, so the runs record it and a rollback can restore it.
         if (maybeError instanceof DraftNotPublishedError) {
-          landed.set(write.story.id, false);
+          landed.set(key, false);
           notPublished.push(write.story.slug);
           ui.warn(
             `${chalk.bold(write.story.slug)}: the draft was migrated, but publishing it failed: ${maybeError.message}`,
@@ -663,15 +777,16 @@ export async function applyContentMigrations({
         }
         failed++;
         const error = toError(maybeError);
-        ui.warn(`${chalk.bold(write.story.slug)} could not be written: ${error.message}`);
+        ui.warn(`${chalk.bold(label(write.story))} could not be written: ${error.message}`);
         logger.error("Failed to migrate story", { ...context, error });
       }
     }
 
     for (const { id, outcome, partial } of applied) {
       const landedWrites: LandedWrite[] = outcome.writes.flatMap((write) => {
-        const published = landed.get(write.story.id);
-        return published === undefined ? [] : [{ story: write.story.id, published }];
+        const { id: story, release } = write.story;
+        const published = landed.get(storyVersionKey({ story, release }));
+        return published === undefined ? [] : [{ story, release, published }];
       });
       // An entry for a run that changed nothing would become the most recent
       // run, which `rollback` picks by default, leaving the real work applied.
@@ -681,11 +796,14 @@ export async function applyContentMigrations({
         continue;
       }
       const { run, inverse } = settleRun(outcome, landedWrites);
-      const unwritten = landedWrites.length < outcome.writes.length;
+      const unwritten = outcome.writes.some((write) => {
+        const key = storyVersionKey({ story: write.story.id, release: write.story.release });
+        return !landed.has(key) && !leftRelease.has(key);
+      });
       const reason = partial ?? (unwritten ? "some of its writes failed" : undefined);
       await journal.record(withPartial(run, reason), inverse);
       ui.info(
-        `${id}: changed ${changeSummary(run)}, recorded as ${chalk.bold(run.id)}.${stillPending(reason)}`,
+        `${id}: changed ${changeSummary(inverse, releases)}, recorded as ${chalk.bold(run.id)}.${stillPending(reason)}`,
       );
     }
   }

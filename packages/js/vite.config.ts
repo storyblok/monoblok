@@ -23,7 +23,6 @@ export default defineConfig({
   test: {
     globals: true,
     include: ["./src/**/*.test.ts"],
-    exclude: ["./cypress"],
     coverage: {
       include: ["src"],
       reporter: ["text", "json", "html"],

@@ -19,6 +19,9 @@ export type MigrationStoriesParams = StoriesQueryParams & {
   componentName?: string;
 };
 
+/** A story as streamed for migration; `release` is set for a pending release's version. */
+export type StoryInRelease = Story & { release?: number };
+
 /**
  * Iterator that fetches stories
  */
@@ -26,6 +29,7 @@ export async function* storiesIterator(
   spaceId: string,
   params?: MigrationStoriesParams,
   onTotal?: (total: number) => void,
+  release?: number,
 ) {
   try {
     let perPage = 500;
@@ -34,8 +38,12 @@ export async function* storiesIterator(
     const { componentName, ...rest } = params ?? {};
     const transformedParams: StoriesQueryParams = { ...rest };
 
-    // Component filter -> `contain_component`.
-    if (componentName) {
+    // Component filter -> `contain_component`, which only matches the main
+    // content, so a release's stories are all listed and the migration skips
+    // those without the component.
+    if (release !== undefined) {
+      transformedParams.in_release = release;
+    } else if (componentName) {
       transformedParams.contain_component = componentName;
     }
 
@@ -98,6 +106,9 @@ class StoriesStream extends Transform {
     private spaceId: string,
     private onProgress?: () => void,
     private onError?: (failedStory: FailedStory) => void,
+    private release?: number,
+    private onNotInRelease?: () => void,
+    private onListed?: (storyId: number) => void,
   ) {
     super({
       objectMode: true,
@@ -111,14 +122,23 @@ class StoriesStream extends Transform {
     _encoding: string,
     callback: (error?: Error | null, data?: any) => void,
   ) {
+    this.onListed?.(chunk.id);
     try {
       await this.semaphore.acquire();
-      const story = await fetchStory(this.spaceId, chunk.id.toString());
+      const story = await fetchStory(this.spaceId, chunk.id.toString(), {
+        release: this.release,
+      });
       if (!story) {
         throw new Error("The API returned no story");
       }
-      this.push(story);
       this.onProgress?.();
+      // Left the release since it was listed, so the read returned its main content.
+      if (this.release !== undefined && !story.release_ids?.includes(this.release)) {
+        this.onNotInRelease?.();
+        callback();
+        return;
+      }
+      this.push({ ...story, release: this.release } satisfies StoryInRelease);
       getLogger().info("Fetched story", { storyId: chunk.id });
       callback();
     } catch (maybeError) {
@@ -153,16 +173,33 @@ export const createStoriesStream = async ({
   onTotal,
   onProgress,
   onError,
+  release,
+  onNotInRelease,
+  onListed,
 }: {
   spaceId: string;
   params: MigrationStoriesParams;
   onTotal: (total: number) => void;
   onProgress: () => void;
   onError?: (failedStory: FailedStory) => void;
+  /** The pending release whose version of the stories to stream instead of the main one. */
+  release?: number;
+  /** A listed story the release no longer holds, which is left out. */
+  onNotInRelease?: () => void;
+  /** Each story the list names, before it is read. */
+  onListed?: (storyId: number) => void;
 }): Promise<Readable> => {
-  const iterator = storiesIterator(spaceId, params, onTotal);
+  const iterator = storiesIterator(spaceId, params, onTotal, release);
   const listStoriesStream = Readable.from(iterator);
-  return pipeline(listStoriesStream, new StoriesStream(spaceId, onProgress, onError), (err) => {
+  const storiesStream = new StoriesStream(
+    spaceId,
+    onProgress,
+    onError,
+    release,
+    onNotInRelease,
+    onListed,
+  );
+  return pipeline(listStoriesStream, storiesStream, (err) => {
     if (err) {
       getLogger().error(err.message, {
         error: err,

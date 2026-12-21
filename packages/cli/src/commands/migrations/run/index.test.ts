@@ -507,7 +507,7 @@ describe("migrations run command", () => {
         story_only: true,
       }),
     );
-    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243");
+    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243", { release: undefined });
     // Report
     const reportFile = Object.entries(vol.toJSON()).find(([filename]) =>
       filename.includes("reports/12345/storyblok-migrations-run-"),
@@ -692,7 +692,7 @@ describe("migrations run command", () => {
         story_only: true,
       }),
     );
-    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243");
+    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243", { release: undefined });
     // Verify that updateStory was NOT called (since it's a dry run)
     expect(updateStory).not.toHaveBeenCalled();
     // Logging
@@ -739,7 +739,7 @@ describe("migrations run command", () => {
         story_only: true,
       }),
     );
-    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243");
+    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243", { release: undefined });
   });
 
   it("should strip a leading slash from --starts-with so the prefix still matches", async () => {
@@ -806,7 +806,7 @@ describe("migrations run command", () => {
         story_only: true,
       }),
     );
-    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243");
+    expect(fetchStory).toHaveBeenCalledWith("12345", "517473243", { release: undefined });
 
     // Migration module should be loaded from the --from space directory, not --space
     expect(filesystem.importModule).toHaveBeenCalledWith(

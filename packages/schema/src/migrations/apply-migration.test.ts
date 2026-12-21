@@ -610,3 +610,114 @@ describe("applyMigration run record", () => {
     expect(outcome.run.appliedAt).toBe("2026-10-07T12:00:00.000Z");
   });
 });
+
+describe("applyMigration on release versions", () => {
+  const content = {
+    _uid: "r1",
+    component: "page",
+    body: [{ _uid: "a", component: "card", title: "Hi" }],
+  };
+  const main: StoryForMigration = {
+    id: 1,
+    slug: "home",
+    content,
+    published: true,
+    unpublished_changes: false,
+  };
+  const inRelease: StoryForMigration = { ...main, release: 7 };
+
+  it("should record the release a version belongs to, apart from the story's main version", () => {
+    const outcome = applyMigration({
+      migration,
+      id: "0001-rename",
+      space: "12345",
+      stories: [main, inRelease],
+    });
+
+    expect(outcome.inverse.map(({ story, release }) => ({ story, release }))).toEqual([
+      { story: 1, release: undefined },
+      { story: 1, release: 7 },
+    ]);
+    expect(outcome.run).toMatchObject({ stories: 2, blocks: 2 });
+  });
+
+  it("should record the releases the run covered, even those it changed nothing in", () => {
+    const outcome = applyMigration({
+      migration,
+      id: "0001-rename",
+      space: "12345",
+      stories: [main],
+      releases: [
+        { id: 7, stories: [1] },
+        { id: 8, stories: [] },
+      ],
+    });
+
+    expect(outcome.run.releases).toEqual([
+      { id: 7, stories: [1] },
+      { id: 8, stories: [] },
+    ]);
+  });
+
+  it("should name the release of a version it refused", () => {
+    const repeated = {
+      _uid: "r1",
+      component: "page",
+      body: [
+        { _uid: "a", component: "card", title: "one" },
+        { _uid: "a", component: "card", title: "two" },
+      ],
+    };
+
+    const outcome = applyMigration({
+      migration,
+      id: "0001-rename",
+      space: "12345",
+      stories: [{ ...inRelease, content: repeated }],
+    });
+
+    expect(outcome.refusals).toEqual([
+      { slug: "home", release: 7, reason: expect.stringContaining("repeated block ids") },
+    ]);
+  });
+
+  it("should never publish a release version, since deploying the release publishes it", () => {
+    const outcome = applyMigration({
+      migration,
+      id: "0001-rename",
+      space: "12345",
+      stories: [main, inRelease],
+      publish: "all",
+    });
+
+    expect(outcome.writes.map((write) => write.publish)).toEqual([true, false]);
+    expect(outcome.inverse.map((entry) => entry.publishedByRun)).toEqual([true, false]);
+  });
+
+  it("should not count a release version as a published story written as a draft only", () => {
+    const outcome = applyMigration({
+      migration,
+      id: "0001-rename",
+      space: "12345",
+      stories: [main, inRelease],
+    });
+
+    expect(outcome.publishedDraftOnly).toBe(1);
+  });
+
+  it("should settle the main and the release version of a story apart", () => {
+    const outcome = applyMigration({
+      migration,
+      id: "0001-rename",
+      space: "12345",
+      stories: [main, inRelease],
+    });
+
+    const settled = settleRun(outcome, [{ story: 1, release: 7, published: false }]);
+
+    expect(settled.inverse.map(({ story, release }) => ({ story, release }))).toEqual([
+      { story: 1, release: 7 },
+    ]);
+    expect(settled.run).toMatchObject({ stories: 1, blocks: 1 });
+  });
+});

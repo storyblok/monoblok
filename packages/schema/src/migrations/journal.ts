@@ -27,7 +27,10 @@ export interface MigrationRun {
   migration: string;
   title?: string;
   appliedAt: string;
-  /** Stories the run changed. */
+  /**
+   * Stories the run changed. A story changed in its main version and in a
+   * release counts once for each.
+   */
   stories: number;
   /** Blocks the run patched, across all stories. */
   blocks: number;
@@ -46,6 +49,18 @@ export interface MigrationRun {
    * a subset of the stories, so the migration still needs a run on every story.
    */
   partial?: boolean;
+  /**
+   * The pending releases whose content the run migrated besides the main
+   * content, whether or not it changed stories in them.
+   */
+  releases?: ReleaseCoverage[];
+}
+
+/** A pending release a run migrated, and the stories it held then. */
+export interface ReleaseCoverage {
+  id: number;
+  /** The stories in the run's scope the release held, whether or not the run changed them. */
+  stories: number[];
 }
 
 /** A story's publish state as the run found it, before writing. */
@@ -57,6 +72,8 @@ export interface PublishState {
 /** The bulk half of a record: one story's inverse patches. */
 export interface StoryInverse {
   story: number;
+  /** The pending release whose version of the story the patches restore; absent for the main version. */
+  release?: number;
   patches: BlockPatch[];
   before: PublishState;
   /** The run published its write, so undoing it has to republish to restore the live version. */
@@ -67,6 +84,11 @@ export interface StoryInverse {
    * story still holds exactly this content.
    */
   pendingRepublish?: { draft: unknown };
+}
+
+/** Tells the versions of a story apart: its main version and the version each release holds. */
+export function storyVersionKey(entry: { story: number; release?: number }): string {
+  return entry.release === undefined ? String(entry.story) : `${entry.story}@${entry.release}`;
 }
 
 export interface Journal {

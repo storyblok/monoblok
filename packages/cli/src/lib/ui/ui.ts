@@ -103,6 +103,17 @@ const noopSpinner: CLISpinner = {
   elapsedTime: 0,
 };
 
+function createMultiBar(): MultiBar {
+  return new MultiBar(
+    {
+      clearOnComplete: false,
+      format: `${chalk.bold(" {title} ")} ${chalk.hex(colorPalette.PRIMARY)("[{bar}]")} {percentage}% | {eta_formatted} | {value}/{total} processed`,
+      etaBuffer: 60,
+    },
+    Presets.rect,
+  );
+}
+
 export class UI {
   private console: Pick<typeof console, "log" | "info" | "warn" | "error"> | null;
   private enabled: boolean;
@@ -138,16 +149,7 @@ export class UI {
           error: (...args: unknown[]) => console.error(...args),
         }
       : null;
-    this.multiBar = enabled
-      ? new MultiBar(
-          {
-            clearOnComplete: false,
-            format: `${chalk.bold(" {title} ")} ${chalk.hex(colorPalette.PRIMARY)("[{bar}]")} {percentage}% | {eta_formatted} | {value}/{total} processed`,
-            etaBuffer: 60,
-          },
-          Presets.rect,
-        )
-      : null;
+    this.multiBar = enabled ? createMultiBar() : null;
   }
 
   /**
@@ -340,6 +342,9 @@ export class UI {
     }
     this.hasBars = false;
     this.multiBar?.stop();
+    // A stopped MultiBar keeps its bars and would draw them again, over the
+    // lines printed since, with the next set.
+    this.multiBar = createMultiBar();
   }
 
   createSpinner(title: string): CLISpinner {

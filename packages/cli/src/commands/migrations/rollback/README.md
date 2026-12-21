@@ -40,12 +40,48 @@ This will rollback the specified migration file:
 
 ## Options
 
-| Option                     | Description                                              | Default                 |
-| -------------------------- | -------------------------------------------------------- | ----------------------- |
-| `-s, --space <space>`      | (Required) The ID of the space to rollback migrations in | -                       |
-| `--force`                  | Overwrite blocks changed since a content migration run   | `false`                 |
-| `--allow-pending-releases` | Roll back while releases are pending                     | `false`                 |
-| `-p, --path <path>`        | Custom path to read migration files from                 | `.storyblok/migrations` |
+| Option                     | Description                                                                                                | Default                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `-s, --space <space>`      | (Required) The ID of the space to rollback migrations in                                                   | -                       |
+| `--force`                  | Overwrite blocks changed since a content migration run                                                     | `false`                 |
+| `--allow-pending-releases` | Roll back while releases are pending that the run didn't migrate, or that now hold stories the run changed | `false`                 |
+| `-p, --path <path>`        | Custom path to read migration files from                                                                   | `.storyblok/migrations` |
+
+## Releases
+
+A run made with `--releases` also rolls back the content of those releases, whether you roll back a
+content migration run or a rollback file. The command never publishes release content. What it does
+depends on what became of each release since the run:
+
+- **Pending:** The command restores the release's version of each story in the release. It skips a
+  story the release no longer holds, since writing it would add the story back to the release.
+- **Deployed:** Deploying replaced the content of each story the release held with the release's
+  version. The command restores the main content (draft) of those stories from what the release held
+  before the run, not from their main content before the run, and warns about it. It leaves stories
+  whose release version the run didn't change as the release deployed them. The command doesn't
+  publish the restored stories, so their published version keeps the deployed content until you
+  publish them. If more than one deployed release held the same story, the command doesn't roll that
+  story back and warns with the story IDs.
+- **Deleted:** The command doesn't restore the release's versions and warns with the story IDs. The
+  API can't tell whether the release was deployed before it was deleted. When rolling back a
+  rollback file, the command restores the main content (draft) of the stories the release held but
+  doesn't publish them, since a deploy may have made other content live, and warns with the story
+  IDs. Stories the release didn't hold are restored and published as usual. When rolling back a
+  content migration run, the command restores the main content as usual; values a deploy changed
+  show as changed since the run and are left as they are.
+- **Unknown:** If the release check fails, the command doesn't roll back the stories the release
+  held, since it may have been deployed. It warns, exits with an error, and keeps the run open, so
+  running the command again rolls them back.
+
+The command refuses to roll back (exit code 2) when a covered release that is still pending now
+holds a story whose main content the run changed but that the release didn't hold at the run. An
+editor may have added the story to the release with the migrated content, which deploying the
+release would bring back. The message names the release and the story slugs. Pass
+`--allow-pending-releases` to roll back anyway; the command then warns.
+
+Pending releases the run didn't cover also make the command refuse unless you pass
+`--allow-pending-releases`. A release the run selected counts as covered even if the run changed
+nothing in it.
 
 ## Examples
 

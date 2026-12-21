@@ -436,6 +436,207 @@ describe("migrations rollback command for content migration runs", () => {
     expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
   });
 
+  describe("a run with --releases", () => {
+    const summer = { id: 7, name: "Summer campaign", released: false };
+    const releaseCard = { _uid: "card-1", component: "card", title: "Summer" };
+    const pageWith = (...body: unknown[]) => ({ _uid: "root", component: "page", body });
+
+    beforeEach(async () => {
+      space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
+      space.hasStories(storyWithCard());
+      space.hasReleases(summer);
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.writes.length = 0;
+    });
+
+    it("should restore the release's version of the stories too, without --allow-pending-releases", async () => {
+      await run("rollback");
+
+      expect(process.exitCode).toBeUndefined();
+      expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
+      expect(space.releaseContent(7, 1)).toEqual(pageWith(releaseCard));
+      expect(space.writes.find((write) => write.release === 7)?.publish).toBe(false);
+    });
+
+    it("should refuse while a release the run didn't cover is pending", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasReleases(summer, { id: 8, name: "Spring campaign", released: false });
+
+      await run("rollback");
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      const output = error.mock.calls.flat().join("\n");
+      expect(output).toContain("Spring campaign (8)");
+      expect(output).not.toContain("Summer campaign (7)");
+    });
+
+    it("should roll back a deployed release's stories to the content the release held before the run", async () => {
+      const warn = vi.spyOn(getUI(), "warn");
+      space.deploysRelease(7);
+
+      await run("rollback");
+
+      expect(process.exitCode).toBeUndefined();
+      expect(space.story(1)?.content).toEqual(pageWith(releaseCard));
+      expect(space.writes).toEqual([{ id: 1, content: pageWith(releaseCard), publish: false }]);
+      expect(warn).toHaveBeenCalledWith(
+        'Release "Summer campaign" (7) was deployed since the run and replaced the content of the stories it held, so their content is rolled back to what the release held before the run. Their published version keeps the deployed content until they are published.',
+      );
+    });
+
+    it("should leave a release deleted since the run alone and say so", async () => {
+      const warn = vi.spyOn(getUI(), "warn");
+      space.deletesRelease(7);
+
+      await run("rollback");
+
+      expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
+      expect(space.writes.filter((write) => write.release !== undefined)).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(
+        "Release 7 no longer exists, so the run's changes to its content were not rolled back. Story ids: 1",
+      );
+    });
+
+    it("should not add a story back to a release it was removed from since the run", async () => {
+      const warn = vi.spyOn(getUI(), "warn");
+      space.removesFromRelease(7, 1);
+
+      await run("rollback");
+
+      expect(space.releaseContent(7, 1)).toBeUndefined();
+      expect(cardOf(space.story(1))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
+      expect(warn).toHaveBeenCalledWith(
+        'Release "Summer campaign" (7) no longer holds 1 story the run changed in it, so there is nothing to roll back there: home',
+      );
+    });
+  });
+
+  describe("a run with --releases, once the release changed", () => {
+    const summer = { id: 7, name: "Summer campaign", released: false };
+    const releaseCard = { _uid: "card-1", component: "card", title: "Summer" };
+    const pageWith = (...body: unknown[]) => ({ _uid: "root", component: "page", body });
+
+    beforeEach(() => {
+      space.hasMigrations(["0001-rename-card-title", renameCardTitle]);
+      space.hasReleases(summer);
+    });
+
+    it("should leave a story alone whose release version the run didn't change once the release is deployed", async () => {
+      space.hasStories(
+        storyWithCard(),
+        storyWithCard({ id: 2, slug: "about", full_slug: "about" }),
+      );
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      space.hasReleaseVersion(7, 2, pageWith());
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.writes.length = 0;
+
+      await run("rollback");
+
+      expect(space.story(1)?.content).toEqual(pageWith(releaseCard));
+      expect(space.story(2)?.content).toEqual(pageWith());
+      expect(space.writes.map((write) => write.id)).toEqual([1]);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it("should roll back a block only the release version held once the release is deployed", async () => {
+      space.hasStories(storyWithCard({ content: pageWith() }));
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+
+      await run("rollback");
+
+      expect(space.story(1)?.content).toEqual(pageWith(releaseCard));
+      expect(journalEntries().at(-1)).toHaveProperty("undoneAt");
+    });
+
+    it("should leave the stories of a release whose state couldn't be checked as they are, and keep the run open", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(storyWithCard());
+      space.hasReleaseVersion(7, 1, storyWithCard().content);
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.writes.length = 0;
+      server.use(
+        http.get(`https://mapi.storyblok.com/v1/spaces/${DEFAULT_SPACE}/releases/:id`, () =>
+          HttpResponse.json({ error: "Unavailable" }, { status: 503 }),
+        ),
+      );
+
+      await run("rollback");
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      expect(journalEntries().at(-1)).not.toHaveProperty("undoneAt");
+    });
+
+    it("should restore a pending release's version of a story that two deployed releases held", async () => {
+      space.hasReleases(
+        summer,
+        { id: 8, name: "Spring campaign", released: false },
+        { id: 9, name: "Autumn campaign", released: false },
+      );
+      space.hasStories(storyWithCard());
+      for (const release of [7, 8, 9]) space.hasReleaseVersion(release, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.deploysRelease(8);
+
+      await run("rollback");
+
+      expect(space.releaseContent(9, 1)).toEqual(pageWith(releaseCard));
+    });
+
+    it("should refuse while a later run changed a block the run changed in a release deployed since", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(storyWithCard({ content: pageWith() }));
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.deploysRelease(7);
+      space.hasMigrations(["0002-rename-card-to-teaser", renameCardToTeaser]);
+      await run("run");
+      const [first, second] = journalEntries();
+      space.writes.length = 0;
+
+      await run("rollback", String(first.id));
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      expect(error.mock.calls.flat().join("\n")).toContain(
+        `Roll them back first, newest first:\n  - ${second.id}`,
+      );
+    });
+
+    it("should refuse while a covered release holds a story the run changed that it didn't hold at the run", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      space.hasStories(
+        storyWithCard(),
+        storyWithCard({ id: 2, slug: "about", full_slug: "about" }),
+      );
+      space.hasReleaseVersion(7, 1, pageWith(releaseCard));
+      await run("run", "--releases", "all");
+      space.hasReleaseVersion(7, 2, space.story(2)?.content ?? {});
+      space.writes.length = 0;
+
+      await run("rollback");
+
+      expect(space.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
+      expect(error.mock.calls.flat().join("\n")).toContain(
+        'Release "Summer campaign" (7) now holds stories the run changed that it didn\'t hold at the run: about.',
+      );
+
+      process.exitCode = undefined;
+      await run("rollback", "--allow-pending-releases");
+
+      expect(cardOf(space.story(2))).toEqual({ _uid: "card-1", component: "card", title: "Hi" });
+    });
+  });
+
   describe("content the space's schema doesn't define", () => {
     it("should warn before writing when the restored content uses a block the schema no longer defines", async () => {
       const warn = vi.spyOn(getUI(), "warn");

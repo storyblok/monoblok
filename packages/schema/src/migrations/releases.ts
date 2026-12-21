@@ -1,8 +1,7 @@
 /**
- * Content in a release is stored apart from the story and the story endpoints
- * never show it, so a migration cannot reach it. Deploying the release then
- * replaces the story's draft wholesale, discarding the migration silently. A run
- * is refused while any release is pending unless the caller opts in.
+ * Content in a release is stored apart from the story, and deploying the
+ * release replaces the story's draft, so a migration that skips it is silently
+ * discarded. The caller passes only the releases it doesn't migrate.
  */
 
 /** The fields of a Management API release the check reads. */
@@ -14,7 +13,7 @@ export type ReleaseForMigration = {
 
 export type PendingReleasesCheck<TRelease extends ReleaseForMigration> = {
   proceed: boolean;
-  /** Releases the run cannot see into; when proceeding anyway, what it will miss. */
+  /** Pending releases among those passed in. */
   pending: TRelease[];
 };
 

@@ -79,7 +79,7 @@
     "@tsconfig/recommended": "^1.0.8",
     "@types/node": "catalog:",
     "@types/react": "catalog:react19",
-    "@vitejs/plugin-react": "^4.4.1",
+    "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "catalog:",
     "oxlint": "catalog:",
     "publint": "catalog:",
@@ -87,7 +87,7 @@
     "react-dom": "catalog:react19",
     "start-server-and-test": "^2.0.11",
     "typescript": "catalog:",
-    "vite": "^6.4.6",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vitest": "catalog:"
   },
   "peerDependencies": {

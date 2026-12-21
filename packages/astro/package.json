@@ -72,7 +72,7 @@
     "oxlint": "catalog:",
     "start-server-and-test": "^2.0.11",
     "typescript": "catalog:",
-    "vite": "^8.0.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vitest": "catalog:"
   },
   "peerDependencies": {

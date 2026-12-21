@@ -10,19 +10,20 @@ packages:
 catalog:
   "@playwright/test": 1.62.1
   "@types/node": ^24.11.0
-  "@vitest/coverage-v8": ^4.1.10
+  "@vitest/coverage-v8": 5.1.2
+  "@vitest/ui": 5.1.2
   dotenv: ^17.3.1
   jiti: 2.7.0
   jsdom: ^27.1.0
   msw: ^2.12.9
-  oxlint: 1.76.0
+  oxlint: 1.98.0
   pathe: ^2.0.3
   publint: ^0.3.22
   svelte-check: ^4.7.8
   tsx: ^4.21.0
   typescript: 6.0.3
   vite-plugin-dts: ^5.0.3
-  vitest: ^4.1.10
+  vitest: 5.1.2
   vue: ^3.5.44
   vue-tsc: ^3.3.12
   zod: ^4.6.5
@@ -70,16 +71,6 @@ packageExtensions:
       vitest: "*"
     peerDependenciesMeta:
       vitest:
-        optional: true
-  # The bundled rolldown-plugin-dts resolves `vue-tsc` from its own location, not
-  # from the package being built. Without a declared peer, that falls through to
-  # whatever pnpm hoists, so a second `vue-tsc` anywhere in the workspace can end
-  # up generating `@storyblok/vue`'s declarations.
-  "@voidzero-dev/vite-plus-core":
-    peerDependencies:
-      vue-tsc: "*"
-    peerDependenciesMeta:
-      vue-tsc:
         optional: true
 
 # Workspace-only manifest tweaks for blueprints (ADR-0023).

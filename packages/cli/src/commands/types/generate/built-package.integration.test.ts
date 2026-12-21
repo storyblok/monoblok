@@ -80,8 +80,8 @@ describe("types generate built package", () => {
       "utf8",
     );
 
-    expect(storyblokTypes).toContain("interface StoryblokAsset");
-    expect(storyblokTypes).toContain("export { StoryblokAsset");
+    // Inline `export interface` or a trailing `export { ... }` list, depending on the emitter.
+    expect(storyblokTypes).toMatch(/export (interface StoryblokAsset\b|\{[^}]*\bStoryblokAsset\b)/);
     expect(componentTypes).toContain("export interface Hero");
     expect(componentTypes).toContain("title: string");
   });

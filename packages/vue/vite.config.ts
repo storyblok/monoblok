@@ -19,7 +19,7 @@ export default defineConfig({
       // node_modules/@storyblok/vue/dist/docs/.
       copy: [{ from: "docs", to: "dist", flatten: false }],
       // Declarations come from vue-tsc so that `.vue` imports resolve.
-      dts: { vue: true },
+      dts: { tsc: { vue: true } },
       entry: { index: "./src/index.ts" },
       // ESM only, per ADR-0024.
       format: ["esm"],

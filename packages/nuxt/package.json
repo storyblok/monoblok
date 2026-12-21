@@ -54,7 +54,7 @@
     "@nuxt/kit": "^4.7.1",
     "@nuxt/module-builder": "^1.0.0",
     "@nuxt/schema": "^4.7.1",
-    "@nuxt/test-utils": "^4.1.0",
+    "@nuxt/test-utils": "^4.5.0",
     "@playwright/test": "catalog:",
     "@storyblok/lint-config": "workspace:*",
     "@storyblok/visual-editor-qa": "workspace:*",

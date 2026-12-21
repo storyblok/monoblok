@@ -49,7 +49,7 @@ export default defineConfig({
       format: ["esm"],
       outDir: "./dist",
       clean: false,
-      dts: { emitDtsOnly: true },
+      dts: { dtsOnly: true },
     },
   ],
   test: {

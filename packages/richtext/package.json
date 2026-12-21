@@ -121,7 +121,7 @@
     "@types/node": "catalog:",
     "kolorist": "^1.8.0",
     "lint-staged": "^15.5.2",
-    "oxfmt": "0.61.0",
+    "oxfmt": "0.83.0",
     "oxlint": "catalog:",
     "pathe": "catalog:",
     "release-it": "^18.1.2",

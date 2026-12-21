@@ -1015,14 +1015,14 @@ describe("stories update", () => {
       "content.title=Home",
       "--publish",
       "--language",
-      "de,fr",
+      "de",
       "--release",
       "7",
     );
 
     expect(api.requests).toContain(`${STORIES}/${story.id}?release_id=7`);
     expect(api.writes).toEqual([
-      expect.objectContaining({ query: { publish: "true", lang: "de,fr", release_id: "7" } }),
+      expect.objectContaining({ query: { publish: "true", lang: "de", release_id: "7" } }),
     ]);
   });
 
@@ -1241,7 +1241,7 @@ describe("stories update", () => {
     const [a, b] = preconditions.hasStories({}, {});
     preconditions.stdinCarriesStories({ id: a.id, name: "A" }, { id: b.id, name: "B" });
 
-    await run("update", "--space", SPACE, "--publish", "--language", "de, xx", "-");
+    await run("update", "--space", SPACE, "--publish", "--language", "xx", "-");
 
     expect(process.exitCode).toBe(2);
     expect(stderrErrors()).toEqual([
@@ -1250,23 +1250,24 @@ describe("stories update", () => {
     expect(api.writes).toEqual([]);
   });
 
-  it("should publish [default] and codes given with spaces around them", async () => {
-    const [story] = preconditions.hasStories({});
-
+  it("should fail with exit 2 on more than one --language code, which the API doesn't document", async () => {
     await run(
       "update",
-      String(story.id),
+      "home",
       "--space",
       SPACE,
       "--set",
       "name=X",
       "--publish",
       "--language",
-      "fr, [default]",
-    );
+      "de,fr",
+    ).catch(() => {});
 
-    expect(process.exitCode).toBeFalsy();
-    expect(api.writes[0].query).toEqual({ publish: "true", lang: "fr,[default]" });
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: expect.stringContaining("Pass one language code.") }),
+    ]);
+    expect(api.requests).toEqual([]);
   });
 
   it("should skip a line whose tags are in another order and whose times lack milliseconds", async () => {

@@ -90,13 +90,12 @@ function blocksWithoutComponent(
   );
 }
 
-/** `--language`: the codes without spaces around them, so `de, fr` publishes both. */
-function parseLanguages(value: string): string {
-  return value
-    .split(",")
-    .map((code) => code.trim())
-    .filter((code) => code !== "")
-    .join(",");
+/** `--language`: one code, as the Management API documents `lang` on a story update. */
+function parseLanguage(value: string): string {
+  if (value.includes(",")) {
+    throw new InvalidArgumentError("Pass one language code.");
+  }
+  return value;
 }
 
 /** `--release`: the ID of a release, so a typo fails before any request. */
@@ -194,9 +193,9 @@ export const storiesResource: CrudResource<Story> = {
     update: [
       { flags: "--publish", description: "publish each story this run writes" },
       {
-        flags: "--language <codes>",
-        description: "languages to publish, comma-separated; with --publish",
-        parse: parseLanguages,
+        flags: "--language <code>",
+        description: "the language to publish; with --publish",
+        parse: parseLanguage,
       },
       {
         flags: "--release <id>",
@@ -218,7 +217,7 @@ export const storiesResource: CrudResource<Story> = {
     const language = typeof options.language === "string" ? options.language : undefined;
     const releaseId = typeof options.release === "number" ? options.release : undefined;
     if (language !== undefined && !publish) {
-      throw usageError("--language picks the languages to publish: pass --publish with it.");
+      throw usageError("--language picks the language to publish: pass --publish with it.");
     }
 
     /** The space's blocks, listed once per run, when a write first needs them. */
@@ -230,17 +229,14 @@ export const storiesResource: CrudResource<Story> = {
         ),
     );
 
-    /** Fails `--language` with a code the space doesn't have: the API skips it without a word. */
-    const checkLanguages = onceUnlessRejected(async () => {
+    /** Fails `--language` with a code the space doesn't have, which the API requires. */
+    const checkLanguage = onceUnlessRejected(async () => {
       const { data } = await client.spaces.get({ path, throwOnError: true });
-      const codes = new Set((data.space.languages ?? []).map(({ code }) => code));
-      const unknown = (language ?? "")
-        .split(",")
-        .filter((code) => code !== "[default]" && !codes.has(code));
-      if (unknown.length > 0) {
-        const known = [...codes, "[default]"].map((code) => `"${code}"`).join(", ");
+      const codes = (data.space.languages ?? []).map(({ code }) => code);
+      if (language !== undefined && !codes.includes(language)) {
+        const known = codes.map((code) => `"${code}"`).join(", ");
         throw new CrudError(
-          `--language: the space has no language ${unknown.map((code) => `"${code}"`).join(", ")}. Pass any of ${known}.`,
+          `--language: the space has no language "${language}". ${codes.length > 0 ? `Pass one of ${known}.` : "It has no languages besides the default."}`,
           { exitCode: EXIT_CODE_USAGE_ERROR, usage: true, stopsBatch: true },
         );
       }
@@ -379,7 +375,7 @@ export const storiesResource: CrudResource<Story> = {
           );
         }
         if (publish && language !== undefined && !current?.is_folder) {
-          await checkLanguages();
+          await checkLanguage();
         }
         // A write without `content` leaves the content as it is, drift and all.
         if (changes.content === undefined) {

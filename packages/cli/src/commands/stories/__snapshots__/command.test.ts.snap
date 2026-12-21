@@ -83,7 +83,7 @@ Arguments:
 
 Options:
   --publish            publish each story this run writes
-  --language <codes>   languages to publish, comma-separated; with --publish
+  --language <code>    the language to publish; with --publish
   --release <id>       read and write the content of this release
   --set <field=value>  set a field, or a dotted path into a JSON field,
                        repeatable. Fields: name, disble_fe_editor,

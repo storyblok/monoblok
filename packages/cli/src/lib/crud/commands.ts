@@ -52,6 +52,7 @@ import type {
   CrudOperations,
   CrudResource,
   CrudVerb,
+  DeletePlan,
   HelpExample,
   ResourceOption,
   ResourceRecord,
@@ -105,7 +106,7 @@ type DeleteOptions = CommonOptions & {
 
 type ResourceInfo = Pick<
   CrudResource,
-  "noun" | "fields" | "secretFields" | "nameField" | "keyField" | "resultFields"
+  "noun" | "fields" | "secretFields" | "nameField" | "keyField" | "resultFields" | "targetKey"
 >;
 
 /** What every verb needs once the caller is logged in and has named a space. */
@@ -569,8 +570,16 @@ function alreadyDeleted(
       : target === undefined
         ? undefined
         : targetId(target);
+  const named =
+    target !== undefined && record === undefined && resource.secretFields.length === 0
+      ? resource.targetKey?.(target)
+      : undefined;
   // With the record's own fields, such as a piped story's uuid, so the line still names it.
-  return { ...resultIdentity(resource, id ?? null, record), ...skip };
+  return {
+    ...resultIdentity(resource, id ?? null, record),
+    ...(named && named !== "id" && { [named]: target }),
+    ...skip,
+  };
 }
 
 /**
@@ -581,6 +590,8 @@ async function confirmDelete<T extends ResourceRecord>(
   { resource, operations }: RunContext<T>,
   records: T[],
   options: { yes: boolean; dryRun: boolean; readsStdin: boolean },
+  /** Filled with each record's plan, by ID, so the delete reuses what the prompt named. */
+  plans?: Map<unknown, Promise<DeletePlan<T>>>,
 ): Promise<boolean> {
   // A record without an `id` is the same object each time a target finds it.
   const unique = [...new Map(records.map((record) => [record.id ?? record, record])).values()];
@@ -590,21 +601,32 @@ async function confirmDelete<T extends ResourceRecord>(
   const { noun } = resource;
   const labels: string[] = [];
   for (const record of unique) {
-    // Planned again at the delete, where a plan that fails here fails its own line.
-    const plan = await operations.planDelete?.(record).catch(() => undefined);
-    const taken =
-      plan && "records" in plan ? plan.records.filter(({ id }) => id !== record.id) : [];
+    let taken: T[] = [];
+    if (operations.planDelete) {
+      const plan = operations.planDelete(record, { deleted: new Set() });
+      plans?.set(record.id, plan);
+      try {
+        const planned = await plan;
+        taken = "records" in planned ? planned.records.filter(({ id }) => id !== record.id) : [];
+      } catch {
+        // Its line fails with the plan's error, so the prompt doesn't offer to delete it.
+        continue;
+      }
+    }
     const id = recordId(record);
     const name = `${noun.singular} "${String(nameOf(resource, record) ?? id)}"`;
     labels.push(
       sanitize(resource.label?.(record, taken) ?? (id === null ? name : `${name} (ID ${id})`)),
     );
   }
+  if (labels.length === 0) {
+    return true;
+  }
   return confirmWrite(
     () =>
-      unique.length === 1
+      labels.length === 1
         ? `Delete ${labels[0]}?`
-        : `Delete ${unique.length} ${noun.plural}: ${labels.join(", ")}?`,
+        : `Delete ${labels.length} ${noun.plural}: ${labels.join(", ")}?`,
     options,
   );
 }
@@ -1395,28 +1417,36 @@ export function addCrudVerbs<T extends ResourceRecord>(
               if (readsStdin) {
                 assertStdinIsNotATerminal();
               }
-              let spaceCheck: Promise<void> | undefined;
-              const checkSpaceOnce = () => (spaceCheck ??= checkSpace(context.spaceId));
+              const checkSpaceOnce = onceUnlessRejected(() => checkSpace(context.spaceId));
               // Looked up before the prompt, which names them; a failed lookup fails its own line.
+              // One lookup per target: a second one for a repeated target would reject unhandled.
               const lookups = new Map(
-                targetItems.map(({ value: target }) => [target, lookUpTarget(context, target)]),
+                [...new Set(targetItems.map(({ value }) => value))].map((target) => [
+                  target,
+                  lookUpTarget(context, target),
+                ]),
               );
               const looked = await Promise.allSettled(lookups.values());
+              const prompted = new Map<unknown, Promise<DeletePlan<T>>>();
               const confirmed = await confirmDelete(
                 context,
                 looked.flatMap((result) =>
                   result.status === "fulfilled" && result.value ? [result.value] : [],
                 ),
                 confirmOptions,
+                prompted,
               );
               if (!confirmed) {
                 getUI().info(CANCELED);
                 return;
               }
               announceDryRun(options.dryRun);
+              // The API keeps uuids in lowercase, and a line may give one in uppercase.
+              const trackingKey = (key: string, value: unknown) =>
+                `${key}:${key === "uuid" ? String(value).toLowerCase() : String(value)}`;
               const keysOf = (record: Record<string, unknown>) =>
-                [...new Set(["id", ...(resource.lineKeys ?? [])])].map(
-                  (key) => `${key}:${String(record[key])}`,
+                [...new Set(["id", ...(resource.lineKeys ?? [])])].map((key) =>
+                  trackingKey(key, record[key]),
                 );
               /** What earlier deletes took with them, by each line key, so a later line for one is skipped. */
               const takenWith = new Map<string, T>();
@@ -1445,7 +1475,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   if (line) {
                     key = lineKey(resource, line);
                     // Before the lookup, which would find the story gone.
-                    const taken = takenWith.get(`${key}:${String(line[key])}`);
+                    const taken = takenWith.get(trackingKey(key, line[key]));
                     if (taken) {
                       return skipTaken(taken);
                     }
@@ -1458,8 +1488,9 @@ export function addCrudVerbs<T extends ResourceRecord>(
                     if (options.ifExists) {
                       return alreadyDeleted(resource, line, target);
                     }
-                    batch.id = lineId(line);
-                    throw key ? lineNotFound(resource, key) : targetNotFound(resource);
+                    batch.id =
+                      lineId(line) ?? (target === undefined ? undefined : targetId(target));
+                    throw key ? lineNotFound(resource, key) : targetNotFound(resource, target);
                   }
                   const takenTarget = takenWith.get(`id:${server.id}`);
                   if (takenTarget) {
@@ -1470,12 +1501,14 @@ export function addCrudVerbs<T extends ResourceRecord>(
                     if (options.ifExists) {
                       return alreadyDeleted(resource, server);
                     }
-                    throw key ? lineNotFound(resource, key) : targetNotFound(resource);
+                    throw key ? lineNotFound(resource, key) : targetNotFound(resource, target);
                   }
                   batch.id = recordId(server) ?? undefined;
                   scrubber.collect(server);
                   assertFresh(resource, line, server, Boolean(options.force));
-                  const plan = (await context.operations.planDelete?.(server)) ?? {
+                  // The prompt's plan, unless an earlier delete of this run may have changed it.
+                  const plan = (await ((deletedIds.size === 0 && prompted.get(server.id)) ||
+                    context.operations.planDelete?.(server, { deleted: deletedIds }))) ?? {
                     records: [server],
                   };
                   if ("skip" in plan) {

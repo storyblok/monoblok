@@ -1454,7 +1454,9 @@ describe("stories delete", () => {
 
     expect(resultLines()).toEqual(deleted(first, second));
     expect(stderrErrors()).toEqual([
-      expect.objectContaining({ error: "No story matches the given ID, uuid, or full slug." }),
+      expect.objectContaining({
+        error: 'No story matches the given ID, uuid, or full slug: "no-such-story".',
+      }),
     ]);
     expect(process.exitCode).toBe(1);
   });
@@ -1588,7 +1590,10 @@ describe("stories delete", () => {
     await run("delete", String(story.id), "--yes", "--space", SPACE);
 
     expect(stderrErrors()).toEqual([
-      expect.objectContaining({ error: "No story matches the given ID, uuid, or full slug." }),
+      {
+        id: story.id,
+        error: `No story matches the given ID, uuid, or full slug: "${story.id}".`,
+      },
     ]);
     expect(api.deletes).toEqual([]);
   });
@@ -1669,7 +1674,7 @@ describe("stories delete", () => {
       {
         id: null,
         uuid: null,
-        full_slug: null,
+        full_slug: story.full_slug,
         name: null,
         updated_at: null,
         action: "skip",
@@ -1701,8 +1706,8 @@ describe("stories delete", () => {
     await run("delete", "-", "--yes", "--space", SPACE);
 
     expect(stderrErrors().map(({ error }) => error)).toEqual([
-      "No story matches the given ID, uuid, or full slug.",
-      "No story matches the given ID, uuid, or full slug.",
+      `No story matches the given ID, uuid, or full slug: "${story.full_slug}".`,
+      `No story matches the given ID, uuid, or full slug: "${story.full_slug}".`,
       "No story matches the record's id.",
     ]);
     expect(api.deletes).toEqual([story.id, story.id]);
@@ -1732,6 +1737,100 @@ describe("stories delete", () => {
 
     expect(listed).toBe(102);
     expect(resultLines()).toEqual([expect.objectContaining({ _reason: "referenced" })]);
+  });
+
+  it("should delete in a dry run what the real run deletes, when only an earlier line references it", async () => {
+    const [b] = preconditions.hasStories({});
+    const [a] = preconditions.hasStories({ content: referencing(b) });
+    const args = [
+      "delete",
+      a.full_slug,
+      b.full_slug,
+      "--if-unreferenced",
+      "--yes",
+      "--space",
+      SPACE,
+    ];
+
+    await run(...args, "--dry-run");
+    const dryRun = resultLines().map(({ id, action }) => ({ id, action }));
+    stdoutWrites.length = 0;
+    await run(...args);
+
+    expect(dryRun).toEqual([
+      { id: a.id, action: "delete" },
+      { id: b.id, action: "delete" },
+    ]);
+    expect(resultLines().map(({ id, action }) => ({ id, action }))).toEqual(dryRun);
+  });
+
+  it("should look up a repeated target once, failing it on each of its lines", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    // `777` is one story's ID and another's full slug: the lookup fails as ambiguous.
+    preconditions.hasStories({ id: 777 }, { id: 778, slug: "777" });
+
+    await run("delete", "777", "777", "--yes", "--space", SPACE);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    process.off("unhandledRejection", onUnhandled);
+
+    expect(unhandled).toEqual([]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: expect.stringContaining("2 stories match") }),
+      expect.objectContaining({ error: expect.stringContaining("2 stories match") }),
+    ]);
+    expect(api.deletes).toEqual([]);
+  });
+
+  it("should skip a line whose uppercase uuid names a story its folder took with it", async () => {
+    const [folder, old] = preconditions.hasFolder("en/archive", {
+      slug: "old",
+      uuid: "abcdef00-0000-4000-8000-000000000001",
+    });
+    preconditions.stdinCarriesStories({ id: folder.id }, { uuid: old.uuid.toUpperCase() });
+
+    await run("delete", "-", "--recursive", "--yes", "--space", SPACE);
+
+    expect(process.exitCode).toBeFalsy();
+    expect(resultLines().at(-1)).toMatchObject({ id: old.id, _reason: "deleted_with_folder" });
+  });
+
+  it("should plan a confirmed delete once, listing and searching a folder one time", async () => {
+    preconditions.hasFolder("en/archive", { slug: "old" });
+    preconditions.personAtTheTerminalAnswers(true);
+
+    await run("delete", "en/archive", "--recursive", "--if-unreferenced", "--space", SPACE);
+
+    expect(api.deletes).toHaveLength(1);
+    expect(api.requests.filter((request) => request.includes("starts_with"))).toHaveLength(1);
+    expect(api.requests.filter((request) => request.includes("reference_search"))).toHaveLength(1);
+  });
+
+  it("should leave out of the prompt a folder that fails without --recursive", async () => {
+    const [story] = preconditions.hasStories({ full_slug: "en/old" });
+    preconditions.hasFolder("en/archive", { slug: "a" });
+    preconditions.personAtTheTerminalAnswers(true);
+
+    await run("delete", "en/old", "en/archive", "--space", SPACE);
+
+    expect(vi.mocked(confirm).mock.calls[0][0].message).toBe(
+      `Delete story "en/old" (ID ${story.id})?`,
+    );
+    expect(api.deletes).toEqual([story.id]);
+    // The folder fails on its own line.
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should count each story of a folder in the report's total, as in succeeded", async () => {
+    preconditions.hasFolder("en/archive", { slug: "a" }, { slug: "b" });
+
+    await run("delete", "en/archive", "--recursive", "--yes", "--space", SPACE);
+
+    expect(getReport("storyblok-stories-delete-", SPACE)?.summary.deleteResults).toMatchObject({
+      total: 3,
+      succeeded: 3,
+    });
   });
 
   it("should show examples and the docs page in the help of delete", async () => {

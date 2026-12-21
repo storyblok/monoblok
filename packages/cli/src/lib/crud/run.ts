@@ -245,7 +245,8 @@ export async function runBatch<T>({
   }
 
   getReporter().addSummary(`${verb}Results`, {
-    total: total + unprocessed,
+    // Per result line, as `succeeded` counts them: a folder's delete has one for each story in it.
+    total: done + skipped + failed + unprocessed,
     succeeded: done,
     skipped,
     failed,

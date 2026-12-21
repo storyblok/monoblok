@@ -138,9 +138,9 @@ const DELETE_EXAMPLES: readonly HelpExample[] = [
     command: "storyblok stories delete en/archive --recursive --yes --if-exists --space 12345",
   },
   {
-    description: "Save a selection, preview its delete, then delete it",
-    command: `storyblok stories find --starts-with en/blog/ --publish-status draft \\
-  --updated ..2024-01-01 --skip-content --space 12345 > selection.jsonl
+    description: "Save a selection of stories, without folders, preview its delete, then delete it",
+    command: `storyblok stories find --starts-with en/blog/ --entry-type story \\
+  --publish-status draft --updated ..2024-01-01 --skip-content --space 12345 > selection.jsonl
 storyblok stories delete --if-unreferenced --dry-run --space 12345 - < selection.jsonl
 storyblok stories delete --if-unreferenced --yes --space 12345 - < selection.jsonl`,
   },
@@ -223,6 +223,8 @@ export const storiesResource: CrudResource<Story> = {
   // ADR-0021: a line the next stories command can read, with its staleness check.
   resultFields: ["id", "uuid", "full_slug", "name", "updated_at"],
   lineKeys: ["id", "uuid", "full_slug"],
+  targetKey: (target) =>
+    UUID.test(target) ? "uuid" : targetId(target) === undefined ? "full_slug" : "id",
   label: (story, taken) =>
     `${story.is_folder ? "folder" : "story"} "${story.full_slug}" (ID ${story.id})${describeTaken(taken)}`,
   options: {
@@ -388,7 +390,10 @@ export const storiesResource: CrudResource<Story> = {
      * included, and leaves out the stories searched for, but not the rest of a
      * chunk's subtree, so those are filtered here.
      */
-    const isReferenced = async (stories: Story[]): Promise<boolean> => {
+    const isReferenced = async (
+      stories: Story[],
+      deleted: ReadonlySet<unknown>,
+    ): Promise<boolean> => {
       const uuids = stories.map((story) => story.uuid);
       const searched = new Set(uuids);
       for (let start = 0; start < uuids.length; start += PER_PAGE) {
@@ -404,7 +409,8 @@ export const storiesResource: CrudResource<Story> = {
             throwOnError: true,
           });
           const referencing = data.stories ?? [];
-          if (referencing.some((story) => !searched.has(story.uuid))) {
+          // A story this run deleted no longer counts, in a dry run too.
+          if (referencing.some((story) => !searched.has(story.uuid) && !deleted.has(story.id))) {
             return true;
           }
           if (referencing.length < PER_PAGE) {
@@ -421,7 +427,7 @@ export const storiesResource: CrudResource<Story> = {
       delete: async (story) => {
         await client.stories.delete(story.id, { path, throwOnError: true });
       },
-      planDelete: async (story) => {
+      planDelete: async (story, { deleted }) => {
         if (story.is_folder && !recursive) {
           throw new CrudError(
             "The story is a folder. Pass --recursive to delete it and everything in it.",
@@ -429,7 +435,7 @@ export const storiesResource: CrudResource<Story> = {
         }
         // The API deletes a folder's whole subtree, so each story gets a line to find it in the trash by.
         const stories = story.is_folder ? [story, ...(await subtree(story))] : [story];
-        if (ifUnreferenced && (await isReferenced(stories))) {
+        if (ifUnreferenced && (await isReferenced(stories, deleted))) {
           return { skip: "referenced" };
         }
         return { records: stories };

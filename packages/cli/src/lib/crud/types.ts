@@ -16,6 +16,9 @@ export type Noun = {
 /** Why `planDelete` keeps a record. */
 export type DeleteSkipReason = Extract<ResultLine["_reason"], "referenced">;
 
+/** What a delete removes, each record with its own result line, or why it keeps the record. */
+export type DeletePlan<T> = { records: T[] } | { skip: DeleteSkipReason };
+
 export type CrudVerb = "list" | "get" | "create" | "update" | "delete";
 
 /**
@@ -86,6 +89,8 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * `taken` holds the other records its delete removes, from `planDelete`.
    */
   label?: (record: T, taken: T[]) => string;
+  /** Which line key an argument target names, so a skip line for a missing record names it too. */
+  targetKey?: (target: string) => keyof T & string;
   /** Flags the resource adds per verb. */
   options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
   /** What `get` shows on a terminal. Defaults to every field. */
@@ -153,9 +158,11 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
    * What deleting `record` removes, for a resource with `find`: the record and
    * the records it takes with it, such as a folder's subtree, each reported on
    * its own line. Or a reason to skip it. Throws to fail the record. Called in a
-   * dry run too. Without it, a delete removes only the record.
+   * dry run too, where `deleted` holds the IDs of the records the run deleted
+   * so far, which a real run would no longer find. Without it, a delete
+   * removes only the record.
    */
-  planDelete?: (record: T) => Promise<{ records: T[] } | { skip: DeleteSkipReason }>;
+  planDelete?: (record: T, run: { deleted: ReadonlySet<unknown> }) => Promise<DeletePlan<T>>;
   /**
    * Checks the fields a write would send, before the write; `current` is the record an update
    * changes. Throws to fail the record.

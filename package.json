@@ -21,6 +21,7 @@
     "check:workspace-protocol": "node tools/workspace-protocol-guard.mjs",
     "test": "nx run-many --target=test",
     "test:types": "nx run-many --target=test:types",
+    "test:tools": "node --test tools/*.test.mjs",
     "test:coverage": "nx run-many --target=test:coverage"
   },
   "devDependencies": {

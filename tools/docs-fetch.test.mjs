@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
-import { channel, checkPage, fetchDocs, pagePath, parseFrontmatter } from "./docs-fetch.mjs";
+import {
+  channel,
+  checkPage,
+  fetchDocs,
+  pagePath,
+  parseCli,
+  parseFrontmatter,
+} from "./docs-fetch.mjs";
 
 const page = (name, version) => `---
 title: "@storyblok/react (Version 8.x)"
@@ -169,5 +176,32 @@ describe("fetchDocs", () => {
       published: () => false,
     });
     assert.deepEqual(errors, []);
+  });
+});
+
+describe("parseCli", () => {
+  test("reads the package list as the publish workflow passes it", () => {
+    assert.deepEqual(parseCli(["@storyblok/react,@storyblok/astro"]), {
+      baseUrl: undefined,
+      packages: ["@storyblok/react", "@storyblok/astro"],
+    });
+  });
+
+  test("reads --base-url before or after the package list", () => {
+    const expected = { baseUrl: "http://localhost:4321", packages: ["@storyblok/react"] };
+    assert.deepEqual(
+      parseCli(["@storyblok/react", "--base-url", "http://localhost:4321"]),
+      expected,
+    );
+    assert.deepEqual(
+      parseCli(["--base-url", "http://localhost:4321", "@storyblok/react"]),
+      expected,
+    );
+  });
+
+  test("fails when no package is given", () => {
+    assert.throws(() => parseCli([]), /No packages given/);
+    assert.throws(() => parseCli([""]), /No packages given/);
+    assert.throws(() => parseCli(["--base-url", "http://localhost:4321"]), /No packages given/);
   });
 });

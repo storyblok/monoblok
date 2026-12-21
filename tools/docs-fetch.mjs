@@ -4,6 +4,7 @@ import { execFileSync } from "child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { fileURLToPath } from "url";
+import { parseArgs } from "util";
 
 /**
  * Bundles each package's reference page from storyblok.com/docs into the
@@ -161,14 +162,31 @@ export async function fetchDocs({
   return errors;
 }
 
-if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  const args = process.argv.slice(2);
-  const baseUrlIndex = args.indexOf("--base-url");
-  const baseUrl = baseUrlIndex === -1 ? undefined : args[baseUrlIndex + 1];
-  const packages = (args.find((arg, i) => !arg.startsWith("--") && i !== baseUrlIndex + 1) ?? "")
-    .split(",")
-    .filter(Boolean);
+/** Reads `<package,...> [--base-url <url>]`, as the publish workflow passes them. */
+export function parseCli(args) {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { "base-url": { type: "string" } },
+    allowPositionals: true,
+  });
+  const packages = (positionals[0] ?? "").split(",").filter(Boolean);
+  // The workflow skips this step when there's nothing to publish, so an empty list means the
+  // arguments got lost. Fail instead of passing without checking anything.
+  if (!packages.length) {
+    throw new Error("No packages given. Usage: docs-fetch.mjs <package,...> [--base-url <url>]");
+  }
+  return { baseUrl: values["base-url"], packages };
+}
 
+if (fileURLToPath(import.meta.url) === process.argv[1]) {
+  let cli;
+  try {
+    cli = parseCli(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`::error::${error.message}\n`);
+    process.exit(1);
+  }
+  const { baseUrl, packages } = cli;
   const errors = await fetchDocs({ baseUrl, packages });
   for (const error of errors) {
     process.stderr.write(`::error::${error}\n`);

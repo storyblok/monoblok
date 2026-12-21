@@ -9,7 +9,7 @@
  * aliased `types.gen.ts` plus the wrapper templates it needs.
  */
 
-import { createClient } from "@hey-api/openapi-ts";
+import { createClient, type UserConfig } from "@hey-api/openapi-ts";
 import { parse as parseYaml } from "yaml";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,6 +26,7 @@ import {
   type ResourceFieldsSource,
   type CollectionFieldsSource,
 } from "./resource-fields.ts";
+import { stripSseFromClient } from "./strip-sse.ts";
 import { templateFor, TEMPLATES, type WrapperFile } from "./templates.ts";
 import { deduplicateGeneratedUnions, type KeepEntry, transformGeneratedFile } from "./transform.ts";
 
@@ -212,6 +213,21 @@ async function emitZodSchemas(spec: SpecSource, outDir: string, verbose: boolean
 }
 
 /**
+ * Plugins for the full SDK. `client: false` on the SDK plugin: no default client instance is
+ * created at import. Every SDK call passes the consumer's own client, so it was dead code.
+ */
+export const FULL_SDK_PLUGINS: UserConfig["plugins"] = [
+  "@hey-api/typescript",
+  "@hey-api/client-ky",
+  { name: "@hey-api/sdk", client: false },
+];
+
+/** Applies a text transform to a generated file in place. */
+function rewriteFile(path: string, transform: (source: string) => string): void {
+  writeFileSync(path, transform(readFileSync(path, "utf8")), "utf8");
+}
+
+/**
  * Run `@hey-api/openapi-ts` with the full SDK plugins against the consolidated
  * spec for the requested surface. Output is flat: `<outDir>/<spec>/` contains
  * `sdk.gen.ts`, `types.gen.ts`, `client.gen.ts`, plus `client/` and `core/`
@@ -224,11 +240,12 @@ async function emitFullSdk(spec: "capi" | "mapi", outDir: string, verbose: boole
     input: SPEC_PATHS[spec],
     output: sdkDir,
     parser: SPEC_PARSERS[spec],
-    plugins: ["@hey-api/typescript", "@hey-api/client-ky", { name: "@hey-api/sdk" }],
+    plugins: FULL_SDK_PLUGINS,
     logs: { level: "silent" },
   });
   const typesPath = resolve(sdkDir, "types.gen.ts");
   writeFileSync(typesPath, deduplicateGeneratedUnions(readFileSync(typesPath, "utf8")), "utf8");
+  rewriteFile(resolve(sdkDir, "client/client.gen.ts"), stripSseFromClient);
   if (verbose) {
     console.warn(`[${spec}] emitted full SDK to ${sdkDir}`);
   }

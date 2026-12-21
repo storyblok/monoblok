@@ -31,3 +31,17 @@ in one PR:
   then delete `DOCS.md`, since it's the only copy of the docs until that PR exists. The
   `staged-docs` CI check fails while any `DOCS.md` exists. A red check is expected while docs are
   staged. It doesn't skip draft PRs, because a skipped required check counts as passing.
+
+## Docs in the npm package
+
+The Publish workflow bundles each package's docs page into the package, so coding agents can read
+the docs for the installed version at `node_modules/<pkg>/dist/docs/reference.md`. The page on the
+docs platform is the only source. There's no copy to keep in sync in this repo.
+
+- **Opt in:** Add the page's path to `package.json`, for example
+  `"docs": { "path": "/docs/libraries/js/react-sdk" }`.
+- **Version check:** `tools/docs-fetch.mjs` reads the page's `.md` from storyblok.com and stops the
+  publish when it documents another major.minor than the release. Merge the docs PR for the new
+  minor, wait for the deploy, then publish. Patches don't need a docs change.
+- **RCs:** An RC reads the major's RC page (`<path>/v<major>`), which must name the exact RC
+  version. Alpha, beta and `next` releases publish without bundled docs.

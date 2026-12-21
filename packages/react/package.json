@@ -103,6 +103,9 @@
       }
     ]
   },
+  "docs": {
+    "path": "/docs/libraries/js/react-sdk"
+  },
   "nx": {
     "implicitDependencies": [
       "!@storyblok/playground-*"

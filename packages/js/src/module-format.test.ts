@@ -1,62 +1,34 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-import { resolve } from "pathe";
 import { pathToFileURL } from "node:url";
+import { resolve } from "pathe";
 import { describe, expect, it } from "vitest";
 
-import { resolveCjsEntry } from "../../../tools/cjs/resolve-cjs-entry.ts";
-import { warnsOnCjsEntry } from "../../../tools/cjs/warn-on-cjs-entry.ts";
-
-// Regression test for https://github.com/storyblok/monoblok/issues/437:
-// "type":"module" caused CJS/UMD dist files to be misidentified as ESM,
-// breaking require() callers (UMD silently returned an empty object {}).
-//
 // Runs post-build (nx task graph ensures build → test order).
-// Reads export paths from package.json so the test stays correct after
-// a rename from .js → .cjs or any future restructure.
+//
+// The package is ESM only (ADR-0024). CommonJS consumers load it with
+// `require(esm)`, which works as long as the package has no top-level await.
 
-const req = createRequire(import.meta.url);
 const pkgRoot = resolve(__dirname, "..");
 const pkg = JSON.parse(readFileSync(resolve(pkgRoot, "package.json"), "utf8"));
+const esmEntry = resolve(pkgRoot, pkg.exports["."].import);
 
-const cjsEntry = resolveCjsEntry(pkgRoot);
-const esmEntry = resolve(pkgRoot, pkg.exports["."].import.default);
-
-describe("module format: require() (CJS)", () => {
-  it("should warn that the CJS build is deprecated", () => {
-    expect(warnsOnCjsEntry(pkgRoot, cjsEntry)).toBe(true);
+describe("module format", () => {
+  it("should ship no CommonJS build", () => {
+    expect(pkg.exports["."]).not.toHaveProperty("require");
+    expect(pkg).not.toHaveProperty("main");
+    expect(pkg.types).toMatch(/\.d\.mts$/);
   });
 
-  it("should load without throwing", () => {
-    expect(() => req(cjsEntry)).not.toThrow();
-  });
-
-  it("should export storyblokInit as a function", () => {
-    const mod = req(cjsEntry);
-    expect(typeof mod.storyblokInit).toBe("function");
-  });
-
-  it("should export apiPlugin as a function", () => {
-    const mod = req(cjsEntry);
-    expect(typeof mod.apiPlugin).toBe("function");
-  });
-
-  // Regression test for https://github.com/storyblok/monoblok/issues/891:
-  // node-mode interop turned `storyblok-js-client`'s default into the exports object.
-  it("should create a client when calling apiPlugin", () => {
-    const mod = req(cjsEntry);
-    const { storyblokApi } = mod.apiPlugin({ apiOptions: { accessToken: "x" } });
-    expect(typeof storyblokApi.get).toBe("function");
-  });
-});
-
-describe("module format: import() (ESM)", () => {
-  it("should load without throwing", async () => {
-    await expect(import(pathToFileURL(esmEntry).href)).resolves.toBeDefined();
-  });
-
-  it("should export storyblokInit as a function", async () => {
+  it("should export createApiClient from import()", async () => {
     const mod = await import(pathToFileURL(esmEntry).href);
-    expect(typeof mod.storyblokInit).toBe("function");
+    expect(typeof mod.createApiClient).toBe("function");
+  });
+
+  it("should create a client when loaded with require(esm)", () => {
+    const require = createRequire(resolve(pkgRoot, "package.json"));
+    const mod = require("@storyblok/js");
+    const client = mod.createApiClient({ accessToken: "x" });
+    expect(typeof client.stories.get).toBe("function");
   });
 });

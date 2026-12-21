@@ -1,20 +1,18 @@
 import { defineConfig } from "vite-plus";
 
 import pkg from "./package.json" with { type: "json" };
-import { cjsDeprecation } from "../../tools/cjs/cjs-deprecation-plugin.ts";
-import { cjsInterop } from "../../tools/cjs/cjs-interop-plugin.ts";
 
 const banner = `/**\n * name: ${pkg.name}\n * (c) ${new Date().getFullYear()}\n * description: ${pkg.description}\n * author: ${pkg.author}\n */`;
 
 export default defineConfig({
   pack: [
     {
-      attw: { level: "error", profile: "node16" },
+      attw: { level: "error", profile: "esm-only" },
       banner,
       dts: true,
       entry: { index: "./src/index.ts" },
-      format: ["esm", "cjs"],
-      plugins: [cjsInterop(), cjsDeprecation()],
+      // ESM only, per ADR-0024.
+      format: ["esm"],
       outDir: "./dist",
       publint: true,
     },

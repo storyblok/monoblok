@@ -1,18 +1,15 @@
 <!-- eslint-disable no-console -->
 <script setup>
-import { apiPlugin, storyblokEditable, storyblokInit, useStoryblokBridge } from "@storyblok/js";
+import { createApiClient, onStoryblokEditorEvent, storyblokEditable } from "@storyblok/js";
 import { computed, onMounted, ref } from "vue";
 
-const { storyblokApi } = storyblokInit({
-  accessToken: "OurklwV5XsDJTIE1NJaD2wtt",
-  use: [apiPlugin],
-});
+const client = createApiClient({ accessToken: "OurklwV5XsDJTIE1NJaD2wtt", throwOnError: true });
 
-const { data: homeData } = await storyblokApi.get("cdn/stories/js", {
-  version: "draft",
+const { data: homeData } = await client.stories.get("js", {
+  query: { version: "draft" },
 });
-const { data: testData } = await storyblokApi.get("cdn/stories/js/testing-bridge-instances", {
-  version: "draft",
+const { data: testData } = await client.stories.get("js/testing-bridge-instances", {
+  query: { version: "draft" },
 });
 console.log(testData);
 
@@ -26,7 +23,11 @@ const homeEditable = computed(() => storyblokEditable(storyHome.value.content));
 const testEditable = computed(() => storyblokEditable(storyTest.value.content));
 
 onMounted(() => {
-  useStoryblokBridge(storyHome.value.id, (evStory) => (storyHome.value = evStory));
+  onStoryblokEditorEvent((story) => {
+    if (story.id === storyHome.value.id && story.content) {
+      storyHome.value = story;
+    }
+  });
 });
 </script>
 

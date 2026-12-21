@@ -20,11 +20,13 @@ export {
   createJsonlOutput,
   createResultOutput,
   createTableOutput,
+  deliberateStop,
   DownstreamClosedError,
   isDeliberateStop,
   isDownstreamClosed,
   isLimitReached,
   LimitReachedError,
+  parseLimit,
 } from "./output";
 export type { LineWriter, MachineOutput } from "./output";
 export { createPhaseTracker, formatDuration, toPhaseSummary } from "./phases";

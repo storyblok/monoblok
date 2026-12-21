@@ -2,12 +2,13 @@ import type { Command } from "commander";
 import { ClientError } from "@storyblok/management-api-client";
 import type { StrataSearchHit, StrataSearchQuery } from "@storyblok/management-api-client";
 import { getMapiClient } from "../../../api";
+import { parseLimit } from "../../../lib/pipe";
 import type { TableColumn, UI } from "../../../lib/ui";
 import { handleAPIError } from "../../../utils/error/api-error";
 import { CommandError } from "../../../utils/error/command-error";
 import { isRecord } from "../../../utils/object";
 import type { Story } from "../constants";
-import { parseLimit, parseList, parsePublishStatuses, parseStartsWith } from "./actions";
+import { parseList, parsePublishStatuses, parseStartsWith } from "./actions";
 import { STORY_COLUMNS } from "./columns";
 import type { FindOptions } from "./types";
 
@@ -270,7 +271,7 @@ export function parseSemanticLimit(
   raw: string | undefined,
   query: StrataSearchQuery,
 ): { limit: number; isDefault: boolean } {
-  const limit = parseLimit(raw);
+  const limit = parseLimit(raw, (message) => new CommandError(message));
   if (limit === undefined) {
     return { limit: SEMANTIC_DEFAULT_LIMIT, isDefault: true };
   }

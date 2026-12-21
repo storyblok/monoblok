@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
+import { confirm } from "@inquirer/prompts";
 import { getStdinTarget } from "../../lib/ui/stream-target";
 import { resetLogger } from "../../lib/logger/logger";
 import { resetReporter } from "../../lib/reporter/reporter";
@@ -11,6 +12,11 @@ import { languagesCommand } from ".";
 vi.mock("../../lib/config/helpers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/config/helpers")>()),
   loadConfigLayers: vi.fn(async () => []),
+}));
+
+vi.mock("@inquirer/prompts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inquirer/prompts")>()),
+  confirm: vi.fn(),
 }));
 
 vi.mock("../../lib/ui/stream-target", async (importOriginal) => ({
@@ -146,6 +152,13 @@ const preconditions = {
         space.domain = "https://changed.example.com/";
       }
     };
+  },
+  stderrIsATerminal() {
+    const original = Object.getOwnPropertyDescriptor(process.stderr, "isTTY");
+    Object.defineProperty(process.stderr, "isTTY", { value: true, configurable: true });
+    cleanups.push(() => {
+      Object.defineProperty(process.stderr, "isTTY", original ?? { value: undefined });
+    });
   },
   stdinCarries(text: string) {
     vi.mocked(getStdinTarget).mockReturnValue("pipe");
@@ -474,6 +487,27 @@ describe("languages command", () => {
         language("it", "Italian"),
       ]);
       expect(stdoutLines()).toEqual([{ code: "fr", action: "delete" }]);
+    });
+
+    it("should name every language in the prompt before deleting several", async () => {
+      preconditions.spaceHasLanguages(
+        language("de", "German"),
+        language("fr", "French"),
+        language("it", "Italian"),
+      );
+      preconditions.stderrIsATerminal();
+      vi.mocked(confirm).mockResolvedValue(true);
+
+      await run("delete", "de", "it", "--space", SPACE);
+
+      expect(vi.mocked(confirm).mock.calls[0][0].message).toBe(
+        'Delete 2 languages: language "de", language "it"?',
+      );
+      expect(languagesOf(SPACE)).toEqual(["fr"]);
+      expect(stdoutLines()).toEqual([
+        { code: "de", action: "delete" },
+        { code: "it", action: "delete" },
+      ]);
     });
 
     it("should skip a code the space doesn't have with --if-exists, so reruns pass", async () => {

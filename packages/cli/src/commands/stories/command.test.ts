@@ -1,6 +1,7 @@
 import { Readable } from "node:stream";
 import { stripVTControlCharacters } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { confirm } from "@inquirer/prompts";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { vol } from "memfs";
@@ -10,6 +11,11 @@ import { getStdinTarget } from "../../lib/ui/stream-target";
 import { getReport } from "../__tests__/helpers";
 import "./index";
 import { storiesCommand } from "./command";
+
+vi.mock("@inquirer/prompts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inquirer/prompts")>()),
+  confirm: vi.fn(),
+}));
 
 // Whether stdin carries data is an `fstat` on fd 0, which the test runner's own
 // stdin decides. Pinned per test.
@@ -42,6 +48,7 @@ interface FakeStory {
   tag_list?: string[];
   publish_at?: string | null;
   updated_at: string;
+  deleted_at?: string;
 }
 
 let nextId = 1;
@@ -79,7 +86,19 @@ const api = {
   /** Someone else saves this story between the CLI's fetch and its write. */
   editedDuringRun: undefined as number | undefined,
   writeCount: 0,
+  /** The IDs of each `DELETE` request, in order. */
+  deletes: [] as number[],
+  /** In the trash: what the space's deletes removed. */
+  trash: [] as FakeStory[],
 };
+
+/** A story and every story under it, by `parent_id`, as the API deletes a folder. */
+function withSubtree(story: FakeStory): FakeStory[] {
+  return [
+    story,
+    ...api.stories.filter((child) => child.parent_id === story.id).flatMap(withSubtree),
+  ];
+}
 
 /** The space's blocks: `page` and `teaser`. */
 const COMPONENTS = [
@@ -128,23 +147,57 @@ const server = setupServer(
     const query = new URL(request.url).searchParams;
     const slug = query.get("with_slug");
     const uuids = query.get("by_uuids")?.split(",");
-    const stories = api.stories
+    const startsWith = query.get("starts_with");
+    // Stories whose content holds a searched uuid, other than the searched ones.
+    const referenced = query.get("reference_search")?.split(",");
+    const references = (story: FakeStory) => {
+      const matches = (uuid: string) => JSON.stringify(story.content).includes(uuid);
+      return query.get("reference_search_mode") === "any"
+        ? referenced?.some(matches)
+        : referenced?.every(matches);
+    };
+    const all = api.stories
       .filter((story) => slug === null || story.full_slug === slug)
       .filter((story) => uuids === undefined || uuids.includes(story.uuid))
+      .filter((story) => startsWith === null || story.full_slug.startsWith(startsWith))
+      .filter(
+        (story) =>
+          referenced === undefined || (!referenced.includes(story.uuid) && references(story)),
+      )
       .map(({ content: _content, ...listed }) => listed);
-    return HttpResponse.json({ stories });
+    const perPage = Number(query.get("per_page") ?? 25);
+    const page = Number(query.get("page") ?? 1);
+    const stories = all.slice((page - 1) * perPage, page * perPage);
+    return HttpResponse.json({ stories }, { headers: { total: String(all.length) } });
   }),
   http.get(`${BASE}/stories/:id`, ({ params }) => {
     const error = spaceError();
     if (error) {
       return error;
     }
-    const story = api.stories.find((candidate) => candidate.id === Number(params.id));
+    // A story in the trash still answers by ID.
+    const story = [...api.stories, ...api.trash].find(
+      (candidate) => candidate.id === Number(params.id),
+    );
     return story
       ? HttpResponse.json({ story })
       : HttpResponse.json({ error: "Not found" }, { status: 404 });
   }),
   http.get(`${BASE}/components`, () => HttpResponse.json({ components: COMPONENTS })),
+  http.delete(`${BASE}/stories/:id`, ({ params }) => {
+    const story = api.stories.find((candidate) => candidate.id === Number(params.id));
+    if (!story) {
+      return HttpResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    api.deletes.push(story.id);
+    const removed = withSubtree(story);
+    const deletedAt = "2026-12-04T10:00:00.000Z";
+    api.trash.push(...removed.map((trashed) => ({ ...trashed, deleted_at: deletedAt })));
+    // The deleted story itself, not its subtree, gets a new `updated_at`.
+    api.trash.find((trashed) => trashed.id === story.id)!.updated_at = deletedAt;
+    api.stories = api.stories.filter((candidate) => !removed.includes(candidate));
+    return HttpResponse.json({ story });
+  }),
   // Keeps the fields the body leaves out, replaces `content` whole, and refuses a
   // story whose `updated_at` is not the one sent, unless `force_update`.
   http.put(`${BASE}/stories/:id`, async ({ request, params }) => {
@@ -216,6 +269,27 @@ const preconditions = {
   stdinCarriesStories(...lines: object[]) {
     preconditions.stdinCarries(lines.map((line) => JSON.stringify(line)).join("\n"));
   },
+  /** Someone is at a terminal to answer the prompt, and answers `answer`. */
+  personAtTheTerminalAnswers(answer: boolean) {
+    setTTY(process.stderr, true);
+    vi.mocked(confirm).mockResolvedValue(answer);
+  },
+  /** A folder at `full_slug`, and stories in it, each `{ slug }` relative to the folder. */
+  hasFolder(fullSlug: string, ...children: Partial<FakeStory>[]) {
+    const [folder] = preconditions.hasStories({
+      slug: fullSlug.split("/").at(-1),
+      full_slug: fullSlug,
+      is_folder: true,
+    });
+    const stories = preconditions.hasStories(
+      ...children.map((child) => ({
+        parent_id: folder.id,
+        full_slug: `${fullSlug}/${child.slug}`,
+        ...child,
+      })),
+    );
+    return [folder, ...stories];
+  },
   storyIsEditedDuringTheRun(story: FakeStory) {
     api.editedDuringRun = story.id;
   },
@@ -250,6 +324,9 @@ beforeEach(() => {
   api.writes = [];
   api.editedDuringRun = undefined;
   api.writeCount = 0;
+  api.deletes = [];
+  api.trash = [];
+  vi.mocked(confirm).mockReset();
   vol.reset();
   vi.mocked(getStdinTarget).mockReturnValue("terminal");
   stdoutWrites.length = 0;
@@ -397,6 +474,17 @@ describe("stories get", () => {
         error: "No space has this ID, or the access token cannot see it.",
         status: 404,
       }),
+    ]);
+  });
+
+  it("should fail on a story in the trash, which the API still returns by ID", async () => {
+    api.trash.push(makeStory({ deleted_at: "2026-12-04T10:00:00.000Z" }));
+
+    await run("get", String(api.trash[0].id), "--space", SPACE);
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: "No story matches the given ID, uuid, or full slug." }),
     ]);
   });
 
@@ -1308,5 +1396,449 @@ describe("stories update", () => {
         .split("\n")
         .filter((line) => line.length > 80),
     ).toEqual([]);
+  });
+});
+
+describe("stories delete", () => {
+  const STORIES = `/v1/spaces/${SPACE}/stories`;
+  const resultLines = () =>
+    stdoutText()
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  const deleted = (...stories: FakeStory[]) =>
+    stories.map(({ id, uuid, full_slug, name, updated_at }) => ({
+      id,
+      uuid,
+      full_slug,
+      name,
+      updated_at,
+      action: "delete",
+    }));
+  /** `content` that references `story`, as a link field in a nested block does. */
+  const referencing = (story: FakeStory) => ({
+    component: "page",
+    body: [{ component: "teaser", link: { id: story.uuid, linktype: "story" } }],
+  });
+
+  it("should delete the same stories from several targets as from the same set piped in", async () => {
+    const [byId, bySlug, byUuid] = preconditions.hasStories({}, {}, {});
+
+    await run("delete", String(byId.id), bySlug.full_slug, byUuid.uuid, "--yes", "--space", SPACE);
+    const fromTargets = resultLines();
+    stdoutWrites.length = 0;
+    api.stories.push(...[byId, bySlug, byUuid].map((story) => ({ ...story })));
+    api.trash = [];
+    preconditions.stdinCarriesStories(byId, bySlug, byUuid);
+    await run("delete", "-", "--yes", "--space", SPACE);
+
+    expect(fromTargets).toEqual(deleted(byId, bySlug, byUuid));
+    expect(resultLines()).toEqual(fromTargets);
+    expect(api.deletes).toEqual([byId.id, bySlug.id, byUuid.id, byId.id, bySlug.id, byUuid.id]);
+    expect(api.stories).toEqual([]);
+  });
+
+  it("should fail only the target that matches nothing, and delete the others", async () => {
+    const [first, second] = preconditions.hasStories({}, {});
+
+    await run(
+      "delete",
+      first.full_slug,
+      "no-such-story",
+      second.full_slug,
+      "--yes",
+      "--space",
+      SPACE,
+    );
+
+    expect(resultLines()).toEqual(deleted(first, second));
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: 'No story matches the given ID, uuid, or full slug: "no-such-story".',
+      }),
+    ]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should ask once, naming each story and folder, and delete nothing when the answer is no", async () => {
+    const [story] = preconditions.hasStories({ full_slug: "en/old" });
+    const [folder, drafts] = preconditions.hasFolder(
+      "en/archive",
+      { slug: "drafts", is_folder: true },
+      { slug: "a" },
+    );
+    preconditions.hasStories({ full_slug: "en/archive/drafts/b", parent_id: drafts.id });
+    preconditions.personAtTheTerminalAnswers(false);
+
+    await run("delete", "en/old", "en/archive", "--recursive", "--space", SPACE);
+
+    expect(vi.mocked(confirm).mock.calls[0][0].message).toBe(
+      `Delete 2 stories: story "en/old" (ID ${story.id}), folder "en/archive" (ID ${folder.id}) with 2 stories and 1 folder in it?`,
+    );
+    expect(api.deletes).toEqual([]);
+    expect(process.exitCode).toBeFalsy();
+  });
+
+  it("should exit 2 before any request without --yes when reading stdin or without a terminal", async () => {
+    const [story] = preconditions.hasStories({});
+
+    await run("delete", story.full_slug, "--space", SPACE);
+    preconditions.stdinCarriesStories(story);
+    await run("delete", "-", "--space", SPACE);
+
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: expect.stringContaining("Pass --yes") }),
+      expect.objectContaining({ error: expect.stringContaining("Pass --yes") }),
+    ]);
+    expect(api.requests).toEqual([]);
+    expect(process.exitCode).toBe(2);
+  });
+
+  it("should fail a folder without --recursive, with a hint", async () => {
+    const [folder] = preconditions.hasFolder("en/archive", { slug: "old" });
+
+    await run("delete", "en/archive", "--yes", "--space", SPACE);
+
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        id: folder.id,
+        error: "The story is a folder. Pass --recursive to delete it and everything in it.",
+      }),
+    ]);
+    expect(api.deletes).toEqual([]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should delete a folder with --recursive in one request, with a result line for each story in it", async () => {
+    const [folder, old, nested] = preconditions.hasFolder(
+      "en/archive",
+      { slug: "old" },
+      { slug: "2023", is_folder: true },
+    );
+    const [deep] = preconditions.hasStories({
+      parent_id: nested.id,
+      slug: "deep",
+      full_slug: "en/archive/2023/deep",
+    });
+    const [sibling] = preconditions.hasStories({ full_slug: "en/archive-2" });
+
+    await run("delete", "en/archive", "--recursive", "--yes", "--space", SPACE);
+
+    expect(resultLines()).toEqual(deleted(folder, old, nested, deep));
+    expect(api.deletes).toEqual([folder.id]);
+    expect(api.stories).toEqual([sibling]);
+  });
+
+  it("should list a folder's stories on a dry run, deleting nothing", async () => {
+    const [folder, old] = preconditions.hasFolder("en/archive", { slug: "old" });
+    const [story] = preconditions.hasStories({});
+
+    await run(
+      "delete",
+      "en/archive",
+      story.full_slug,
+      "--recursive",
+      "--dry-run",
+      "--space",
+      SPACE,
+    );
+
+    expect(resultLines()).toEqual(
+      deleted(folder, old, story).map((line) => ({ ...line, _dry_run: true })),
+    );
+    expect(api.deletes).toEqual([]);
+  });
+
+  it("should skip a later line for a story its folder took with it, in a dry run too", async () => {
+    const [folder, old] = preconditions.hasFolder("en/archive", { slug: "old" });
+    const skipped = {
+      ...deleted(old)[0],
+      action: "skip",
+      _skipped: true,
+      _reason: "deleted_with_folder",
+    };
+
+    for (const dryRun of [["--dry-run"], []]) {
+      stdoutWrites.length = 0;
+      preconditions.stdinCarriesStories(folder, old, { full_slug: old.full_slug });
+      await run("delete", "-", "--recursive", "--yes", "--space", SPACE, ...dryRun);
+      const extra = dryRun.length ? { _dry_run: true } : {};
+      expect(resultLines()).toEqual(
+        [...deleted(folder, old), skipped, skipped].map((line) => ({ ...line, ...extra })),
+      );
+    }
+    expect(api.deletes).toEqual([folder.id]);
+    expect(process.exitCode).toBeFalsy();
+  });
+
+  it("should leave out of a folder's lines a story an earlier line deleted, in a dry run too", async () => {
+    const [folder, old] = preconditions.hasFolder("en/archive", { slug: "old" });
+
+    preconditions.stdinCarriesStories(old, folder);
+    await run("delete", "-", "--recursive", "--dry-run", "--space", SPACE);
+
+    expect(resultLines()).toEqual(
+      deleted(old, folder).map((line) => ({ ...line, _dry_run: true })),
+    );
+  });
+
+  it("should treat a story in the trash as one the space doesn't have", async () => {
+    const [story] = preconditions.hasStories({});
+    api.trash.push({ ...api.stories.pop()!, deleted_at: "2026-12-04T10:00:00.000Z" });
+
+    await run("delete", String(story.id), "--yes", "--space", SPACE);
+
+    expect(stderrErrors()).toEqual([
+      {
+        id: story.id,
+        error: `No story matches the given ID, uuid, or full slug: "${story.id}".`,
+      },
+    ]);
+    expect(api.deletes).toEqual([]);
+  });
+
+  it("should skip a referenced story with --if-unreferenced, and delete the rest", async () => {
+    const [linked, unlinked] = preconditions.hasStories({}, {});
+    preconditions.hasStories({ content: referencing(linked) });
+
+    await run(
+      "delete",
+      linked.full_slug,
+      unlinked.full_slug,
+      "--if-unreferenced",
+      "--yes",
+      "--space",
+      SPACE,
+    );
+
+    expect(resultLines()).toEqual([
+      { ...deleted(linked)[0], action: "skip", _skipped: true, _reason: "referenced" },
+      ...deleted(unlinked),
+    ]);
+    expect(api.deletes).toEqual([unlinked.id]);
+  });
+
+  it("should skip a folder with --if-unreferenced when a story outside it references one inside", async () => {
+    const [kept, inside] = preconditions.hasFolder("kept", { slug: "a" });
+    preconditions.hasStories({ content: referencing(inside) });
+    // References inside a folder go with it.
+    const [gone, , self] = preconditions.hasFolder("gone", { slug: "a" }, { slug: "b" });
+    api.stories.find((story) => story.id === self.id)!.content = referencing(gone);
+
+    await run(
+      "delete",
+      "kept",
+      "gone",
+      "--recursive",
+      "--if-unreferenced",
+      "--yes",
+      "--space",
+      SPACE,
+    );
+
+    expect(resultLines()[0]).toEqual(
+      expect.objectContaining({ id: kept.id, action: "skip", _reason: "referenced" }),
+    );
+    expect(api.deletes).toEqual([gone.id]);
+  });
+
+  it("should refuse a stale line, and delete it under --force", async () => {
+    const [story] = preconditions.hasStories({});
+    const stale = { ...story, updated_at: "2026-11-01T10:00:00.000Z" };
+
+    preconditions.stdinCarriesStories(stale);
+    await run("delete", "-", "--yes", "--space", SPACE);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ line: 1, error: expect.stringContaining("Pass --force") }),
+    ]);
+    expect(api.deletes).toEqual([]);
+
+    preconditions.stdinCarriesStories(stale);
+    await run("delete", "-", "--yes", "--force", "--space", SPACE);
+    expect(api.deletes).toEqual([story.id]);
+  });
+
+  it("should pass a rerun with --if-exists, skipping what the first run deleted", async () => {
+    const [story] = preconditions.hasStories({});
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      preconditions.stdinCarriesStories(story);
+      await run("delete", "-", "--yes", "--if-exists", "--space", SPACE);
+    }
+    await run("delete", story.full_slug, "--yes", "--if-exists", "--space", SPACE);
+
+    expect(resultLines()).toEqual([
+      ...deleted(story),
+      { ...deleted(story)[0], action: "skip", _skipped: true, _reason: "not_found" },
+      {
+        id: null,
+        uuid: null,
+        full_slug: story.full_slug,
+        name: null,
+        updated_at: null,
+        action: "skip",
+        _skipped: true,
+        _reason: "not_found",
+      },
+    ]);
+    expect(process.exitCode).toBeFalsy();
+  });
+
+  it("should fetch, then delete: two requests per story", async () => {
+    const [story] = preconditions.hasStories({});
+    preconditions.stdinCarriesStories(story);
+
+    await run("delete", "-", "--yes", "--space", SPACE);
+
+    expect(api.requests).toEqual([`${STORIES}/${story.id}`, `${STORIES}/${story.id}`]);
+  });
+
+  it("should fail a story named twice on its second target or line, in a dry run too", async () => {
+    const [story] = preconditions.hasStories({});
+
+    for (const dryRun of [["--dry-run"], []]) {
+      await run("delete", String(story.id), story.full_slug, "--yes", "--space", SPACE, ...dryRun);
+    }
+    api.stories.push({ ...story });
+    api.trash = [];
+    preconditions.stdinCarriesStories(story, story);
+    await run("delete", "-", "--yes", "--space", SPACE);
+
+    expect(stderrErrors().map(({ error }) => error)).toEqual([
+      `No story matches the given ID, uuid, or full slug: "${story.full_slug}".`,
+      `No story matches the given ID, uuid, or full slug: "${story.full_slug}".`,
+      "No story matches the record's id.",
+    ]);
+    expect(api.deletes).toEqual([story.id, story.id]);
+  });
+
+  it("should skip a target its folder took with it", async () => {
+    const [folder, old] = preconditions.hasFolder("en/archive", { slug: "old" });
+
+    await run("delete", "en/archive", "en/archive/old", "--recursive", "--yes", "--space", SPACE);
+
+    expect(resultLines()).toEqual([
+      ...deleted(folder, old),
+      { ...deleted(old)[0], action: "skip", _skipped: true, _reason: "deleted_with_folder" },
+    ]);
+  });
+
+  it("should list and search a folder of more than 100 stories page by page", async () => {
+    const children = Array.from({ length: 101 }, (_, index) => ({ slug: `s${index}` }));
+    const [, ...stories] = preconditions.hasFolder("big", ...children);
+    // Only the last story, past the first page and the first search chunk, is referenced.
+    preconditions.hasStories({ content: referencing(stories.at(-1)!) });
+
+    await run("delete", "big", "--recursive", "--dry-run", "--space", SPACE);
+    const listed = resultLines().length;
+    stdoutWrites.length = 0;
+    await run("delete", "big", "--recursive", "--if-unreferenced", "--dry-run", "--space", SPACE);
+
+    expect(listed).toBe(102);
+    expect(resultLines()).toEqual([expect.objectContaining({ _reason: "referenced" })]);
+  });
+
+  it("should delete in a dry run what the real run deletes, when only an earlier line references it", async () => {
+    const [b] = preconditions.hasStories({});
+    const [a] = preconditions.hasStories({ content: referencing(b) });
+    const args = [
+      "delete",
+      a.full_slug,
+      b.full_slug,
+      "--if-unreferenced",
+      "--yes",
+      "--space",
+      SPACE,
+    ];
+
+    await run(...args, "--dry-run");
+    const dryRun = resultLines().map(({ id, action }) => ({ id, action }));
+    stdoutWrites.length = 0;
+    await run(...args);
+
+    expect(dryRun).toEqual([
+      { id: a.id, action: "delete" },
+      { id: b.id, action: "delete" },
+    ]);
+    expect(resultLines().map(({ id, action }) => ({ id, action }))).toEqual(dryRun);
+  });
+
+  it("should look up a repeated target once, failing it on each of its lines", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    // `777` is one story's ID and another's full slug: the lookup fails as ambiguous.
+    preconditions.hasStories({ id: 777 }, { id: 778, slug: "777" });
+
+    await run("delete", "777", "777", "--yes", "--space", SPACE);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    process.off("unhandledRejection", onUnhandled);
+
+    expect(unhandled).toEqual([]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: expect.stringContaining("2 stories match") }),
+      expect.objectContaining({ error: expect.stringContaining("2 stories match") }),
+    ]);
+    expect(api.deletes).toEqual([]);
+  });
+
+  it("should skip a line whose uppercase uuid names a story its folder took with it", async () => {
+    const [folder, old] = preconditions.hasFolder("en/archive", {
+      slug: "old",
+      uuid: "abcdef00-0000-4000-8000-000000000001",
+    });
+    preconditions.stdinCarriesStories({ id: folder.id }, { uuid: old.uuid.toUpperCase() });
+
+    await run("delete", "-", "--recursive", "--yes", "--space", SPACE);
+
+    expect(process.exitCode).toBeFalsy();
+    expect(resultLines().at(-1)).toMatchObject({ id: old.id, _reason: "deleted_with_folder" });
+  });
+
+  it("should plan a confirmed delete once, listing and searching a folder one time", async () => {
+    preconditions.hasFolder("en/archive", { slug: "old" });
+    preconditions.personAtTheTerminalAnswers(true);
+
+    await run("delete", "en/archive", "--recursive", "--if-unreferenced", "--space", SPACE);
+
+    expect(api.deletes).toHaveLength(1);
+    expect(api.requests.filter((request) => request.includes("starts_with"))).toHaveLength(1);
+    expect(api.requests.filter((request) => request.includes("reference_search"))).toHaveLength(1);
+  });
+
+  it("should leave out of the prompt a folder that fails without --recursive", async () => {
+    const [story] = preconditions.hasStories({ full_slug: "en/old" });
+    preconditions.hasFolder("en/archive", { slug: "a" });
+    preconditions.personAtTheTerminalAnswers(true);
+
+    await run("delete", "en/old", "en/archive", "--space", SPACE);
+
+    expect(vi.mocked(confirm).mock.calls[0][0].message).toBe(
+      `Delete story "en/old" (ID ${story.id})?`,
+    );
+    expect(api.deletes).toEqual([story.id]);
+    // The folder fails on its own line.
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("should count each story of a folder in the report's total, as in succeeded", async () => {
+    preconditions.hasFolder("en/archive", { slug: "a" }, { slug: "b" });
+
+    await run("delete", "en/archive", "--recursive", "--yes", "--space", SPACE);
+
+    expect(getReport("storyblok-stories-delete-", SPACE)?.summary.deleteResults).toMatchObject({
+      total: 3,
+      succeeded: 3,
+    });
+  });
+
+  it("should show examples and the docs page in the help of delete", async () => {
+    const help = storiesCommand.commands.find((command) => command.name() === "delete")!;
+    const text = stripVTControlCharacters(help.helpInformation());
+
+    expect(text).toContain("--recursive");
+    expect(text).toContain("--if-unreferenced");
+    expect(text).toContain("stories/delete");
   });
 });

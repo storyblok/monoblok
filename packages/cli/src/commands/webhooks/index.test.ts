@@ -1177,7 +1177,7 @@ describe("webhooks command", () => {
       const parent = new Command("existing");
       addCrudVerbs(parent, webhooksResource, { verbs: ["get", "delete"] });
 
-      expect(parent.helpInformation()).toMatch(/^\s+delete \[options\] <webhook>/m);
+      expect(parent.helpInformation()).toMatch(/^\s+delete \[options\] <webhook\.\.\.>/m);
     });
 
     it("should show the webhook as the target in the usage line", async () => {
@@ -1248,6 +1248,32 @@ describe("webhooks command", () => {
 
       expect(api.webhooks).toEqual([kept]);
       expect(stdoutLines()).toEqual([{ id: webhook.id, name: "deploy", action: "delete" }]);
+    });
+
+    it("should delete several webhooks, failing only the target that matches nothing", async () => {
+      const [first, second] = preconditions.hasWebhooks({ name: "deploy" }, { name: "preview" });
+      preconditions.stdinIsATerminal();
+      preconditions.stderrIsATerminal();
+      vi.mocked(confirm).mockResolvedValue(true);
+
+      await run("delete", "deploy", "typo", String(second.id), "--space", SPACE);
+
+      expect(vi.mocked(confirm).mock.calls[0][0].message).toBe(
+        `Delete 2 webhooks: webhook "deploy" (ID ${first.id}), webhook "preview" (ID ${second.id})?`,
+      );
+      expect(api.webhooks).toEqual([]);
+      expect(stdoutText()).toContain("deploy");
+      expect(stdoutText()).toContain("preview");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("should exit 2 when - comes with other targets", async () => {
+      preconditions.hasWebhooks({ name: "deploy" });
+
+      await run("delete", "deploy", "-", "--space", SPACE, "--yes");
+
+      expect(api.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
     });
 
     it("should fail a webhook the space does not have, so a typo does not pass", async () => {

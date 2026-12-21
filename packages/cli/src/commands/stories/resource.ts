@@ -14,6 +14,8 @@ import type { Component } from "../components/constants";
 import type { Story } from "./constants";
 import { baseFieldName } from "./content-fields";
 import type { ComponentSchemas } from "./ref-mapper";
+import { fetchAllPages } from "../../utils/pagination";
+import { normalizeFullSlug } from "./constants";
 import { validateStoryAgainstSchemas } from "./validate-story";
 
 const NOUN: Noun = { singular: "story", plural: "stories" };
@@ -126,6 +128,27 @@ jq -c '(.content | .. | strings) |= gsub("Vienna"; "Linz")' vienna.jsonl \\
   },
 ];
 
+const DELETE_EXAMPLES: readonly HelpExample[] = [
+  {
+    description: "Delete two stories, after a prompt",
+    command: "storyblok stories delete en/blog/old-post en/blog/another-old-post --space 12345",
+  },
+  {
+    description: "Delete a folder and everything in it, for example in CI",
+    command: "storyblok stories delete en/archive --recursive --yes --if-exists --space 12345",
+  },
+  {
+    description: "Save a selection of stories, without folders, preview its delete, then delete it",
+    command: `storyblok stories find --starts-with en/blog/ --entry-type story \\
+  --publish-status draft --updated ..2024-01-01 --skip-content --space 12345 > selection.jsonl
+storyblok stories delete --if-unreferenced --dry-run --space 12345 - < selection.jsonl
+storyblok stories delete --if-unreferenced --yes --space 12345 - < selection.jsonl`,
+  },
+];
+
+/** Page size of the subtree listing and the reference search, the most the API returns. */
+const PER_PAGE = 100;
+
 const GET_EXAMPLES: readonly HelpExample[] = [
   {
     description: "Print a story",
@@ -143,6 +166,17 @@ function ambiguousTarget(stories: readonly Story[]): CrudError {
   return new CrudError(
     `${stories.length} stories match: one by ID, one by full slug. Target one by uuid: ${listed}.`,
   );
+}
+
+/** What a folder's delete takes with it, such as ` with 12 stories and 1 folder in it`. */
+function describeTaken(taken: readonly Story[]): string {
+  const folders = taken.filter((story) => story.is_folder).length;
+  const stories = taken.length - folders;
+  const counts = [
+    stories > 0 && `${stories} ${stories === 1 ? "story" : "stories"}`,
+    folders > 0 && `${folders} ${folders === 1 ? "folder" : "folders"}`,
+  ].filter(Boolean);
+  return counts.length > 0 ? ` with ${counts.join(" and ")} in it` : "";
 }
 
 function publishStatus(published: boolean, unpublishedChanges: boolean | null): string {
@@ -189,7 +223,18 @@ export const storiesResource: CrudResource<Story> = {
   // ADR-0021: a line the next stories command can read, with its staleness check.
   resultFields: ["id", "uuid", "full_slug", "name", "updated_at"],
   lineKeys: ["id", "uuid", "full_slug"],
+  targetKey: (target) =>
+    UUID.test(target) ? "uuid" : targetId(target) === undefined ? "full_slug" : "id",
+  label: (story, taken) =>
+    `${story.is_folder ? "folder" : "story"} "${story.full_slug}" (ID ${story.id})${describeTaken(taken)}`,
   options: {
+    delete: [
+      { flags: "--recursive", description: "delete a folder and everything in it" },
+      {
+        flags: "--if-unreferenced",
+        description: "skip a story that other stories reference, so reruns pass",
+      },
+    ],
     update: [
       { flags: "--publish", description: "publish each story this run writes" },
       {
@@ -209,13 +254,18 @@ export const storiesResource: CrudResource<Story> = {
     // A folder's content is a default the API fills in, not something to read.
     body: (story) => (story.is_folder ? {} : { content: story.content }),
   },
-  help: { docsUrl: STORIES_DOCS_URL, examples: { get: GET_EXAMPLES, update: UPDATE_EXAMPLES } },
+  help: {
+    docsUrl: STORIES_DOCS_URL,
+    examples: { get: GET_EXAMPLES, update: UPDATE_EXAMPLES, delete: DELETE_EXAMPLES },
+  },
   connect: ({ spaceId, options = {} }) => {
     const client = getMapiClient();
     const path = { space_id: spaceId };
     const publish = options.publish === true;
     const language = typeof options.language === "string" ? options.language : undefined;
     const releaseId = typeof options.release === "number" ? options.release : undefined;
+    const recursive = options.recursive === true;
+    const ifUnreferenced = options.ifUnreferenced === true;
     if (language !== undefined && !publish) {
       throw usageError("--language picks the language to publish: pass --publish with it.");
     }
@@ -275,7 +325,9 @@ export const storiesResource: CrudResource<Story> = {
     /** A story by ID, or `undefined` when the space has none with it. */
     const getIfExists = async (id: number): Promise<Story | undefined> => {
       try {
-        return await get(id);
+        const story = await get(id);
+        // A story in the trash still answers by ID, with `deleted_at`; listings leave it out.
+        return story.deleted_at ? undefined : story;
       } catch (maybeError) {
         if (toCrudError(maybeError).status === 404) {
           return undefined;
@@ -312,14 +364,82 @@ export const storiesResource: CrudResource<Story> = {
     };
 
     const notAttached = (): never => {
-      // Only `get` and `update` are attached to `stories`; the other verbs bring their own operations.
+      // `create` is not attached to `stories` yet.
       throw new CrudError("This stories command is not available yet.", { unexpected: true });
+    };
+
+    /** The stories in a folder, at any depth, as listed: without `content`. */
+    const subtree = (folder: Story): Promise<Story[]> =>
+      fetchAllPages(
+        (page) =>
+          client.stories.list({
+            path,
+            query: {
+              starts_with: `${normalizeFullSlug(folder.full_slug)}/`,
+              per_page: PER_PAGE,
+              page,
+            },
+            throwOnError: true,
+          }),
+        (data) => data.stories ?? [],
+      );
+
+    /**
+     * Whether a story outside `stories` references one of them. The API's
+     * reference search covers the draft content, nested blocks and rich text
+     * included, and leaves out the stories searched for, but not the rest of a
+     * chunk's subtree, so those are filtered here.
+     */
+    const isReferenced = async (
+      stories: Story[],
+      deleted: ReadonlySet<unknown>,
+    ): Promise<boolean> => {
+      const uuids = stories.map((story) => story.uuid);
+      const searched = new Set(uuids);
+      for (let start = 0; start < uuids.length; start += PER_PAGE) {
+        for (let page = 1; ; page += 1) {
+          const { data } = await client.stories.list({
+            path,
+            query: {
+              reference_search: uuids.slice(start, start + PER_PAGE).join(","),
+              reference_search_mode: "any",
+              per_page: PER_PAGE,
+              page,
+            },
+            throwOnError: true,
+          });
+          const referencing = data.stories ?? [];
+          // A story this run deleted no longer counts, in a dry run too.
+          if (referencing.some((story) => !searched.has(story.uuid) && !deleted.has(story.id))) {
+            return true;
+          }
+          if (referencing.length < PER_PAGE) {
+            break;
+          }
+        }
+      }
+      return false;
     };
 
     return {
       get,
       create: notAttached,
-      delete: notAttached,
+      delete: async (story) => {
+        await client.stories.delete(story.id, { path, throwOnError: true });
+      },
+      planDelete: async (story, { deleted }) => {
+        if (story.is_folder && !recursive) {
+          throw new CrudError(
+            "The story is a folder. Pass --recursive to delete it and everything in it.",
+          );
+        }
+        // The API deletes a folder's whole subtree, so each story gets a line to find it in the trash by.
+        const stories = story.is_folder ? [story, ...(await subtree(story))] : [story];
+        if (ifUnreferenced && (await isReferenced(stories, deleted))) {
+          return { skip: "referenced" };
+        }
+        return { records: stories };
+      },
       update: async ({ id, updated_at, is_folder }, payload, { force }) => {
         // `updated_at` inside the story: the API refuses the write if the story changed since.
         const story = Object.assign(storyBodies.update(payload), { updated_at });

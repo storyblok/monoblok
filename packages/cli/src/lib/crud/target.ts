@@ -78,8 +78,13 @@ export function describeTarget({ nameField, keyField, targetDescription }: Targe
   return targetDescription ?? keyField ?? (nameField ? `ID or ${nameField}` : "ID");
 }
 
-export function targetNotFound(resource: TargetInfo & { noun: Noun }): CrudError {
+/** Names the target only for a resource without secret fields: a target may be a misplaced secret. */
+export function targetNotFound(
+  resource: TargetInfo & { noun: Noun; secretFields?: readonly string[] },
+  target?: string,
+): CrudError {
+  const named = target !== undefined && resource.secretFields?.length === 0 ? `: "${target}"` : "";
   return new CrudError(
-    `No ${resource.noun.singular} matches the given ${describeTarget(resource)}.`,
+    `No ${resource.noun.singular} matches the given ${describeTarget(resource)}${named}.`,
   );
 }

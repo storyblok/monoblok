@@ -73,7 +73,7 @@ export type ResultLine = {
   name?: unknown;
   action: "create" | "update" | "delete" | "skip";
   _skipped?: true;
-  _reason?: "exists" | "unchanged" | "not_found";
+  _reason?: "exists" | "unchanged" | "not_found" | "deleted_with_folder" | "referenced";
   _dry_run?: true;
   _diff?: Diff;
   /** The key field, such as `code`, or other result fields, such as a story's `uuid` and `full_slug`. */

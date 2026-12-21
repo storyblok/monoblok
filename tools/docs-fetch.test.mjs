@@ -49,7 +49,7 @@ describe("pagePath", () => {
   });
 
   test("reads the major's RC page for an RC", () => {
-    assert.equal(pagePath({ docs, version: "9.0.0-rc.2" }), "/docs/libraries/js/react-sdk/v9");
+    assert.equal(pagePath({ docs, version: "9.0.0-rc.2" }), "/docs/libraries/js/react-sdk/v9rc");
   });
 
   test("has no page for alpha, beta or next", () => {
@@ -124,7 +124,7 @@ describe("fetchDocs", () => {
       published: () => false,
     });
     assert.deepEqual(errors, []);
-    assert.deepEqual(urls, ["https://www.storyblok.com/docs/libraries/js/react-sdk/v9.md"]);
+    assert.deepEqual(urls, ["https://www.storyblok.com/docs/libraries/js/react-sdk/v9rc.md"]);
   });
 
   test("skips alpha and beta releases without fetching", async () => {

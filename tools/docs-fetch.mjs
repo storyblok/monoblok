@@ -20,7 +20,7 @@ import { fileURLToPath } from "url";
  * the version being published, so a release can't ship docs for an older
  * minor: merge the docs PR first, then publish.
  *
- * An RC reads the major's RC page (`<docs.path>/v<major>`), which has to
+ * An RC reads the major's RC page (`<docs.path>/v<major>rc`), which has to
  * document that exact RC. Alpha, beta and other prereleases have no docs page,
  * so they publish without bundled docs.
  *
@@ -45,7 +45,7 @@ export function pagePath(pkg) {
     return pkg.docs.path;
   }
   if (pre === "rc") {
-    return `${pkg.docs.path}/v${pkg.version.split(".")[0]}`;
+    return `${pkg.docs.path}/v${pkg.version.split(".")[0]}rc`;
   }
 }
 

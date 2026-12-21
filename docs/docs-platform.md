@@ -43,5 +43,5 @@ docs platform is the only source. There's no copy to keep in sync in this repo.
 - **Version check:** `tools/docs-fetch.mjs` reads the page's `.md` from storyblok.com and stops the
   publish when it documents another major.minor than the release. Merge the docs PR for the new
   minor, wait for the deploy, then publish. Patches don't need a docs change.
-- **RCs:** An RC reads the major's RC page (`<path>/v<major>`), which must name the exact RC
+- **RCs:** An RC reads the major's RC page (`<path>/v<major>rc`), which must name the exact RC
   version. Alpha, beta and `next` releases publish without bundled docs.

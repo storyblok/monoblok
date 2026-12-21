@@ -110,6 +110,11 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: pnpm check:workspace-protocol
 
+      # Tests for the release scripts, which belong to no project.
+      - name: Test tools
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm test:tools
+
       - name: Check
         if: needs.changes.outputs.code == 'true'
         # Blueprints are nx projects, but the `blueprints` job owns them (ADR-0023).

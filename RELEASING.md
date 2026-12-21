@@ -78,9 +78,10 @@ This script will:
 - Check for uncommitted changes
 - Fetch the latest changes from remote
 - Verify you're up to date with the remote branch
-- Run `nx release --skip-publish` to:
+- Run `nx release` through its programmatic API to:
   - Analyze conventional commits since the last release
-  - Determine appropriate version bumps
+  - Determine each package's version bump from the commits that touched its own files (see
+    [ADR-0047](adr/adr-0047.md))
   - Create version commits
   - Create git tags (`{project}@{version}`, e.g. `@storyblok/astro@7.2.0`)
   - Push changes to the repository
@@ -210,6 +211,14 @@ This will:
 - Push changes to the repository
 - Skip creating a GitHub release
 
+Unlike `pnpm release`, `nx release version` without an explicit version uses Nx 22's rules (see
+[ADR-0047](adr/adr-0047.md)):
+
+- It bumps every package that a `feat` or `fix` commit affects through the project graph, for
+  example through `pnpm-lock.yaml`. Pass the packages to release with `--projects`.
+- A commit whose scope isn't the package name counts as a patch, so `feat(cli)` gives `storyblok`
+  only a patch.
+
 ### Manual Versioning
 
 To create a release with a specific version:
@@ -252,8 +261,7 @@ pnpm release --version=0.1.0 --projects=@storyblok/astro --first-release --dry-r
 | `--first-release`  | Mark this as the first release for the project(s).                | `--first-release`                      |
 | `--dry-run`, `-d`  | Run the release in dry-run mode (no changes made).                | `--dry-run` or `-d`                    |
 
-You can combine these options as needed. The script will always place the version (if specified)
-immediately after `pnpm nx release` in the underlying command.
+You can combine these options as needed.
 
 ### Version Bumps
 

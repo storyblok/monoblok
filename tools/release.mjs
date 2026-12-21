@@ -7,6 +7,7 @@ import { exit, argv, stdin, stdout } from "process";
 import * as readline from "readline";
 
 import { getBranchEligiblePackages } from "./release-branches.mjs";
+import { releaseProjects } from "./release-bumps.mjs";
 
 const MAIN_BRANCH = "main";
 const RELEASE_BRANCHES = ["main", "alpha", "beta", "next", "rc"];
@@ -258,25 +259,16 @@ async function main() {
   log("━".repeat(50), BLUE);
 
   try {
-    // Build release command with correct version position
-    let releaseCommand = "pnpm nx release";
-    if (versionArg) {
-      releaseCommand += ` ${versionArg}`;
+    const released = await releaseProjects({
+      projects: effectiveProjects.split(","),
+      specifier: versionArg,
+      preid: isPrerelease ? currentBranch : undefined,
+      firstRelease,
+      dryRun: isDryRun,
+    });
+    if (released.length === 0) {
+      log("\nNo packages have changes to release.", YELLOW);
     }
-    releaseCommand += " --skip-publish";
-    if (isPrerelease) {
-      releaseCommand += ` --preid=${currentBranch}`;
-    }
-    releaseCommand += ` --projects=${effectiveProjects}`;
-    if (firstRelease) {
-      releaseCommand += " --first-release";
-    }
-    if (isDryRun) {
-      releaseCommand += " --dry-run";
-    }
-
-    log(`Running: ${releaseCommand}\n`, BLUE);
-    execCommand(releaseCommand);
     log("\n━".repeat(50), BLUE);
 
     if (isDryRun) {
@@ -310,10 +302,21 @@ async function main() {
         `  4. Click "Run workflow" to publish to npm${isPrerelease ? ` with the ${YELLOW}${currentBranch}${RESET} tag` : ""}\n`,
       );
     }
-  } catch {
+  } catch (error) {
     log("\n━".repeat(50), BLUE);
-    log("\n❌ Release command failed", RED);
-    log("Check the error message above for details\n", YELLOW);
+    log(`\n❌ Release failed: ${error.message}`, RED);
+    log("Check the output above for details\n", YELLOW);
+    // A release commit that was never pushed can be undone locally.
+    const head = execCommand("git rev-parse HEAD", { silent: true });
+    const remote = execCommand(`git rev-parse origin/${currentBranch}`, {
+      silent: true,
+      ignoreError: true,
+    });
+    if (head !== baseSha && remote === baseSha) {
+      log("The release commit was not pushed. Undo it with:", BLUE);
+      log(`   for t in $(git tag --points-at HEAD); do git tag -d "$t"; done`, YELLOW);
+      log(`   git reset --hard ${baseSha}\n`, YELLOW);
+    }
     exit(1);
   }
 }

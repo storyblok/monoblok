@@ -29,8 +29,8 @@
 
 ## Features
 
-- Fetch content from the Content Delivery API
-- Connect frontend components with the Visual Editor via StoryblokBridge
+- Fetch content from the Content Delivery API with `@storyblok/api-client`
+- Connect frontend components with the Visual Editor with `@storyblok/live-preview`
 - Render rich text content with the Storyblok Rich Text Renderer based on `@storyblok/richtext`
 
 ## Documentation

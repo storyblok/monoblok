@@ -1,27 +1,32 @@
 <script setup lang="ts">
 import {
-  apiPlugin,
+  createApiClient,
+  onStoryblokEditorEvent,
   storyblokEditable,
-  storyblokInit,
-  useStoryblokBridge,
   type ISbStoryData,
 } from "@storyblok/js";
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 
-const { storyblokApi } = storyblokInit({
+const client = createApiClient({
   accessToken: import.meta.env.VITE_STORYBLOK_TOKEN,
-  use: [apiPlugin],
+  throwOnError: true,
 });
 
 const story = ref<ISbStoryData | null>(null);
 const error = ref("");
+let stopListening = (): void => {};
+onUnmounted(() => stopListening());
 
 onMounted(async () => {
   const slug = window.location.pathname.replace(/^\/|\/$/g, "") || "a11y-checker";
   try {
-    const { data } = await storyblokApi!.get(`cdn/stories/${slug}`, { version: "draft" });
+    const { data } = await client.stories.get(slug, { query: { version: "draft" } });
     story.value = data.story;
-    useStoryblokBridge(data.story.id, (updated) => (story.value = updated));
+    stopListening = onStoryblokEditorEvent((updated) => {
+      if (story.value && updated.id === story.value.id && updated.content) {
+        story.value = { ...story.value, content: updated.content };
+      }
+    });
   } catch (cause) {
     error.value = `Could not load the story "${slug}". Check VITE_STORYBLOK_TOKEN. ${cause}`;
   }

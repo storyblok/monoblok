@@ -1,15 +1,130 @@
+import type { StoryUpdate } from "@storyblok/management-api-client";
+import { InvalidArgumentError } from "commander";
 import { getMapiClient } from "../../api";
 import { storyFields } from "../../generated/mapi/resource-fields.gen";
-import { CrudError, toCrudError } from "../../lib/crud/errors";
+import { EXIT_CODE_USAGE_ERROR } from "../../utils/error/exit-code";
+import { CrudError, toCrudError, usageError } from "../../lib/crud/errors";
+import type { PathType } from "../../lib/crud/fields";
+import { requestBodies } from "../../lib/crud/request";
+import { onceUnlessRejected } from "../../lib/crud/run";
 import { targetId } from "../../lib/crud/target";
 import type { CrudResource, HelpExample, Noun } from "../../lib/crud/types";
+import { isRecord } from "../../utils/object";
+import type { Component } from "../components/constants";
 import type { Story } from "./constants";
+import { baseFieldName } from "./content-fields";
+import type { ComponentSchemas } from "./ref-mapper";
+import { validateStoryAgainstSchemas } from "./validate-story";
 
 const NOUN: Noun = { singular: "story", plural: "stories" };
 
 export const STORIES_DOCS_URL = "https://www.storyblok.com/docs/tooling/cli/stories";
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+const storyBodies = requestBodies<StoryUpdate>()(
+  storyFields,
+  {
+    meta_data: (value): value is Record<string, unknown> | null =>
+      value === null || isRecord(value),
+    translated_slugs_attributes: (
+      value,
+    ): value is NonNullable<StoryUpdate["translated_slugs_attributes"]> | null =>
+      value === null || (Array.isArray(value) && value.every(isRecord)),
+    content: (value): value is Record<string, unknown> => isRecord(value),
+  },
+  NOUN,
+);
+
+type SchemaFieldType = NonNullable<Component["schema"][string]["type"]>;
+
+/**
+ * How `--set` types a value for a block field; JSON for the field types not
+ * listed. A number field holds its number as a string, as the editor writes it.
+ */
+const SET_TYPES: Partial<Record<SchemaFieldType, PathType>> = {
+  text: "string",
+  textarea: "string",
+  markdown: "string",
+  datetime: "string",
+  option: "string",
+  options: "string[]",
+  number: "numeric string",
+  boolean: "boolean",
+};
+
+/** Blocks the space doesn't have, and fields their schemas don't declare, for the error. */
+function driftIn(content: unknown, schemas: ComponentSchemas): string[] {
+  const { missingSchemas, driftByComponent } = validateStoryAgainstSchemas({ content }, schemas);
+  return [
+    ...[...missingSchemas].map((block) => `the space has no block "${block}"`),
+    ...[...driftByComponent].flatMap(([block, fields]) =>
+      [...fields].map((field) => `"${block}" has no field "${field}"`),
+    ),
+  ];
+}
+
+function hasComponent(block: unknown): block is Record<string, unknown> & { component: string } {
+  return isRecord(block) && typeof block.component === "string" && block.component !== "";
+}
+
+/**
+ * The paths of blocks without `component`, at the root of the content or in a
+ * blocks field. The Visual Editor can't show such a block, nor pick one again.
+ */
+function blocksWithoutComponent(
+  block: unknown,
+  schemas: ComponentSchemas,
+  path = "content",
+): string[] {
+  if (!hasComponent(block)) {
+    return [path];
+  }
+  const schema = schemas[block.component];
+  return Object.entries(block).flatMap(([field, value]) =>
+    schema?.[baseFieldName(field)]?.type === "bloks" && Array.isArray(value)
+      ? value.flatMap((entry, index) =>
+          blocksWithoutComponent(entry, schemas, `${path}.${field}.${index}`),
+        )
+      : [],
+  );
+}
+
+/** `--language`: one code, as the Management API documents `lang` on a story update. */
+function parseLanguage(value: string): string {
+  if (value.includes(",")) {
+    throw new InvalidArgumentError("Pass one language code.");
+  }
+  return value;
+}
+
+/** `--release`: the ID of a release, so a typo fails before any request. */
+function parseReleaseId(value: string): number {
+  const id = targetId(value);
+  if (id === undefined || id === 0) {
+    throw new InvalidArgumentError("Pass the numeric ID of a release.");
+  }
+  return id;
+}
+
+const UPDATE_EXAMPLES: readonly HelpExample[] = [
+  {
+    description: "Rename a story and change its slug",
+    command: `storyblok stories update about --set name="About us" --set slug=about-us \\
+  --space 12345`,
+  },
+  {
+    description: "Change content fields and publish",
+    command: `storyblok stories update home --set content.title="Welcome" \\
+  --unset content.legacy --publish --space 12345`,
+  },
+  {
+    description: "Save the stories that mention Vienna, then replace it with Linz",
+    command: `storyblok stories find Vienna --space 12345 > vienna.jsonl
+jq -c '(.content | .. | strings) |= gsub("Vienna"; "Linz")' vienna.jsonl \\
+  | storyblok stories update --space 12345 -`,
+  },
+];
 
 const GET_EXAMPLES: readonly HelpExample[] = [
   {
@@ -71,22 +186,90 @@ export const storiesResource: CrudResource<Story> = {
   fields: storyFields,
   secretFields: [],
   targetDescription: "ID, uuid, or full slug",
+  // ADR-0021: a line the next stories command can read, with its staleness check.
+  resultFields: ["id", "uuid", "full_slug", "name", "updated_at"],
+  lineKeys: ["id", "uuid", "full_slug"],
+  options: {
+    update: [
+      { flags: "--publish", description: "publish each story this run writes" },
+      {
+        flags: "--language <code>",
+        description: "the language to publish; with --publish",
+        parse: parseLanguage,
+      },
+      {
+        flags: "--release <id>",
+        description: "read and write the content of this release",
+        parse: parseReleaseId,
+      },
+    ],
+  },
   view: {
     fields: storyView,
     // A folder's content is a default the API fills in, not something to read.
     body: (story) => (story.is_folder ? {} : { content: story.content }),
   },
-  help: { docsUrl: STORIES_DOCS_URL, examples: { get: GET_EXAMPLES } },
-  connect: ({ spaceId }) => {
+  help: { docsUrl: STORIES_DOCS_URL, examples: { get: GET_EXAMPLES, update: UPDATE_EXAMPLES } },
+  connect: ({ spaceId, options = {} }) => {
     const client = getMapiClient();
     const path = { space_id: spaceId };
+    const publish = options.publish === true;
+    const language = typeof options.language === "string" ? options.language : undefined;
+    const releaseId = typeof options.release === "number" ? options.release : undefined;
+    if (language !== undefined && !publish) {
+      throw usageError("--language picks the language to publish: pass --publish with it.");
+    }
 
-    const get = async (id: number): Promise<Story> => {
-      const { data } = await client.stories.get(id, { path, throwOnError: true });
+    /** The space's blocks, listed once per run, when a write first needs them. */
+    const blockSchemas = onceUnlessRejected(() =>
+      client.components
+        .list({ path, throwOnError: true })
+        .then(({ data }) =>
+          Object.fromEntries(data.components.map(({ name, schema }) => [name, schema])),
+        ),
+    );
+
+    /** Fails `--language` with a code the space doesn't have, which the API requires. */
+    const checkLanguage = onceUnlessRejected(async () => {
+      const { data } = await client.spaces.get({ path, throwOnError: true });
+      const codes = (data.space.languages ?? []).map(({ code }) => code);
+      if (language !== undefined && !codes.includes(language)) {
+        const known = codes.map((code) => `"${code}"`).join(", ");
+        throw new CrudError(
+          `--language: the space has no language "${language}". ${codes.length > 0 ? `Pass one of ${known}.` : "It has no languages besides the default."}`,
+          { exitCode: EXIT_CODE_USAGE_ERROR, usage: true, stopsBatch: true },
+        );
+      }
+    });
+
+    const fetchStory = async (id: number, query?: { release_id: number }): Promise<Story> => {
+      const { data } = await client.stories.get(id, { path, query, throwOnError: true });
       if (!data.story) {
         throw new CrudError("The Management API answered without the story.", { unexpected: true });
       }
       return data.story;
+    };
+
+    const get = async (id: number): Promise<Story> => {
+      if (releaseId === undefined) {
+        return fetchStory(id);
+      }
+      try {
+        // The story as the release holds it, and that version's `updated_at`.
+        return await fetchStory(id, { release_id: releaseId });
+      } catch (maybeError) {
+        const error = toCrudError(maybeError);
+        // The API answers an unknown or deployed release like a missing story.
+        if (error.status !== 404 || !(await fetchStory(id).then(Boolean, () => false))) {
+          throw maybeError;
+        }
+        const reason = error.details?.error;
+        throw new CrudError(
+          typeof reason === "string" ? reason : `The release ${releaseId} doesn't exist.`,
+          // Every further story would fail the same way.
+          { stopsBatch: true, cause: maybeError },
+        );
+      }
     };
 
     /** A story by ID, or `undefined` when the space has none with it. */
@@ -113,34 +296,138 @@ export const storiesResource: CrudResource<Story> = {
       return (data.stories ?? []).find(matches);
     };
 
+    const byUuid = async (target: string): Promise<Story | undefined> => {
+      // The API matches uuids case-sensitively and keeps them in lowercase.
+      const uuid = target.toLowerCase();
+      const listed = await findListed({ by_uuids: uuid }, (story) => story.uuid === uuid);
+      return listed && get(listed.id);
+    };
+
+    const listedBySlug = (target: string) =>
+      findListed({ with_slug: target }, (story) => story.full_slug === target);
+
+    const bySlug = async (target: string): Promise<Story | undefined> => {
+      const listed = await listedBySlug(target);
+      return listed && get(listed.id);
+    };
+
     const notAttached = (): never => {
-      // Only `get` is attached to `stories`; the other verbs bring their own operations.
+      // Only `get` and `update` are attached to `stories`; the other verbs bring their own operations.
       throw new CrudError("This stories command is not available yet.", { unexpected: true });
     };
 
     return {
       get,
       create: notAttached,
-      update: notAttached,
       delete: notAttached,
-      find: async (target) => {
-        if (UUID.test(target)) {
-          // The API matches uuids case-sensitively and keeps them in lowercase.
-          const uuid = target.toLowerCase();
-          const listed = await findListed({ by_uuids: uuid }, (story) => story.uuid === uuid);
-          return listed && get(listed.id);
+      update: async ({ id, updated_at, is_folder }, payload, { force }) => {
+        // `updated_at` inside the story: the API refuses the write if the story changed since.
+        const story = Object.assign(storyBodies.update(payload), { updated_at });
+        // A folder has nothing to publish, and the API would publish every story in it.
+        const publishes = publish && !is_folder;
+        try {
+          const { data } = await client.stories.update(id, {
+            path,
+            body: { story },
+            query: {
+              publish: publishes || undefined,
+              lang: publishes ? language : undefined,
+              release_id: releaseId,
+              force_update: force || undefined,
+            },
+            throwOnError: true,
+          });
+          if (!data.story) {
+            throw new CrudError("The Management API answered without the story.", {
+              unexpected: true,
+            });
+          }
+          return data.story;
+        } catch (maybeError) {
+          const error = toCrudError(maybeError);
+          if (error.status === 422 && error.details?.conflict === true) {
+            throw new CrudError(
+              "The story changed after this run fetched it. Get the story again, then update it.",
+              { status: 422, details: error.details, cause: maybeError },
+            );
+          }
+          if (error.details?.draft_saved === true) {
+            // Saved, so the next story can be: no status, which would stop the run on a 403.
+            const reason = error.details.error;
+            throw new CrudError(
+              `The story was saved but not published${typeof reason === "string" ? `: ${reason}` : "."}`,
+              { details: { error: reason, draft_saved: true }, cause: maybeError },
+            );
+          }
+          throw maybeError;
         }
-        const bySlug = (story: Story) => story.full_slug === target;
+      },
+      staleReason: (story) =>
+        releaseId !== undefined && story.release_ids?.includes(releaseId)
+          ? "The release already has content for this story, which this record may not include. Pass --force to replace it with the record's."
+          : undefined,
+      check: async (changes, current) => {
+        // The API saves only `content` into a release; any other field would change the story itself.
+        const outside = Object.keys(changes).filter((field) => field !== "content");
+        if (releaseId !== undefined && outside.length > 0) {
+          throw new CrudError(
+            `--release writes only content, but ${outside.map((field) => `"${field}"`).join(", ")} would change the story outside the release. Leave it out, or run without --release.`,
+          );
+        }
+        if (publish && language !== undefined && !current?.is_folder) {
+          await checkLanguage();
+        }
+        // A write without `content` leaves the content as it is, drift and all.
+        if (changes.content === undefined) {
+          return;
+        }
+        const schemas = await blockSchemas();
+        if (!current?.is_folder) {
+          const before = new Set(blocksWithoutComponent(current?.content, schemas));
+          const unnamed = blocksWithoutComponent(changes.content, schemas).filter(
+            (path) => !before.has(path),
+          );
+          if (unnamed.length > 0) {
+            // A piped line's `content` replaces the story's whole content.
+            throw new CrudError(
+              `The content has a block without "component": ${unnamed.join(", ")}. A record's content replaces the story's whole content, so give every block, with its component.`,
+            );
+          }
+        }
+        // What the story already has doesn't block an edit next to it.
+        const before = new Set(driftIn(current?.content, schemas));
+        const added = driftIn(changes.content, schemas).filter((problem) => !before.has(problem));
+        if (added.length > 0) {
+          throw new CrudError(`The content doesn't fit the space's blocks: ${added.join("; ")}.`);
+        }
+      },
+      pathType: async (parent, key) => {
+        const block = isRecord(parent) ? parent.component : undefined;
+        if (typeof block !== "string") {
+          return undefined;
+        }
+        const type = (await blockSchemas())[block]?.[baseFieldName(key)]?.type;
+        return type === undefined ? undefined : (SET_TYPES[type] ?? "json");
+      },
+      find: async (target, key) => {
+        if (key === "id") {
+          return getIfExists(Number(target));
+        }
+        if (key === "uuid") {
+          return byUuid(target);
+        }
+        if (key === "full_slug") {
+          return bySlug(target);
+        }
+        if (UUID.test(target)) {
+          return byUuid(target);
+        }
         const id = targetId(target);
         if (id === undefined) {
-          const listed = await findListed({ with_slug: target }, bySlug);
-          return listed && get(listed.id);
+          return bySlug(target);
         }
         // Only a top-level slug can be all digits, so look for both.
-        const [byId, listed] = await Promise.all([
-          getIfExists(id),
-          findListed({ with_slug: target }, bySlug),
-        ]);
+        const [byId, listed] = await Promise.all([getIfExists(id), listedBySlug(target)]);
         if (byId && listed && byId.id !== listed.id) {
           throw ambiguousTarget([byId, listed]);
         }

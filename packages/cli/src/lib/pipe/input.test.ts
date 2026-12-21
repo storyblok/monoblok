@@ -1,6 +1,6 @@
-import { Readable } from "node:stream";
+import { PassThrough, Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { MalformedInputError, readRecords } from "./input";
+import { MalformedInputError, readRecords, streamRecords } from "./input";
 
 const stdin = (...chunks: string[]) => Readable.from(chunks);
 
@@ -57,5 +57,50 @@ describe("readRecords", () => {
 
   it("should reject an unterminated object", async () => {
     await expect(readRecords(stdin('{"id":1'))).rejects.toThrow(/record 1/);
+  });
+});
+
+describe("streamRecords", () => {
+  const collect = async (...chunks: string[]) => {
+    const items = [];
+    for await (const item of streamRecords(stdin(...chunks))) {
+      items.push("error" in item ? { line: item.line, error: item.error.message } : item);
+    }
+    return items;
+  };
+
+  it.each([
+    ["nope", "is not a JSON object"],
+    ['{"id":2,}', "is not valid JSON"],
+    ['{"a":"x}', "has a string that never ends"],
+  ])("should end at the malformed record %s", async (record, reason) => {
+    expect(await collect(`{"id":1}\n${record}\n{"id":3}\n`)).toEqual([
+      { line: 1, value: { id: 1 } },
+      { line: 2, error: `Malformed input: record 2 (line 2) ${reason}.` },
+    ]);
+  });
+
+  it("should suggest splitting a JSON array given as the first record", async () => {
+    expect(await collect('[{"id":1}]\n{"id":2}\n')).toEqual([
+      {
+        line: 1,
+        error:
+          "Malformed input: record 1 (line 1) is a JSON array, not one object per record: pipe it through `jq -c '.[]'`.",
+      },
+    ]);
+  });
+
+  it("should read an escaped quote split across chunks", async () => {
+    expect(await collect('{"name":"a\\', '"}"}')).toEqual([{ line: 1, value: { name: 'a"}' } }]);
+  });
+
+  it("should yield a record before the input ends", async () => {
+    const input = new PassThrough();
+    const records = streamRecords(input);
+    input.write('{"id":1}\n');
+
+    expect(await records.next()).toEqual({ done: false, value: { line: 1, value: { id: 1 } } });
+    input.end();
+    expect(await records.next()).toEqual({ done: true, value: undefined });
   });
 });

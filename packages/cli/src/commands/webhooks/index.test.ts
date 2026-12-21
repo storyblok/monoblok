@@ -939,6 +939,20 @@ describe("webhooks command", () => {
       expect(stdoutLines()).toEqual([expect.objectContaining({ name: "test-hook" })]);
     });
 
+    it("should skip an applied line as unchanged on a rerun, not fail it as stale", async () => {
+      const [webhook] = preconditions.hasWebhooks({ name: "deploy", activated: true });
+      const line = asListOutput([{ ...webhook, activated: false }]);
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        preconditions.stdinCarries(line);
+        await run("update", "--space", SPACE, "-");
+      }
+
+      expect(process.exitCode).toBeFalsy();
+      expect(api.writes).toHaveLength(1);
+      expect(stdoutLines().at(-1)).toMatchObject({ action: "skip", _reason: "unchanged" });
+    });
+
     it("should refuse a line read before the webhook last changed, until --force", async () => {
       const [webhook] = preconditions.hasWebhooks({ name: "deploy" });
       const stale = { ...webhook, updated_at: "2020-01-01T00:00:00.000Z", activated: false };

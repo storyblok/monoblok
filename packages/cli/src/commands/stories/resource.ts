@@ -4,11 +4,11 @@ import { getMapiClient } from "../../api";
 import { storyFields } from "../../generated/mapi/resource-fields.gen";
 import { EXIT_CODE_USAGE_ERROR } from "../../utils/error/exit-code";
 import { CrudError, toCrudError, usageError } from "../../lib/crud/errors";
-import type { PathType } from "../../lib/crud/fields";
+import type { PathType, Payload } from "../../lib/crud/fields";
 import { requestBodies } from "../../lib/crud/request";
 import { onceUnlessRejected } from "../../lib/crud/run";
 import { targetId } from "../../lib/crud/target";
-import type { CrudResource, HelpExample, Noun } from "../../lib/crud/types";
+import type { CrudOperations, CrudResource, HelpExample, Noun } from "../../lib/crud/types";
 import { isRecord } from "../../utils/object";
 import type { Component } from "../components/constants";
 import type { Story } from "./constants";
@@ -109,6 +109,24 @@ function parseReleaseId(value: string): number {
   return id;
 }
 
+/** A start page's full slug is its folder's, with a trailing `/`, as the API gives it. */
+function isStartPage(fullSlug: string): boolean {
+  return fullSlug.endsWith("/");
+}
+
+/** `blog/hello` as its last segment and the parent folder's full slug, if it has one. */
+function splitFullSlug(fullSlug: string): { slug: string; parent?: string } {
+  const separator = fullSlug.lastIndexOf("/");
+  return separator === -1
+    ? { slug: fullSlug }
+    : { slug: fullSlug.slice(separator + 1), parent: fullSlug.slice(0, separator) };
+}
+
+/** `parent_id` for a story in a folder; none at the root, or in a folder a dry run would create. */
+function inFolder(parentId: number | null): { parent_id?: number } {
+  return parentId === null ? {} : { parent_id: parentId };
+}
+
 const UPDATE_EXAMPLES: readonly HelpExample[] = [
   {
     description: "Rename a story and change its slug",
@@ -148,6 +166,25 @@ storyblok stories delete --if-unreferenced --yes --space 12345 - < selection.jso
 
 /** Page size of the subtree listing and the reference search, the most the API returns. */
 const PER_PAGE = 100;
+
+const CREATE_EXAMPLES: readonly HelpExample[] = [
+  {
+    description: "Create a story",
+    command: `storyblok stories create blog/hello-world --set content.component=article \\
+  --set content.title="Hello" --space 12345`,
+  },
+  {
+    description: "Create a story and its folders unless it exists, for example in CI",
+    command: `storyblok stories create news/2026/launch --parents --if-not-exists \\
+  --set content.component=article --space 12345`,
+  },
+  {
+    description: "Copy stories to another space, each folder before the stories in it",
+    command: `storyblok stories find --starts-with templates/ --space 111 \\
+  | jq -c -s 'sort_by(.full_slug | split("/") | length)[]' \\
+  | storyblok stories create --parents --space 222 -`,
+  },
+];
 
 const GET_EXAMPLES: readonly HelpExample[] = [
   {
@@ -221,13 +258,40 @@ export const storiesResource: CrudResource<Story> = {
   secretFields: [],
   targetDescription: "ID, uuid, or full slug",
   // ADR-0021: a line the next stories command can read, with its staleness check.
-  resultFields: ["id", "uuid", "full_slug", "name", "updated_at"],
+  // `is_folder`, so a pipe can leave folders out, such as those `create --parents` made.
+  resultFields: ["id", "uuid", "full_slug", "name", "is_folder", "updated_at"],
   lineKeys: ["id", "uuid", "full_slug"],
   targetKey: (target) =>
     UUID.test(target) ? "uuid" : targetId(target) === undefined ? "full_slug" : "id",
   label: (story, taken) =>
     `${story.is_folder ? "folder" : "story"} "${story.full_slug}" (ID ${story.id})${describeTaken(taken)}`,
+  createTarget: {
+    argument: "full-slug",
+    label: "full slug",
+    description: "where the story goes, such as blog/hello-world",
+    lineKey: "full_slug",
+    // ADR-0046: the full slug decides the parent, so a line from another space works, and
+    // whether the story is its folder's start page: a full slug that ends in `/`.
+    fields: ["slug", "parent_id", "is_startpage"],
+    // `group_id` links alternates within the line's own space. The source's publishing times
+    // would show the copy as published before, or as scheduled in the Visual Editor.
+    dropped: ["group_id", "first_published_at", "publish_at", "expire_at"],
+    // The API takes translated slugs only as attributes, and without the source space's IDs.
+    fromLine: (line) =>
+      Array.isArray(line.translated_slugs) && line.translated_slugs_attributes === undefined
+        ? {
+            ...line,
+            translated_slugs_attributes: line.translated_slugs
+              .filter(isRecord)
+              .map(({ lang, slug, name }) => ({ lang, slug, name })),
+          }
+        : line,
+  },
   options: {
+    create: [
+      { flags: "--parents", description: "create missing parent folders" },
+      { flags: "--publish", description: "publish each story this run creates" },
+    ],
     delete: [
       { flags: "--recursive", description: "delete a folder and everything in it" },
       {
@@ -256,7 +320,12 @@ export const storiesResource: CrudResource<Story> = {
   },
   help: {
     docsUrl: STORIES_DOCS_URL,
-    examples: { get: GET_EXAMPLES, update: UPDATE_EXAMPLES, delete: DELETE_EXAMPLES },
+    examples: {
+      get: GET_EXAMPLES,
+      create: CREATE_EXAMPLES,
+      update: UPDATE_EXAMPLES,
+      delete: DELETE_EXAMPLES,
+    },
   },
   connect: ({ spaceId, options = {} }) => {
     const client = getMapiClient();
@@ -266,6 +335,7 @@ export const storiesResource: CrudResource<Story> = {
     const releaseId = typeof options.release === "number" ? options.release : undefined;
     const recursive = options.recursive === true;
     const ifUnreferenced = options.ifUnreferenced === true;
+    const createParents = options.parents === true;
     if (language !== undefined && !publish) {
       throw usageError("--language picks the language to publish: pass --publish with it.");
     }
@@ -363,11 +433,6 @@ export const storiesResource: CrudResource<Story> = {
       return listed && get(listed.id);
     };
 
-    const notAttached = (): never => {
-      // `create` is not attached to `stories` yet.
-      throw new CrudError("This stories command is not available yet.", { unexpected: true });
-    };
-
     /** The stories in a folder, at any depth, as listed: without `content`. */
     const subtree = (folder: Story): Promise<Story[]> =>
       fetchAllPages(
@@ -421,9 +486,81 @@ export const storiesResource: CrudResource<Story> = {
       return false;
     };
 
+    /**
+     * Folder IDs by full slug, kept for the run, with the folders it creates.
+     * `null` for a folder a dry run would create.
+     */
+    const folders = new Map<string, number | null>();
+    /** Stories, not folders, a dry run would create: a later line can't go into one. */
+    const plannedStories = new Set<string>();
+
+    const createStory = async (payload: Payload, query?: { publish: true }): Promise<Story> => {
+      const { data } = await client.stories.create({
+        path,
+        body: { story: storyBodies.create(payload) },
+        query,
+        throwOnError: true,
+      });
+      if (!data.story) {
+        throw new CrudError("The Management API answered without the story.", { unexpected: true });
+      }
+      if (data.story.is_folder) {
+        folders.set(data.story.full_slug, data.story.id);
+      }
+      return data.story;
+    };
+
+    type PlaceRun = Parameters<NonNullable<CrudOperations<Story>["placeAt"]>>[2];
+
+    /** The ID of the folder at `fullSlug`, created with `--parents` when missing. */
+    const parentFolder = async (fullSlug: string, run: PlaceRun): Promise<number | null> => {
+      const known = folders.get(fullSlug);
+      if (known !== undefined) {
+        return known;
+      }
+      if (plannedStories.has(fullSlug)) {
+        throw new CrudError(`The parent "${fullSlug}" is a story, not a folder.`);
+      }
+      const listed = await listedBySlug(fullSlug);
+      if (listed) {
+        if (!listed.is_folder) {
+          throw new CrudError(`The parent "${fullSlug}" is a story, not a folder.`);
+        }
+        folders.set(fullSlug, listed.id);
+        return listed.id;
+      }
+      await run.notFound();
+      if (!createParents) {
+        throw new CrudError(
+          `The parent folder "${fullSlug}" doesn't exist. Pass --parents to create it.`,
+        );
+      }
+      const { slug, parent } = splitFullSlug(fullSlug);
+      const parentId = parent === undefined ? null : await parentFolder(parent, run);
+      const folder = { name: slug, slug, is_folder: true, ...inFolder(parentId) };
+      if (run.dryRun) {
+        folders.set(fullSlug, null);
+        await run.created(fullSlug, folder);
+        return null;
+      }
+      let created: Story;
+      try {
+        created = await createStory(folder);
+      } catch (maybeError) {
+        const error = toCrudError(maybeError);
+        throw new CrudError(`Creating the parent folder "${fullSlug}" failed: ${error.message}`, {
+          status: error.status,
+          details: error.details,
+          stopsBatch: error.stopsBatch,
+          cause: maybeError,
+        });
+      }
+      await run.created(fullSlug, folder, created);
+      return created.id;
+    };
+
     return {
       get,
-      create: notAttached,
       delete: async (story) => {
         await client.stories.delete(story.id, { path, throwOnError: true });
       },
@@ -439,6 +576,70 @@ export const storiesResource: CrudResource<Story> = {
           return { skip: "referenced" };
         }
         return { records: stories };
+      },
+      placeAt: async (target, payload, run) => {
+        const fail = (message: string) =>
+          run.fromFlags ? usageError(message) : new CrudError(message);
+        const startPage = isStartPage(target);
+        const path = startPage ? target.slice(0, -1) : target;
+        if (path.split("/").includes("")) {
+          throw fail(
+            startPage
+              ? "A start page's full slug is its folder's with a trailing /, such as blog/."
+              : "The full slug has an empty segment.",
+          );
+        }
+        // A start page goes into the folder its full slug names. The API gives it the folder's slug.
+        const { slug } = splitFullSlug(path);
+        const parent = startPage ? path : splitFullSlug(path).parent;
+        const placed: Payload = {
+          ...payload,
+          slug,
+          name: payload.name ?? slug,
+          ...(startPage && { is_startpage: true }),
+        };
+        // Before any parent folder is created, so a story that fails here leaves none. One the API
+        // refuses later leaves the folders this run created, each with its result line.
+        if (placed.is_folder !== true && !hasComponent(placed.content)) {
+          throw fail("A story that isn't a folder needs content.component.");
+        }
+        const parentId = parent === undefined ? null : await parentFolder(parent, run);
+        if (run.dryRun && placed.is_folder === true) {
+          folders.set(target, null);
+        } else if (run.dryRun) {
+          plannedStories.add(target);
+        }
+        return { ...placed, ...inFolder(parentId) };
+      },
+      create: async (payload, target, run) => {
+        // A folder has nothing to publish.
+        if (!publish || payload.is_folder === true || target === undefined) {
+          return createStory(payload);
+        }
+        // Looked up first: only a story that wasn't there before can be the one this create saved.
+        const before = run?.absent ? undefined : await listedBySlug(target);
+        try {
+          return await createStory(payload, { publish: true });
+        } catch (maybeError) {
+          const error = toCrudError(maybeError);
+          // A taken slug: another writer's story, created after the lookup, isn't this create's.
+          const slugTaken = error.status === 422 && error.details?.slug !== undefined;
+          if (before || slugTaken || (error.status !== 403 && error.status !== 422)) {
+            throw maybeError;
+          }
+          // A publish refused after the save answers like a refused create.
+          const created = await listedBySlug(target).catch(() => undefined);
+          if (!created) {
+            throw maybeError;
+          }
+          const reason = error.details?.error;
+          // No status: a 403 would stop the run, but the next story can be created.
+          throw new CrudError(
+            `The story was created (ID ${created.id}) but not published${typeof reason === "string" ? `: ${reason}` : "."}`,
+            // As `update` reports a save without a publish.
+            { details: { error: reason, draft_saved: true }, cause: maybeError },
+          );
+        }
       },
       update: async ({ id, updated_at, is_folder }, payload, { force }) => {
         // `updated_at` inside the story: the API refuses the write if the story changed since.
@@ -494,25 +695,25 @@ export const storiesResource: CrudResource<Story> = {
             `--release writes only content, but ${outside.map((field) => `"${field}"`).join(", ")} would change the story outside the release. Leave it out, or run without --release.`,
           );
         }
-        if (publish && language !== undefined && !current?.is_folder) {
+        const isFolder = current?.is_folder ?? changes.is_folder === true;
+        if (publish && language !== undefined && !isFolder) {
           await checkLanguage();
         }
-        // A write without `content` leaves the content as it is, drift and all.
-        if (changes.content === undefined) {
+        // A write without `content` leaves the content as it is, drift and all. A folder's content
+        // is no block: the API fills in `{"component":"root"}` where the space has no default.
+        if (changes.content === undefined || isFolder) {
           return;
         }
         const schemas = await blockSchemas();
-        if (!current?.is_folder) {
-          const before = new Set(blocksWithoutComponent(current?.content, schemas));
-          const unnamed = blocksWithoutComponent(changes.content, schemas).filter(
-            (path) => !before.has(path),
+        const unnamedBefore = new Set(blocksWithoutComponent(current?.content, schemas));
+        const unnamed = blocksWithoutComponent(changes.content, schemas).filter(
+          (path) => !unnamedBefore.has(path),
+        );
+        if (unnamed.length > 0) {
+          // A piped line's `content` replaces the story's whole content.
+          throw new CrudError(
+            `The content has a block without "component": ${unnamed.join(", ")}. A record's content replaces the story's whole content, so give every block, with its component.`,
           );
-          if (unnamed.length > 0) {
-            // A piped line's `content` replaces the story's whole content.
-            throw new CrudError(
-              `The content has a block without "component": ${unnamed.join(", ")}. A record's content replaces the story's whole content, so give every block, with its component.`,
-            );
-          }
         }
         // What the story already has doesn't block an edit next to it.
         const before = new Set(driftIn(current?.content, schemas));
@@ -529,7 +730,7 @@ export const storiesResource: CrudResource<Story> = {
         const type = (await blockSchemas())[block]?.[baseFieldName(key)]?.type;
         return type === undefined ? undefined : (SET_TYPES[type] ?? "json");
       },
-      find: async (target, key) => {
+      find: async (target, key, options) => {
         if (key === "id") {
           return getIfExists(Number(target));
         }
@@ -537,7 +738,7 @@ export const storiesResource: CrudResource<Story> = {
           return byUuid(target);
         }
         if (key === "full_slug") {
-          return bySlug(target);
+          return options?.content === false ? listedBySlug(target) : bySlug(target);
         }
         if (UUID.test(target)) {
           return byUuid(target);

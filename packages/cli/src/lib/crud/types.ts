@@ -91,6 +91,26 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
   label?: (record: T, taken: T[]) => string;
   /** Which line key an argument target names, so a skip line for a missing record names it too. */
   targetKey?: (target: string) => keyof T & string;
+  /**
+   * For a resource whose `create` names where the record goes, such as a
+   * story's full slug: `create` then takes it as its target, a piped line gives
+   * it in `lineKey`, and `--if-not-exists` looks it up with `find`. Needs
+   * `find` and `placeAt`.
+   */
+  createTarget?: {
+    /** The argument in help, such as `full-slug`. */
+    argument: string;
+    /** What the target names, in messages and help, such as "full slug". */
+    label: string;
+    description: string;
+    lineKey: keyof T & string;
+    /** Fields a target decides: a usage error in the flags, dropped from a piped line. */
+    fields: readonly (keyof T & string)[];
+    /** Fields that tie a piped line to its record in its own space: dropped from the line. */
+    dropped?: readonly (keyof T & string)[];
+    /** A piped line's fields as the create takes them, such as read-only ones it can send another way. */
+    fromLine?: (line: Record<string, unknown>) => Record<string, unknown>;
+  };
   /** Flags the resource adds per verb. */
   options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
   /** What `get` shows on a terminal. Defaults to every field. */
@@ -132,7 +152,26 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   list?: () => AsyncIterable<T>;
   /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */
   get?: (id: number) => Promise<T>;
-  create: (payload: Payload) => Promise<T>;
+  /** `target` is the `createTarget` the payload was placed at, for a resource with one. */
+  /** `absent`: the run just looked `target` up and found nothing. */
+  create: (payload: Payload, target?: string, run?: { absent?: boolean }) => Promise<T>;
+  /**
+   * For a resource with `createTarget`: the payload with what `target` decides,
+   * such as a story's slug and parent folder, checked after every other check
+   * of the record. `created` reports each record it creates on the way, such
+   * as a missing parent folder, without a record in a dry run. `notFound` is
+   * called when a lookup finds nothing, to check the space once per run.
+   */
+  placeAt?: (
+    target: string,
+    payload: Payload,
+    run: {
+      dryRun: boolean;
+      fromFlags: boolean;
+      created: (target: string, payload: Payload, record?: T) => Promise<void>;
+      notFound: () => Promise<void>;
+    },
+  ) => Promise<Payload>;
   /**
    * Writes the changed fields of `record`, the record as this run last read it.
    * `force` is for a resource whose API checks the record was not changed since,
@@ -146,9 +185,10 @@ export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
    * none. For a resource too large to list: `update` then fetches each
    * record, and stdin is streamed rather than read in full. `key` is the
    * line field the target comes from, one of `lineKeys`; it is unset for a
-   * target from the command line.
+   * target from the command line. With `content: false`, the record may lack
+   * fields a listing doesn't have, such as a story's `content`.
    */
-  find?: (target: string, key?: string) => Promise<T | undefined>;
+  find?: (target: string, key?: string, options?: { content?: boolean }) => Promise<T | undefined>;
   /**
    * For a resource with `find`: why `update` refuses a line whose `updated_at` isn't `current`'s,
    * when that isn't an edit since the line was read.

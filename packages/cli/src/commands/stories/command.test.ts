@@ -90,6 +90,10 @@ const api = {
   deletes: [] as number[],
   /** In the trash: what the space's deletes removed. */
   trash: [] as FakeStory[],
+  /** Each create as the API received it. */
+  creates: [] as { query: Record<string, string>; story: Record<string, unknown> }[],
+  /** The API saves a created story, then refuses to publish it. */
+  publishRefused: false,
 };
 
 /** A story and every story under it, by `parent_id`, as the API deletes a folder. */
@@ -123,7 +127,48 @@ const spaceError = () =>
     ? undefined
     : HttpResponse.json({ error: "Nope" }, { status: api.spaceStatus });
 
+// Requires a name, a slug free in the space and, for a story, `content.component`;
+// saves before it publishes. Answers as the Management API does.
+const createStory = http.post(`${BASE}/stories`, async ({ request }) => {
+  const error = spaceError();
+  if (error) {
+    return error;
+  }
+  const query = Object.fromEntries(new URL(request.url).searchParams);
+  const { story: body } = (await request.json()) as { story: Record<string, unknown> };
+  api.creates.push({ query, story: body });
+  const parent = api.stories.find((story) => story.id === body.parent_id);
+  // A start page's full slug is its folder's, with a trailing slash.
+  const slug = body.is_startpage ? "" : String(body.slug);
+  const fullSlug = parent ? `${parent.full_slug}/${slug}` : slug;
+  if (!body.name) {
+    return HttpResponse.json({ name: ["can't be blank"] }, { status: 422 });
+  }
+  if (api.stories.some((story) => story.full_slug === fullSlug)) {
+    return HttpResponse.json({ slug: [`Slug \`${fullSlug}\` already taken`] }, { status: 422 });
+  }
+  const content = body.content as Record<string, unknown> | undefined;
+  if (!body.is_folder && !content?.component) {
+    return HttpResponse.json({ error: "Root component can't be empty" }, { status: 422 });
+  }
+  const story = makeStory({
+    name: String(body.name),
+    slug: String(body.slug),
+    full_slug: fullSlug,
+    is_folder: body.is_folder === true,
+    parent_id: parent?.id ?? 0,
+    content: content ?? {},
+    updated_at: "2026-12-04T10:00:00.000Z",
+  });
+  api.stories.push(story);
+  if (query.publish && api.publishRefused) {
+    return HttpResponse.json({ error: "Publishing is not allowed" }, { status: 403 });
+  }
+  return HttpResponse.json({ story }, { status: 201 });
+});
+
 const server = setupServer(
+  createStory,
   http.get(
     BASE,
     () =>
@@ -183,7 +228,10 @@ const server = setupServer(
       ? HttpResponse.json({ story })
       : HttpResponse.json({ error: "Not found" }, { status: 404 });
   }),
-  http.get(`${BASE}/components`, () => HttpResponse.json({ components: COMPONENTS })),
+  http.get(
+    `${BASE}/components`,
+    () => spaceError() ?? HttpResponse.json({ components: COMPONENTS }),
+  ),
   http.delete(`${BASE}/stories/:id`, ({ params }) => {
     const story = api.stories.find((candidate) => candidate.id === Number(params.id));
     if (!story) {
@@ -326,6 +374,8 @@ beforeEach(() => {
   api.writeCount = 0;
   api.deletes = [];
   api.trash = [];
+  api.creates = [];
+  api.publishRefused = false;
   vi.mocked(confirm).mockReset();
   vol.reset();
   vi.mocked(getStdinTarget).mockReturnValue("terminal");
@@ -851,6 +901,7 @@ describe("stories update", () => {
         uuid: same.uuid,
         full_slug: same.full_slug,
         name: same.name,
+        is_folder: false,
         updated_at: same.updated_at,
         action: "skip",
         _skipped: true,
@@ -861,6 +912,7 @@ describe("stories update", () => {
         uuid: changed.uuid,
         full_slug: changed.full_slug,
         name: "New",
+        is_folder: false,
         updated_at: "2026-12-03T10:00:01.000Z",
         action: "update",
       },
@@ -1408,11 +1460,12 @@ describe("stories delete", () => {
       .filter(Boolean)
       .map((line) => JSON.parse(line));
   const deleted = (...stories: FakeStory[]) =>
-    stories.map(({ id, uuid, full_slug, name, updated_at }) => ({
+    stories.map(({ id, uuid, full_slug, name, is_folder, updated_at }) => ({
       id,
       uuid,
       full_slug,
       name,
+      is_folder,
       updated_at,
       action: "delete",
     }));
@@ -1676,6 +1729,7 @@ describe("stories delete", () => {
         uuid: null,
         full_slug: story.full_slug,
         name: null,
+        is_folder: null,
         updated_at: null,
         action: "skip",
         _skipped: true,
@@ -1840,5 +1894,573 @@ describe("stories delete", () => {
     expect(text).toContain("--recursive");
     expect(text).toContain("--if-unreferenced");
     expect(text).toContain("stories/delete");
+  });
+});
+
+describe("stories create", () => {
+  const STORIES = `/v1/spaces/${SPACE}/stories`;
+  const createdStory = () => api.creates.map(({ story }) => story);
+  const resultLines = () =>
+    stdoutText()
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+
+  it("should create a story in the folder its full slug names, printing a line the next command reads", async () => {
+    const [blog] = preconditions.hasStories({ slug: "blog", is_folder: true });
+
+    await run(
+      "create",
+      "blog/hello",
+      "--space",
+      SPACE,
+      "--set",
+      "content.component=page",
+      "--set",
+      "content.title=Hi",
+    );
+
+    expect(process.exitCode).toBeFalsy();
+    expect(createdStory()).toEqual([
+      {
+        name: "hello",
+        slug: "hello",
+        parent_id: blog.id,
+        content: { component: "page", title: "Hi" },
+      },
+    ]);
+    const created = api.stories.at(-1);
+    expect(resultLines()).toEqual([
+      {
+        id: created?.id,
+        uuid: created?.uuid,
+        full_slug: "blog/hello",
+        name: "hello",
+        is_folder: false,
+        updated_at: created?.updated_at,
+        action: "create",
+      },
+    ]);
+    expect(api.requests).toEqual([
+      `/v1/spaces/${SPACE}/components`,
+      `${STORIES}?with_slug=blog`,
+      STORIES,
+    ]);
+  });
+
+  it("should create a folder at the root, with the name given", async () => {
+    await run("create", "blog", "--space", SPACE, "--set", "is_folder=true", "--set", "name=Blog");
+
+    expect(createdStory()).toEqual([{ name: "Blog", slug: "blog", is_folder: true }]);
+    expect(resultLines()).toEqual([
+      expect.objectContaining({ full_slug: "blog", action: "create" }),
+    ]);
+  });
+
+  it("should fail with exit 1 and name a missing parent folder, creating nothing", async () => {
+    await run("create", "blog/hello", "--space", SPACE, "--set", "content.component=page");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: 'The parent folder "blog" doesn\'t exist. Pass --parents to create it.',
+      }),
+    ]);
+    expect(api.creates).toEqual([]);
+  });
+
+  it("should fail when the parent is a story, not a folder", async () => {
+    preconditions.hasStories({ slug: "blog" });
+
+    await run("create", "blog/hello", "--space", SPACE, "--set", "content.component=page");
+
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: 'The parent "blog" is a story, not a folder.' }),
+    ]);
+    expect(api.creates).toEqual([]);
+  });
+
+  it("should create two missing levels of folders with --parents, each with its own result line", async () => {
+    await run(
+      "create",
+      "news/2026/launch",
+      "--space",
+      SPACE,
+      "--parents",
+      "--set",
+      "content.component=page",
+    );
+
+    expect(process.exitCode).toBeFalsy();
+    const [news, year] = api.stories;
+    expect(createdStory()).toEqual([
+      { name: "news", slug: "news", is_folder: true },
+      { name: "2026", slug: "2026", is_folder: true, parent_id: news.id },
+      { name: "launch", slug: "launch", parent_id: year.id, content: { component: "page" } },
+    ]);
+    expect(resultLines().map(({ full_slug, action }) => ({ full_slug, action }))).toEqual([
+      { full_slug: "news", action: "create" },
+      { full_slug: "news/2026", action: "create" },
+      { full_slug: "news/2026/launch", action: "create" },
+    ]);
+    expect(getReport("storyblok-stories-create-", SPACE)?.summary).toMatchObject({
+      // One record in, three created: the total counts result lines, as for a folder's delete.
+      createResults: { total: 3, succeeded: 3 },
+    });
+  });
+
+  it("should look up and create a parent folder once per run, reusing it for later lines", async () => {
+    preconditions.stdinCarriesStories(
+      { full_slug: "blog/a", content: { component: "page" } },
+      { full_slug: "blog/b", content: { component: "page" } },
+    );
+
+    await run("create", "--space", SPACE, "--parents", "-");
+
+    expect(api.requests.filter((request) => request === `${STORIES}?with_slug=blog`)).toHaveLength(
+      1,
+    );
+    expect(createdStory().filter((story) => story.is_folder)).toHaveLength(1);
+    expect(resultLines().map(({ full_slug }) => full_slug)).toEqual(["blog", "blog/a", "blog/b"]);
+  });
+
+  it("should reuse a folder an earlier line of the run created", async () => {
+    preconditions.stdinCarriesStories(
+      { full_slug: "blog", is_folder: true },
+      { full_slug: "blog/a", content: { component: "page" } },
+    );
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(api.requests.filter((request) => request.includes("with_slug"))).toEqual([]);
+    expect(createdStory()[1]).toMatchObject({ parent_id: api.stories[0].id });
+  });
+
+  it("should create nothing when the content doesn't fit the space's blocks, naming the field", async () => {
+    preconditions.hasStories({ slug: "blog", is_folder: true });
+
+    await run(
+      "create",
+      "blog/new/hello",
+      "--space",
+      SPACE,
+      "--parents",
+      "--set",
+      "content.component=page",
+      "--set",
+      "content.subtitle=Hi",
+    );
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: `The content doesn't fit the space's blocks: "page" has no field "subtitle".`,
+      }),
+    ]);
+    expect(api.creates).toEqual([]);
+  });
+
+  it("should create lines from another space where their full slugs say, without their IDs or parent", async () => {
+    const [docs] = preconditions.hasStories({ id: 50, slug: "docs", is_folder: true });
+    preconditions.stdinCarriesStories({
+      ...makeStory({ id: 900, slug: "intro", full_slug: "docs/intro", parent_id: 899 }),
+      name: "Intro",
+      _source: "other space",
+      created_at: "2026-11-01T10:00:00.000Z",
+    });
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(createdStory()).toEqual([
+      {
+        name: "Intro",
+        slug: "intro",
+        is_folder: false,
+        parent_id: docs.id,
+        content: { _uid: "uid-900", component: "page", title: "Hello" },
+      },
+    ]);
+    expect(resultLines()[0]).toMatchObject({ full_slug: "docs/intro", action: "create" });
+    expect(resultLines()[0].id).not.toBe(900);
+  });
+
+  it("should fail an existing full slug with the API's error, and skip it as exists with --if-not-exists", async () => {
+    const [existing] = preconditions.hasStories({ slug: "home", name: "Home" });
+    const args = ["create", "home", "--space", SPACE, "--set", "content.component=page"];
+
+    await run(...args);
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ status: 422, details: { slug: ["Slug `home` already taken"] } }),
+    ]);
+    expect(api.stories).toEqual([existing]);
+
+    process.exitCode = undefined;
+    stdoutWrites.length = 0;
+    await run(...args, "--if-not-exists");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(resultLines()).toEqual([
+      {
+        id: existing.id,
+        uuid: existing.uuid,
+        full_slug: "home",
+        name: "Home",
+        is_folder: false,
+        updated_at: existing.updated_at,
+        action: "skip",
+        _skipped: true,
+        _reason: "exists",
+      },
+    ]);
+    expect(api.creates).toHaveLength(1);
+  });
+
+  it("should show each story's fields in _diff on a dry run, creating nothing", async () => {
+    preconditions.hasStories({ slug: "home" });
+    preconditions.stdinCarriesStories(
+      { full_slug: "news/launch", content: { component: "page", title: "Launch" } },
+      { full_slug: "home", content: { component: "page" } },
+    );
+
+    await run("create", "--space", SPACE, "--parents", "--dry-run", "-");
+
+    expect(api.creates).toEqual([]);
+    expect(resultLines()).toEqual([
+      {
+        id: null,
+        uuid: null,
+        full_slug: "news",
+        name: "news",
+        is_folder: true,
+        updated_at: null,
+        action: "create",
+        _diff: {
+          name: { from: null, to: "news" },
+          slug: { from: null, to: "news" },
+          is_folder: { from: null, to: true },
+        },
+        _dry_run: true,
+      },
+      expect.objectContaining({
+        id: null,
+        full_slug: "news/launch",
+        _diff: {
+          name: { from: null, to: "launch" },
+          slug: { from: null, to: "launch" },
+          content: { from: null, to: { component: "page", title: "Launch" } },
+        },
+      }),
+    ]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: "A story with this full slug exists." }),
+    ]);
+  });
+
+  it("should publish a story it creates, but not a folder", async () => {
+    await run("create", "blog", "--space", SPACE, "--set", "is_folder=true", "--publish");
+    await run("create", "home", "--space", SPACE, "--set", "content.component=page", "--publish");
+
+    expect(api.creates.map(({ query }) => query)).toEqual([{}, { publish: "true" }]);
+  });
+
+  it("should go on after a story that was created but not published", async () => {
+    api.publishRefused = true;
+    preconditions.stdinCarriesStories(
+      { full_slug: "a", content: { component: "page" } },
+      { full_slug: "b", content: { component: "page" } },
+    );
+
+    await run("create", "--space", SPACE, "--publish", "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(api.creates).toHaveLength(2);
+    const [a] = api.stories;
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: `The story was created (ID ${a.id}) but not published: Publishing is not allowed`,
+        details: { error: "Publishing is not allowed", draft_saved: true },
+      }),
+      expect.objectContaining({ line: 2 }),
+    ]);
+  });
+
+  it.each([
+    [["--set", "slug=other"], '"slug" comes from the full slug. Leave it out.'],
+    [["--data", '{"parent_id":1}'], '"parent_id" comes from the full slug. Leave it out.'],
+    [[], "A story that isn't a folder needs content.component."],
+  ])("should fail with exit 2 on %j, creating nothing", async (flags, error) => {
+    await run("create", "home", "--space", SPACE, ...flags);
+
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([expect.objectContaining({ error })]);
+    expect(api.creates).toEqual([]);
+  });
+
+  it("should exit 2 without a target", async () => {
+    await run("create", "--space", SPACE, "--set", "is_folder=true");
+
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: "Pass the full slug of the story to create, or `-` to read stories from stdin.",
+      }),
+    ]);
+  });
+
+  it("should fail a piped line without a full slug", async () => {
+    preconditions.stdinCarriesStories({ slug: "hello", content: { component: "page" } });
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: "The record has no full_slug.", line: 1 }),
+    ]);
+  });
+
+  it("should report the API's error for a taken full slug under --publish, not a created story", async () => {
+    preconditions.hasStories({ slug: "home" });
+
+    await run("create", "home", "--space", SPACE, "--set", "content.component=page", "--publish");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ status: 422, details: { slug: ["Slug `home` already taken"] } }),
+    ]);
+  });
+
+  it("should create a folder's start page from a full slug ending in a slash, with the folder's slug", async () => {
+    const [blog] = preconditions.hasStories({ slug: "blog", is_folder: true });
+    preconditions.stdinCarriesStories({
+      ...makeStory({ slug: "home", full_slug: "blog/", parent_id: 899 }),
+      is_startpage: true,
+    });
+    await run("create", "--space", SPACE, "-");
+    await run("create", "blog/", "--space", SPACE, "--set", "content.component=page");
+
+    expect(createdStory()).toEqual([
+      expect.objectContaining({ slug: "blog", is_startpage: true, parent_id: blog.id }),
+      {
+        name: "blog",
+        slug: "blog",
+        is_startpage: true,
+        parent_id: blog.id,
+        content: { component: "page" },
+      },
+    ]);
+    expect(resultLines()[0]).toMatchObject({ full_slug: "blog/", action: "create" });
+  });
+
+  it("should fail with exit 2 on is_startpage in the flags, and leave it out of a line", async () => {
+    preconditions.hasStories({ slug: "blog", is_folder: true });
+    const flags = ["--set", "content.component=page"];
+
+    await run("create", "blog/hello", "--space", SPACE, ...flags, "--set", "is_startpage=true");
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: '"is_startpage" comes from the full slug. Leave it out.' }),
+    ]);
+
+    process.exitCode = undefined;
+    preconditions.stdinCarriesStories({
+      full_slug: "blog/hello",
+      is_startpage: true,
+      content: { component: "page" },
+    });
+    await run("create", "--space", SPACE, "-");
+    expect(process.exitCode).toBeFalsy();
+    expect(createdStory()).toEqual([expect.not.objectContaining({ is_startpage: true })]);
+    expect(api.stories.at(-1)?.full_slug).toBe("blog/hello");
+  });
+
+  it("should drop group_id from a piped line, which links alternates in its own space", async () => {
+    preconditions.stdinCarriesStories({
+      full_slug: "home",
+      group_id: "11111111-2222-4333-8444-555555555555",
+      content: { component: "page" },
+    });
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(createdStory()).toEqual([
+      { name: "home", slug: "home", content: { component: "page" } },
+    ]);
+  });
+
+  it("should see on a dry run what earlier lines would create, failing where the real run would", async () => {
+    preconditions.stdinCarriesStories(
+      { full_slug: "a", content: { component: "page" } },
+      { full_slug: "a", content: { component: "page" } },
+      { full_slug: "a/b", content: { component: "page" } },
+    );
+
+    await run("create", "--space", SPACE, "--parents", "--dry-run", "-");
+
+    expect(resultLines().map(({ full_slug }) => full_slug)).toEqual(["a"]);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: "An earlier line of this dry run creates a story with this full slug.",
+        line: 2,
+      }),
+      expect.objectContaining({ error: 'The parent "a" is a story, not a folder.', line: 3 }),
+    ]);
+  });
+
+  it("should stop the run once when the space is missing, also without a lookup", async () => {
+    preconditions.spaceAnswers(404);
+    preconditions.stdinCarriesStories(
+      { full_slug: "a", content: { component: "page" } },
+      { full_slug: "b", content: { component: "page" } },
+    );
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: "No space has this ID, or the access token cannot see it.",
+        status: 404,
+      }),
+    ]);
+    expect(getReport("storyblok-stories-create-", SPACE)?.summary).toMatchObject({
+      createResults: { total: 1, failed: 1 },
+    });
+  });
+
+  it("should name the parent folder whose creation failed", async () => {
+    server.use(
+      http.post(`${BASE}/stories`, () =>
+        HttpResponse.json({ error: "Stories limit reached" }, { status: 422 }),
+      ),
+    );
+
+    await run(
+      "create",
+      "news/launch",
+      "--space",
+      SPACE,
+      "--parents",
+      "--set",
+      "content.component=page",
+    );
+
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error: expect.stringMatching(/^Creating the parent folder "news" failed: /),
+        status: 422,
+      }),
+    ]);
+  });
+
+  it("should report another writer's story at the full slug as the API's error under --publish", async () => {
+    server.use(
+      http.post(`${BASE}/stories`, () => {
+        // Someone else creates the story between the lookup and this create.
+        api.stories.push(makeStory({ slug: "home" }));
+        return HttpResponse.json({ slug: ["Slug `home` already taken"] }, { status: 422 });
+      }),
+    );
+
+    await run("create", "home", "--space", SPACE, "--set", "content.component=page", "--publish");
+
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ status: 422, details: { slug: ["Slug `home` already taken"] } }),
+    ]);
+  });
+
+  it("should copy a folder whose content the API filled in, without a block check", async () => {
+    preconditions.stdinCarriesStories({
+      full_slug: "docs",
+      is_folder: true,
+      content: { component: "root", body: [] },
+    });
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(createdStory()).toEqual([expect.objectContaining({ slug: "docs", is_folder: true })]);
+  });
+
+  it("should look up an existing full slug with one request under --if-not-exists", async () => {
+    preconditions.hasStories({ slug: "home" });
+
+    await run(
+      "create",
+      "home",
+      "--space",
+      SPACE,
+      "--set",
+      "content.component=page",
+      "--if-not-exists",
+    );
+    await run(
+      "create",
+      "about",
+      "--space",
+      SPACE,
+      "--set",
+      "content.component=page",
+      "--if-not-exists",
+      "--publish",
+    );
+
+    expect(api.requests.filter((request) => request.startsWith(STORIES))).toEqual([
+      `${STORIES}?with_slug=home`,
+      `${STORIES}?with_slug=about`,
+      `${STORIES}?publish=true`,
+    ]);
+  });
+
+  it("should leave out a line's publishing times, and send its translated slugs without IDs", async () => {
+    preconditions.stdinCarriesStories({
+      full_slug: "home",
+      content: { component: "page" },
+      first_published_at: "2026-01-01T10:00:00.000Z",
+      publish_at: "2027-01-15T10:00:00.000Z",
+      expire_at: null,
+      translated_slugs: [{ id: 5, lang: "de", slug: "start", name: "Start", published: true }],
+    });
+
+    await run("create", "--space", SPACE, "-");
+
+    expect(createdStory()).toEqual([
+      {
+        name: "home",
+        slug: "home",
+        content: { component: "page" },
+        translated_slugs_attributes: [{ lang: "de", slug: "start", name: "Start" }],
+      },
+    ]);
+  });
+
+  it("should type a value by the block that a later --set gives", async () => {
+    await run(
+      "create",
+      "home",
+      "--space",
+      SPACE,
+      "--set",
+      "content.featured=false",
+      "--set",
+      "content.component=page",
+    );
+
+    expect(createdStory()[0].content).toEqual({ featured: false, component: "page" });
+  });
+
+  it("should show examples and the docs page in the help of create", async () => {
+    await run("create", "--help").catch(() => {});
+
+    expect(stdoutText()).toMatchSnapshot();
+    expect(
+      stdoutText()
+        .split("\n")
+        .filter((line) => line.length > 80),
+    ).toEqual([]);
   });
 });

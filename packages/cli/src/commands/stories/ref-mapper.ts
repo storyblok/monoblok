@@ -237,12 +237,6 @@ const mapOptionValue = (
 };
 
 /**
- * Single option field reference mapper.
- */
-const optionFieldRefMapper: RefMapper = (data, { schema, maps }) =>
-  mapOptionValue(data, schema, maps) as any;
-
-/**
  * Options field reference mapper.
  */
 const optionsFieldRefMapper: RefMapper = (data, { schema, maps }) => {
@@ -252,6 +246,15 @@ const optionsFieldRefMapper: RefMapper = (data, { schema, maps }) => {
 
   return data.map((d: any) => mapOptionValue(d, schema, maps)) as any;
 };
+
+/**
+ * Single option field reference mapper. Real spaces hold single option values
+ * as arrays too, e.g. `["<uuid>"]` in a field with `max_options`.
+ */
+const optionFieldRefMapper: RefMapper = (data, options) =>
+  Array.isArray(data)
+    ? optionsFieldRefMapper(data, options)
+    : (mapOptionValue(data, options.schema, options.maps) as any);
 
 const fieldRefMappers = {
   asset: assetFieldRefMapper,

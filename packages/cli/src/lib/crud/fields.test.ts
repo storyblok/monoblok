@@ -256,6 +256,6 @@ describe("applyPaths", () => {
         parseFlagPatch(fields, flags({ set: ["config.price=1e3"] })).paths,
         async () => "numeric string",
       ),
-    ).rejects.toThrow(/takes a number/);
+    ).rejects.toThrow(/takes a decimal number/);
   });
 });

@@ -12,6 +12,16 @@ import type { SecretScrubber } from "./redact";
 import type { ResultLine } from "../pipe";
 import type { CrudOperations, Noun } from "./types";
 
+/** `load` run once and its promise kept, unless it rejects: one failed request doesn't fail every later record. */
+export function onceUnlessRejected<T>(load: () => Promise<T>): () => Promise<T> {
+  let promise: Promise<T> | undefined;
+  return () =>
+    (promise ??= load().catch((error: unknown) => {
+      promise = undefined;
+      throw error;
+    }));
+}
+
 /** Writes values to stdout, as JSONL or a table, and waits for a slow reader. */
 export type ResultWriter<T> = {
   write: (value: T) => Promise<void>;

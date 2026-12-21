@@ -41,7 +41,7 @@ export type FlagPatch = {
   data?: Payload;
   /** `--set` and `--unset`, each replacing its field. */
   assignments: Payload;
-  /** `--set` and `--unset` of paths, applied last, in order. */
+  /** `--set` and `--unset` of paths, applied after `assignments`; see {@link applyPaths}. */
   paths: readonly PathAssignment[];
 };
 
@@ -95,7 +95,7 @@ function assertNullable(fields: ResourceFields, field: string, flag: string): vo
   throw usageError(`${flag}: "${field}" cannot be cleared. ${clearableFields(fields)}`);
 }
 
-/** Digits with an optional sign and decimal point, as a number a string holds. */
+/** A decimal number, as the Visual Editor stores one in a string: `10`, `-0.5`, `.5`. */
 const NUMERIC = /^-?(\d+(\.\d*)?|\.\d+)$/;
 
 /** Coerces a `--set` value. Errors never repeat the value. */
@@ -117,7 +117,7 @@ function coerce(field: string, type: PathType, value: string): unknown {
     }
     case "numeric string":
       if (!NUMERIC.test(value)) {
-        throw usageError(`--set: "${field}" takes a number.`);
+        throw usageError(`--set: "${field}" takes a decimal number, such as 10 or -0.5.`);
       }
       return value;
     case "string[]":
@@ -264,7 +264,10 @@ function indexIn(container: Payload | unknown[], segment: string): number | unde
  * Applies `--set` and `--unset` paths to a composed record. Every path names a
  * place in the record as it is before any of them applies, so removals from one
  * array don't shift each other. The value of a `--set` path gets the type
- * `typeAt` gives for it, a string by default. A path the record does not have
+ * `typeAt` gives for it once every path applied, so a later path that changes
+ * a block's `component` types the fields set before it. Without a type, a
+ * path that holds an object or an array takes JSON, and any other a string.
+ * A path the record does not have
  * fails the record: every segment but the last must exist, and in an array,
  * the last one too.
  */
@@ -282,6 +285,17 @@ export async function applyPaths(
     composed[field] = structuredClone(composed[field]);
   }
   const removals: { parent: Payload | unknown[]; key: string }[] = [];
+  const sets: { parent: Payload | unknown[]; key: string; name: string; value: string }[] = [];
+  const typeOf = async (parent: Payload | unknown[], key: string): Promise<PathType> =>
+    (await typeAt(parent, key)) ??
+    (isContainer(Array.isArray(parent) ? parent[Number(key)] : parent[key]) ? "json" : "string");
+  const assign = (parent: Payload | unknown[], key: string, typed: unknown) => {
+    if (Array.isArray(parent)) {
+      parent[Number(key)] = typed;
+    } else {
+      parent[key] = typed;
+    }
+  };
   for (const { name, field, path, value } of paths) {
     const flag = value === undefined ? "--unset" : "--set";
     const missing = () => new CrudError(`${flag}: the record has no "${name}".`);
@@ -304,12 +318,23 @@ export async function applyPaths(
       removals.push({ parent, key });
       continue;
     }
-    const type = (await typeAt(parent, key)) ?? "string";
-    const typed = coerce(name, type, value);
-    if (Array.isArray(parent)) {
-      parent[Number(key)] = typed;
-    } else {
-      parent[key] = typed;
+    const type = await typeOf(parent, key);
+    // Typed now for the paths inside it, and again below, once the block is final.
+    let typed: unknown = value;
+    try {
+      typed = coerce(name, type, value);
+    } catch {
+      // A later `component` path may give the field another type.
+    }
+    assign(parent, key, typed);
+    sets.push({ parent, key, name, value });
+  }
+  for (const { parent, key, name, value } of sets) {
+    const type = await typeOf(parent, key);
+    const current = Array.isArray(parent) ? parent[Number(key)] : parent[key];
+    // A JSON value stays as it is: a later path may have changed something inside it.
+    if (type !== "json" || typeof current === "string") {
+      assign(parent, key, coerce(name, type, value));
     }
   }
   // The highest index first, so a removal never moves an element another one names.

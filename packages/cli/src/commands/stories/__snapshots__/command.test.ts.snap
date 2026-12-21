@@ -107,8 +107,9 @@ Options:
   -h, --help           Display help for command
 
 Examples:
-  # Rename a story
-  storyblok stories update home --set name="Home" --set slug=home --space 12345
+  # Rename a story and change its slug
+  storyblok stories update about --set name="About us" --set slug=about-us \\
+    --space 12345
 
   # Change content fields and publish
   storyblok stories update home --set content.title="Welcome" \\

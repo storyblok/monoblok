@@ -39,6 +39,8 @@ interface FakeStory {
     unpublished_changes: boolean;
   }[];
   release_ids?: number[];
+  tag_list?: string[];
+  publish_at?: string | null;
   updated_at: string;
 }
 
@@ -91,7 +93,10 @@ const COMPONENTS = [
       legacy: { type: "text" },
     },
   },
-  { name: "teaser", schema: { headline: { type: "text" }, count: { type: "number" } } },
+  {
+    name: "teaser",
+    schema: { headline: { type: "text" }, count: { type: "number" }, featured: { type: "text" } },
+  },
 ];
 
 const spaceError = () =>
@@ -102,7 +107,18 @@ const spaceError = () =>
 const server = setupServer(
   http.get(
     BASE,
-    () => spaceError() ?? HttpResponse.json({ space: { id: Number(SPACE), name: "QA" } }),
+    () =>
+      spaceError() ??
+      HttpResponse.json({
+        space: {
+          id: Number(SPACE),
+          name: "QA",
+          languages: [
+            { code: "de", name: "German" },
+            { code: "fr", name: "French" },
+          ],
+        },
+      }),
   ),
   http.get(`${BASE}/stories`, ({ request }) => {
     const error = spaceError();
@@ -560,7 +576,9 @@ describe("stories update", () => {
 
     expect(process.exitCode).toBe(2);
     expect(stderrErrors()).toEqual([
-      expect.objectContaining({ error: '--set: "content.price" takes a number.' }),
+      expect.objectContaining({
+        error: '--set: "content.price" takes a decimal number, such as 10 or -0.5.',
+      }),
     ]);
     expect(api.writes).toEqual([]);
   });
@@ -1086,6 +1104,198 @@ describe("stories update", () => {
 
     expect(process.exitCode).toBe(2);
     expect(api.requests).toEqual([]);
+  });
+
+  it("should not publish a folder, which would publish every story in it, but a story in the same run", async () => {
+    const [folder, story] = preconditions.hasStories(
+      { slug: "blog", is_folder: true },
+      { slug: "a", full_slug: "blog/a" },
+    );
+    preconditions.stdinCarriesStories({ id: folder.id, name: "Blog" }, { id: story.id, name: "A" });
+
+    await run("update", "--space", SPACE, "--publish", "--language", "de", "-");
+
+    expect(process.exitCode).toBeFalsy();
+    expect(api.writes.map(({ query }) => query)).toEqual([{}, { publish: "true", lang: "de" }]);
+  });
+
+  it.each([
+    [
+      "a line with only some content keys",
+      [],
+      (story: FakeStory) => ({ id: story.id, content: { title: "New" } }),
+    ],
+    ["--unset content.component", ["--unset", "content.component"], undefined],
+    ["a block without component", ["--set", 'content.body=[{"headline":"x"}]'], undefined],
+  ])(
+    "should fail %s, which would leave a block the Visual Editor can't show",
+    async (_name, flags, line) => {
+      const [story] = preconditions.hasStories({});
+      if (line) {
+        preconditions.stdinCarriesStories(line(story));
+      }
+
+      await run("update", line ? "-" : String(story.id), "--space", SPACE, ...flags);
+
+      expect(process.exitCode).toBe(1);
+      expect(stderrErrors()).toEqual([
+        expect.objectContaining({ error: expect.stringContaining('a block without "component"') }),
+      ]);
+      expect(api.writes).toEqual([]);
+    },
+  );
+
+  it("should write a block given as JSON at a position in a list of blocks", async () => {
+    const [story] = preconditions.hasStories({
+      content: { _uid: "u", component: "page", body: [{ _uid: "b", component: "teaser" }] },
+    });
+
+    await run(
+      "update",
+      String(story.id),
+      "--space",
+      SPACE,
+      "--set",
+      'content.body.0={"_uid":"b","component":"teaser","headline":"Hi"}',
+    );
+
+    expect(writtenStory()[0].content).toEqual({
+      _uid: "u",
+      component: "page",
+      body: [{ _uid: "b", component: "teaser", headline: "Hi" }],
+    });
+  });
+
+  it("should type a value by the block that a later --set gives", async () => {
+    const [story] = preconditions.hasStories({ content: { _uid: "u", component: "teaser" } });
+
+    await run(
+      "update",
+      String(story.id),
+      "--space",
+      SPACE,
+      "--set",
+      "content.featured=false",
+      "--set",
+      "content.component=page",
+    );
+
+    expect(writtenStory()[0].content).toEqual({ _uid: "u", component: "page", featured: false });
+  });
+
+  it("should fail with exit 1 only the piped story whose block types a value differently", async () => {
+    const [page, teaser] = preconditions.hasStories(
+      {},
+      { content: { _uid: "t", component: "teaser" } },
+    );
+    preconditions.stdinCarriesStories({ id: page.id }, { id: teaser.id });
+
+    await run("update", "--space", SPACE, "--set", "content.featured=yes", "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: '--set: "content.featured" takes true or false.', line: 1 }),
+    ]);
+    expect(api.writes.map(({ id }) => id)).toEqual([teaser.id]);
+  });
+
+  it("should stop at a release the space doesn't have, with the API's message", async () => {
+    const message = "The selected release could not be found or has already been deployed.";
+    server.use(
+      http.get(`${BASE}/stories/:id`, ({ request }) =>
+        new URL(request.url).searchParams.has("release_id")
+          ? HttpResponse.json({ error: message }, { status: 404 })
+          : undefined,
+      ),
+    );
+    const [a, b] = preconditions.hasStories({}, {});
+    preconditions.stdinCarriesStories({ id: a.id }, { id: b.id });
+
+    await run("update", "--space", SPACE, "--release", "9", "--set", "content.title=X", "-");
+
+    expect(process.exitCode).toBe(1);
+    expect(stderrErrors()).toEqual([expect.objectContaining({ error: message })]);
+    expect(api.writes).toEqual([]);
+  });
+
+  it("should list the blocks again after a failed listing, so one failure fails one story", async () => {
+    let listings = 0;
+    server.use(
+      http.get(`${BASE}/components`, () => {
+        listings += 1;
+        return listings === 1
+          ? HttpResponse.json({ error: "Oops" }, { status: 500 })
+          : HttpResponse.json({ components: COMPONENTS });
+      }),
+    );
+    const [a, b] = preconditions.hasStories({}, {});
+    preconditions.stdinCarriesStories({ id: a.id }, { id: b.id });
+
+    await run("update", "--space", SPACE, "--set", "content.title=X", "-");
+
+    expect(stderrErrors()).toEqual([expect.objectContaining({ line: 1 })]);
+    expect(api.writes.map(({ id }) => id)).toEqual([b.id]);
+  });
+
+  it("should fail --language with a code the space doesn't have, before any write", async () => {
+    const [a, b] = preconditions.hasStories({}, {});
+    preconditions.stdinCarriesStories({ id: a.id, name: "A" }, { id: b.id, name: "B" });
+
+    await run("update", "--space", SPACE, "--publish", "--language", "de, xx", "-");
+
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({ error: expect.stringContaining('the space has no language "xx"') }),
+    ]);
+    expect(api.writes).toEqual([]);
+  });
+
+  it("should publish [default] and codes given with spaces around them", async () => {
+    const [story] = preconditions.hasStories({});
+
+    await run(
+      "update",
+      String(story.id),
+      "--space",
+      SPACE,
+      "--set",
+      "name=X",
+      "--publish",
+      "--language",
+      "fr, [default]",
+    );
+
+    expect(process.exitCode).toBeFalsy();
+    expect(api.writes[0].query).toEqual({ publish: "true", lang: "fr,[default]" });
+  });
+
+  it("should skip a line whose tags are in another order and whose times lack milliseconds", async () => {
+    const [story] = preconditions.hasStories({
+      tag_list: ["a", "b"],
+      publish_at: "2027-01-15T10:00:00.000Z",
+    });
+    preconditions.stdinCarriesStories({
+      id: story.id,
+      tag_list: ["b", "a"],
+      publish_at: "2027-01-15T10:00:00Z",
+    });
+
+    await run("update", "--space", SPACE, "-");
+
+    expect(api.writes).toEqual([]);
+    expect(resultLines()).toEqual([expect.objectContaining({ _reason: "unchanged" })]);
+  });
+
+  it("should say that --publish publishes only a changed story, when nothing is to change", async () => {
+    await run("update", "home", "--space", SPACE, "--publish");
+
+    expect(process.exitCode).toBe(2);
+    expect(stderrErrors()).toEqual([
+      expect.objectContaining({
+        error:
+          "Nothing to update: pass --set, --unset, or --data. --publish publishes only a story that this command changes.",
+      }),
+    ]);
   });
 
   it("should show examples and the docs page in the help of update", async () => {

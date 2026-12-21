@@ -28,7 +28,7 @@ import { getStdinTarget } from "../ui/stream-target";
 import { assertCanConfirm, confirmWrite } from "./confirm";
 import { CrudError, reportError, toCrudError, usageError } from "./errors";
 import { applyPaths, composePayload, missingRequired, parseFlagPatch } from "./fields";
-import type { FlagPatch, Payload } from "./fields";
+import type { FieldType, FlagPatch, Payload, ResourceFields } from "./fields";
 import {
   RedactedOption,
   redactedData,
@@ -37,7 +37,7 @@ import {
   SecretScrubber,
   stripSecrets,
 } from "./redact";
-import { announce, runBatch } from "./run";
+import { announce, onceUnlessRejected, runBatch } from "./run";
 import type { BatchContext, BatchItem } from "./run";
 import {
   ambiguousName,
@@ -121,8 +121,7 @@ function lookUpOnce<T extends ResourceRecord>(operations: CrudOperations<T>): Cr
   }
   const lookups = Object.entries(operations.allowedValues).map(
     ([field, lookup]): [string, () => Promise<string[]>] => {
-      let values: Promise<string[]> | undefined;
-      return [field, () => (values ??= lookup())];
+      return [field, onceUnlessRejected(lookup)];
     },
   );
   return { ...operations, allowedValues: Object.fromEntries(lookups) };
@@ -399,9 +398,24 @@ function assertFresh(
 
 const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? null);
 
-function changedFields(desired: Payload, server: Payload): Payload {
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})$/;
+
+/** Whether a write would leave the field as it is: a list in another order, or a time without milliseconds, is the same. */
+function sameFieldValue(type: FieldType | undefined, a: unknown, b: unknown): boolean {
+  if (type === "string[]" && Array.isArray(a) && Array.isArray(b)) {
+    return sameValue([...a].sort(), [...b].sort());
+  }
+  if (typeof a === "string" && typeof b === "string" && DATE_TIME.test(a) && DATE_TIME.test(b)) {
+    return Date.parse(a) === Date.parse(b);
+  }
+  return sameValue(a, b);
+}
+
+function changedFields(fields: ResourceFields, desired: Payload, server: Payload): Payload {
   return Object.fromEntries(
-    Object.entries(desired).filter(([field, value]) => !sameValue(value, server[field])),
+    Object.entries(desired).filter(
+      ([field, value]) => !sameFieldValue(fields.writable[field]?.type, value, server[field]),
+    ),
   );
 }
 
@@ -452,11 +466,19 @@ async function compose<T extends ResourceRecord>(
   patch: FlagPatch,
   base?: Payload,
 ): Promise<Payload> {
-  return applyPaths(
-    composePayload(resource.fields, line, patch, base),
-    patch.paths,
-    operations.pathType,
-  );
+  try {
+    return await applyPaths(
+      composePayload(resource.fields, line, patch, base),
+      patch.paths,
+      operations.pathType,
+    );
+  } catch (maybeError) {
+    // The record decides a path's type, so a value that doesn't fit one record fails that record.
+    if (line && maybeError instanceof CrudError && maybeError.usage) {
+      throw new CrudError(maybeError.message, { cause: maybeError });
+    }
+    throw maybeError;
+  }
 }
 
 /**
@@ -1048,7 +1070,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   return {
                     ...resultIdentity(resource, null, payload),
                     action: "create",
-                    _diff: toDiff(resource, changedFields(payload, {}), {}),
+                    _diff: toDiff(resource, changedFields(resource.fields, payload, {}), {}),
                   };
                 }
                 const created = await context.operations.create(payload);
@@ -1102,7 +1124,13 @@ export function addCrudVerbs<T extends ResourceRecord>(
             const patch = readFlagPatch(updatable, options);
             const readsStdin = target === STDIN_ARGUMENT;
             if (!readsStdin && !hasFlagPatch(options)) {
-              throw usageError("Nothing to update: pass --set, --unset, or --data.");
+              throw usageError(
+                `Nothing to update: pass --set, --unset, or --data.${
+                  "publish" in options && options.publish === true
+                    ? ` --publish publishes only a ${noun.singular} that this command changes.`
+                    : ""
+                }`,
+              );
             }
             assertForceFitsTarget(options.force, readsStdin);
             const context = connect(updatable, options, "update");
@@ -1117,8 +1145,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 assertStdinIsNotATerminal();
               }
               announceDryRun(options.dryRun);
-              let spaceCheck: Promise<void> | undefined;
-              const checkSpaceOnce = () => (spaceCheck ??= checkSpace(context.spaceId));
+              const checkSpaceOnce = onceUnlessRejected(() => checkSpace(context.spaceId));
               await runBatch({
                 verb: "update",
                 noun,
@@ -1135,7 +1162,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                   scrubber.collect(server);
                   const desired = await compose(context, line, patch, server);
                   scrubber.collect(desired);
-                  const changes = changedFields(desired, server);
+                  const changes = changedFields(updatable.fields, desired, server);
                   // Unchanged first: a write that changes nothing can't undo an edit (ADR-0046).
                   if (Object.keys(changes).length === 0) {
                     return resultLine(updatable, server, {
@@ -1191,11 +1218,11 @@ export function addCrudVerbs<T extends ResourceRecord>(
                 batch.id = recordId(server) ?? undefined;
                 batch.name = errorName(updatable, server);
                 scrubber.collect(server);
-                assertFresh(updatable, line, server, force);
 
                 const desired = await compose(context, line, patch, server);
                 scrubber.collect(desired);
-                const changes = changedFields(desired, server);
+                const changes = changedFields(updatable.fields, desired, server);
+                // Unchanged first, so a rerun of an applied update skips its records (ADR-0046).
                 if (Object.keys(changes).length === 0) {
                   return {
                     ...resultIdentity(updatable, recordId(server), server),
@@ -1204,6 +1231,7 @@ export function addCrudVerbs<T extends ResourceRecord>(
                     _reason: "unchanged",
                   };
                 }
+                assertFresh(updatable, line, server, force);
                 assertRequired(updatable, desired, { fromFlags: line === undefined });
                 if (options.dryRun) {
                   await validateForDryRun(context, changes, {

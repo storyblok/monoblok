@@ -2,9 +2,11 @@ import type { StoryUpdate } from "@storyblok/management-api-client";
 import { InvalidArgumentError } from "commander";
 import { getMapiClient } from "../../api";
 import { storyFields } from "../../generated/mapi/resource-fields.gen";
+import { EXIT_CODE_USAGE_ERROR } from "../../utils/error/exit-code";
 import { CrudError, toCrudError, usageError } from "../../lib/crud/errors";
 import type { PathType } from "../../lib/crud/fields";
 import { requestBodies } from "../../lib/crud/request";
+import { onceUnlessRejected } from "../../lib/crud/run";
 import { targetId } from "../../lib/crud/target";
 import type { CrudResource, HelpExample, Noun } from "../../lib/crud/types";
 import { isRecord } from "../../utils/object";
@@ -62,6 +64,41 @@ function driftIn(content: unknown, schemas: ComponentSchemas): string[] {
   ];
 }
 
+function hasComponent(block: unknown): block is Record<string, unknown> & { component: string } {
+  return isRecord(block) && typeof block.component === "string" && block.component !== "";
+}
+
+/**
+ * The paths of blocks without `component`, at the root of the content or in a
+ * blocks field. The Visual Editor can't show such a block, nor pick one again.
+ */
+function blocksWithoutComponent(
+  block: unknown,
+  schemas: ComponentSchemas,
+  path = "content",
+): string[] {
+  if (!hasComponent(block)) {
+    return [path];
+  }
+  const schema = schemas[block.component];
+  return Object.entries(block).flatMap(([field, value]) =>
+    schema?.[baseFieldName(field)]?.type === "bloks" && Array.isArray(value)
+      ? value.flatMap((entry, index) =>
+          blocksWithoutComponent(entry, schemas, `${path}.${field}.${index}`),
+        )
+      : [],
+  );
+}
+
+/** `--language`: the codes without spaces around them, so `de, fr` publishes both. */
+function parseLanguages(value: string): string {
+  return value
+    .split(",")
+    .map((code) => code.trim())
+    .filter((code) => code !== "")
+    .join(",");
+}
+
 /** `--release`: the ID of a release, so a typo fails before any request. */
 function parseReleaseId(value: string): number {
   const id = targetId(value);
@@ -73,8 +110,9 @@ function parseReleaseId(value: string): number {
 
 const UPDATE_EXAMPLES: readonly HelpExample[] = [
   {
-    description: "Rename a story",
-    command: 'storyblok stories update home --set name="Home" --set slug=home --space 12345',
+    description: "Rename a story and change its slug",
+    command: `storyblok stories update about --set name="About us" --set slug=about-us \\
+  --space 12345`,
   },
   {
     description: "Change content fields and publish",
@@ -158,6 +196,7 @@ export const storiesResource: CrudResource<Story> = {
       {
         flags: "--language <codes>",
         description: "languages to publish, comma-separated; with --publish",
+        parse: parseLanguages,
       },
       {
         flags: "--release <id>",
@@ -182,23 +221,59 @@ export const storiesResource: CrudResource<Story> = {
       throw usageError("--language picks the languages to publish: pass --publish with it.");
     }
 
-    let schemas: Promise<ComponentSchemas> | undefined;
     /** The space's blocks, listed once per run, when a write first needs them. */
-    const blockSchemas = () =>
-      (schemas ??= client.components
+    const blockSchemas = onceUnlessRejected(() =>
+      client.components
         .list({ path, throwOnError: true })
         .then(({ data }) =>
           Object.fromEntries(data.components.map(({ name, schema }) => [name, schema])),
-        ));
+        ),
+    );
 
-    const get = async (id: number): Promise<Story> => {
-      // With a release, the story as the release holds it, and that version's `updated_at`.
-      const query = releaseId === undefined ? undefined : { release_id: releaseId };
+    /** Fails `--language` with a code the space doesn't have: the API skips it without a word. */
+    const checkLanguages = onceUnlessRejected(async () => {
+      const { data } = await client.spaces.get({ path, throwOnError: true });
+      const codes = new Set((data.space.languages ?? []).map(({ code }) => code));
+      const unknown = (language ?? "")
+        .split(",")
+        .filter((code) => code !== "[default]" && !codes.has(code));
+      if (unknown.length > 0) {
+        const known = [...codes, "[default]"].map((code) => `"${code}"`).join(", ");
+        throw new CrudError(
+          `--language: the space has no language ${unknown.map((code) => `"${code}"`).join(", ")}. Pass any of ${known}.`,
+          { exitCode: EXIT_CODE_USAGE_ERROR, usage: true, stopsBatch: true },
+        );
+      }
+    });
+
+    const fetchStory = async (id: number, query?: { release_id: number }): Promise<Story> => {
       const { data } = await client.stories.get(id, { path, query, throwOnError: true });
       if (!data.story) {
         throw new CrudError("The Management API answered without the story.", { unexpected: true });
       }
       return data.story;
+    };
+
+    const get = async (id: number): Promise<Story> => {
+      if (releaseId === undefined) {
+        return fetchStory(id);
+      }
+      try {
+        // The story as the release holds it, and that version's `updated_at`.
+        return await fetchStory(id, { release_id: releaseId });
+      } catch (maybeError) {
+        const error = toCrudError(maybeError);
+        // The API answers an unknown or deployed release like a missing story.
+        if (error.status !== 404 || !(await fetchStory(id).then(Boolean, () => false))) {
+          throw maybeError;
+        }
+        const reason = error.details?.error;
+        throw new CrudError(
+          typeof reason === "string" ? reason : `The release ${releaseId} doesn't exist.`,
+          // Every further story would fail the same way.
+          { stopsBatch: true, cause: maybeError },
+        );
+      }
     };
 
     /** A story by ID, or `undefined` when the space has none with it. */
@@ -249,16 +324,18 @@ export const storiesResource: CrudResource<Story> = {
       get,
       create: notAttached,
       delete: notAttached,
-      update: async ({ id, updated_at }, payload, { force }) => {
+      update: async ({ id, updated_at, is_folder }, payload, { force }) => {
         // `updated_at` inside the story: the API refuses the write if the story changed since.
         const story = Object.assign(storyBodies.update(payload), { updated_at });
+        // A folder has nothing to publish, and the API would publish every story in it.
+        const publishes = publish && !is_folder;
         try {
           const { data } = await client.stories.update(id, {
             path,
             body: { story },
             query: {
-              publish: publish || undefined,
-              lang: language,
+              publish: publishes || undefined,
+              lang: publishes ? language : undefined,
               release_id: releaseId,
               force_update: force || undefined,
             },
@@ -301,11 +378,26 @@ export const storiesResource: CrudResource<Story> = {
             `--release writes only content, but ${outside.map((field) => `"${field}"`).join(", ")} would change the story outside the release. Leave it out, or run without --release.`,
           );
         }
+        if (publish && language !== undefined && !current?.is_folder) {
+          await checkLanguages();
+        }
         // A write without `content` leaves the content as it is, drift and all.
         if (changes.content === undefined) {
           return;
         }
         const schemas = await blockSchemas();
+        if (!current?.is_folder) {
+          const before = new Set(blocksWithoutComponent(current?.content, schemas));
+          const unnamed = blocksWithoutComponent(changes.content, schemas).filter(
+            (path) => !before.has(path),
+          );
+          if (unnamed.length > 0) {
+            // A piped line's `content` replaces the story's whole content.
+            throw new CrudError(
+              `The content has a block without "component": ${unnamed.join(", ")}. A record's content replaces the story's whole content, so give every block, with its component.`,
+            );
+          }
+        }
         // What the story already has doesn't block an edit next to it.
         const before = new Set(driftIn(current?.content, schemas));
         const added = driftIn(changes.content, schemas).filter((problem) => !before.has(problem));

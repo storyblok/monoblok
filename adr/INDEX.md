@@ -88,3 +88,6 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0045.md`: Entries of an array on a parent, such as a space's languages, are CLI CRUD
   resources identified by a key field. Each write changes one entry and fails when that entry
   changed since the run last read the parent.
+- `adr-0046.md`: `stories get` is built on the CRUD layer's `find` and `view` hooks, with targets by
+  id, uuid, or full slug. Streamed stdin, a per-story fetch, result lines with the story's
+  identifiers, and a block check before writes are planned.

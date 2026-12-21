@@ -71,13 +71,15 @@ export function resolveTarget<T extends ResourceRecord>(
   throw targetNotFound(resource);
 }
 
-export function targetNotFound({ nameField, keyField, noun }: TargetResource): CrudError {
-  if (keyField) {
-    return new CrudError(`No ${noun.singular} matches the given ${keyField}.`);
-  }
+type TargetInfo = { nameField?: string; keyField?: string; targetDescription?: string };
+
+/** What a target names, such as "ID or name", or the key field of a record without an `id`. */
+export function describeTarget({ nameField, keyField, targetDescription }: TargetInfo): string {
+  return targetDescription ?? keyField ?? (nameField ? `ID or ${nameField}` : "ID");
+}
+
+export function targetNotFound(resource: TargetInfo & { noun: Noun }): CrudError {
   return new CrudError(
-    nameField
-      ? `No ${noun.singular} matches the given ID or ${nameField}.`
-      : `No ${noun.singular} matches the given ID.`,
+    `No ${resource.noun.singular} matches the given ${describeTarget(resource)}.`,
   );
 }

@@ -30,7 +30,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "oxlint": "catalog:",
     "typescript": "catalog:",
-    "vite": "^6.4.3"
+    "vite": "^6.4.6"
   },
   "nx": {
     "projectType": "application"

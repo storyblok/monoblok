@@ -8,6 +8,6 @@ export default defineConfig({
     dts: false,
     clean: true,
     platform: "node",
-    external: ["typescript", "@hey-api/openapi-ts", "pathe"],
+    deps: { neverBundle: ["typescript", "@hey-api/openapi-ts", "pathe"] },
   },
 });

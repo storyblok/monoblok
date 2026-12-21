@@ -80,7 +80,7 @@
     "svelte": "^5.59.2",
     "svelte-check": "catalog:",
     "typescript": "catalog:",
-    "vite": "^8.4.1",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plugin-dts": "catalog:",
     "vitest": "catalog:"
   },

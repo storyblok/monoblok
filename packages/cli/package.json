@@ -92,7 +92,7 @@
     "@types/inquirer": "^9.0.8",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "@vitest/ui": "^4.1.10",
+    "@vitest/ui": "catalog:",
     "memfs": "^4.17.1",
     "msw": "catalog:",
     "oxlint": "catalog:",

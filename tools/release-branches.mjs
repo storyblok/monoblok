@@ -5,7 +5,7 @@ import { join } from "path";
 import { fileURLToPath } from "url";
 
 /**
- * Reads `packages/*​/package.json` and splits packages by whether their
+ * Reads `packages/<name>/package.json` and splits packages by whether their
  * `release.branches` field allows releasing from the given branch.
  * Packages without a `release.branches` field are eligible on every
  * release branch.

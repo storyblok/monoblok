@@ -62,14 +62,13 @@
     "@storyblok/lint-config": "workspace:*",
     "@tsconfig/recommended": "^1.0.8",
     "@types/node": "catalog:",
-    "@vitest/ui": "^4.1.10",
+    "@vitest/ui": "catalog:",
     "jsdom": "catalog:",
     "oxlint": "catalog:",
     "pathe": "catalog:",
     "publint": "catalog:",
     "typescript": "catalog:",
-    "vite": "^6.4.6",
-    "vite-plugin-qrcode": "^0.2.4",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vitest": "catalog:"
   },
   "release": {

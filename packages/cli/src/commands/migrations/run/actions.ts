@@ -19,21 +19,19 @@ export async function readMigrationFiles(
     const dirFiles = await readdir(resolvedPath);
     const migrationFiles: MigrationFile[] = [];
 
-    if (dirFiles.length > 0) {
-      for (const file of dirFiles) {
-        if (!file.endsWith(".js")) {
-          continue;
-        }
-
-        // Apply glob filter if provided
-        if (filter && !migrationFilterMatches(file, filter)) {
-          continue;
-        }
-
-        migrationFiles.push({
-          name: file,
-        });
+    for (const file of dirFiles) {
+      if (!file.endsWith(".js")) {
+        continue;
       }
+
+      // Apply glob filter if provided
+      if (filter && !migrationFilterMatches(file, filter)) {
+        continue;
+      }
+
+      migrationFiles.push({
+        name: file,
+      });
     }
 
     return migrationFiles;
@@ -112,7 +110,9 @@ export function applyMigrationToAllBlocks(
     // A function that returns nothing for a block leaves it as it is.
     if (isRecord(migratedContent)) {
       // Rewritten in the returned order: a field renamed in place keeps its position.
-      for (const key of Object.keys(content)) delete content[key];
+      for (const key of Object.keys(content)) {
+        delete content[key];
+      }
       Object.assign(content, migratedContent);
     }
     processed = true;

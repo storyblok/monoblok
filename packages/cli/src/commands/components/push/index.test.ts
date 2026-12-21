@@ -806,6 +806,22 @@ describe("push", () => {
       expect(ui.warn).not.toHaveBeenCalled();
     });
 
+    it("should replace story references in a preset without a top-level component", async () => {
+      // Presets created with the Management API can omit `component`; the preset's `component_id` names it.
+      const { component: _, ...presetWithoutComponent } = ctaPreset.preset;
+      preconditions.hasLocalCtaWithPreset(presetsFile(presetWithoutComponent));
+      preconditions.hasStories({
+        source: [contactStory(SOURCE_UUID)],
+        target: [contactStory(TARGET_UUID, 2)],
+      });
+
+      await pushCta();
+
+      const { component: __, ...expected } = expectedPreset(TARGET_UUID);
+      expectPushedPreset(expected);
+      expect(ui.warn).not.toHaveBeenCalled();
+    });
+
     it("should match a start page, not the folder that shares its slug", async () => {
       preconditions.hasLocalCtaWithPreset();
       preconditions.hasStories({

@@ -183,7 +183,14 @@ export const remapPresetReferences = async ({
   fromSpace: string;
   basePath?: string;
 }): Promise<string[]> => {
-  const presetsWithContent = presets.filter((preset) => preset.preset?.component);
+  const componentNames = new Map(components.map((c) => [c.id, c.name]));
+  // Presets created with the Management API can omit the top-level `component`. The editor takes it
+  // from the preset's component, and the mappers need it to find the schema.
+  const withComponent = (preset: Preset) =>
+    preset.preset?.component
+      ? preset.preset
+      : { ...preset.preset, component: componentNames.get(preset.component_id) };
+  const presetsWithContent = presets.filter((preset) => withComponent(preset).component);
   if (fromSpace === space || presetsWithContent.length === 0) {
     return [];
   }
@@ -218,12 +225,11 @@ export const remapPresetReferences = async ({
   );
   const maps = { stories, assets };
   const schemas = Object.fromEntries(components.map((c) => [c.name, c.schema]));
-  const componentNames = new Map(components.map((c) => [c.id, c.name]));
 
   // Dry pass: collect the references the presets hold. The mappers have no side effects.
   for (const preset of presetsWithContent) {
     try {
-      contentRefMapper(preset.preset, { schemas, maps });
+      contentRefMapper(withComponent(preset), { schemas, maps });
     } catch {
       // Reported by the mapping pass below.
     }
@@ -277,8 +283,9 @@ export const remapPresetReferences = async ({
     const presetName = `${componentNames.get(preset.component_id) ?? preset.component_id}:${preset.name}`;
     stories.lookups.clear();
     assets.lookups.clear();
+    let content;
     try {
-      preset.preset = contentRefMapper(preset.preset, { schemas, maps });
+      content = contentRefMapper(withComponent(preset), { schemas, maps });
     } catch (error) {
       warnings.push(
         `Preset "${presetName}" couldn't be checked for story and asset references, so they stay as they are: ${toError(error).message}`,
@@ -299,16 +306,24 @@ export const remapPresetReferences = async ({
       );
     }
 
-    const { missingSchemas } = validateStoryAgainstSchemas({ content: preset.preset }, schemas);
+    const { missingSchemas } = validateStoryAgainstSchemas({ content }, schemas);
     if (missingSchemas.size > 0) {
       warnings.push(
         `Preset "${presetName}" nests the components ${[...missingSchemas].join(", ")}, which aren't in the local component files, so references inside them stay as they are. To fix them, pull these components with "storyblok components pull", then run this command again.`,
       );
     }
-    for (const pluginName of findCustomPluginNames(preset.preset, schemas)) {
+    for (const pluginName of findCustomPluginNames(content, schemas)) {
       warnings.push(
         `Preset "${presetName}" uses the field plugin "${pluginName}", which may contain references that require manual updates.`,
       );
+    }
+
+    if (preset.preset?.component) {
+      preset.preset = content;
+    } else {
+      // Push the preset in its original shape, without the `component` added for mapping.
+      const { component: _, ...rest } = content;
+      preset.preset = rest;
     }
   }
 

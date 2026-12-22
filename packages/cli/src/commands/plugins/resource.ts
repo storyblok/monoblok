@@ -266,7 +266,9 @@ export const spacePluginsResource: CrudResource<SpacePluginRecord> = {
   help: PLUGINS_HELP,
   connect: ({ spaceId }) => ({
     // One unpaginated request: the API returns every installed plugin.
-    listAll: async () => (await listSpacePlugins(spaceId)).map(toSpacePluginRecord),
+    list: async function* () {
+      yield* (await listSpacePlugins(spaceId)).map(toSpacePluginRecord);
+    },
     get: async (appId) => toSpacePluginRecord((await getSpacePlugin(spaceId, appId)).app_provision),
     create: () => unsupported("create"),
     update: async (plugin, payload) => {

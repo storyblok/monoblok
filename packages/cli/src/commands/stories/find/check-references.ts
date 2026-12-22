@@ -4,9 +4,8 @@ import {
   createCollectingSink,
   createPhaseTracker,
   createResultOutput,
+  deliberateStop,
   formatDuration,
-  isDeliberateStop,
-  isLimitReached,
   toPhaseSummary,
 } from "../../../lib/pipe";
 import { renderRunSummary } from "../../../lib/ui";
@@ -212,11 +211,12 @@ export async function runCheckReferences({
     await pipeline(Readable.from(reportIssues()), output.sink, { signal: output.signal });
   } catch (error) {
     // Same contract as `find`: `--limit` and a reader that leaves both end the run at 0.
-    if (!isDeliberateStop(error)) {
+    const stop = deliberateStop(error, output.signal);
+    if (!stop) {
       throw error;
     }
     earlyExit = true;
-    stoppedByLimit = isLimitReached(error);
+    stoppedByLimit = stop === "limit";
   } finally {
     tracker.stop();
     output.close();

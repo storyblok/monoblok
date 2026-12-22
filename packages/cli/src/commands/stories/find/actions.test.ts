@@ -6,7 +6,6 @@ import {
   buildQueryParams,
   buildWhereFilters,
   parseIssueTypes,
-  parseLimit,
   parseSort,
   parseWorkflowStages,
 } from "./actions";
@@ -474,22 +473,6 @@ describe("buildDateFilters", () => {
     expect(() => buildDateFilters(options({ firstPublished: "Q3" }), NOW)).toThrow(
       /--first-published expects/,
     );
-  });
-});
-
-describe("parseLimit", () => {
-  it("should read a positive whole number", () => {
-    expect(parseLimit("5")).toBe(5);
-  });
-
-  it("should be absent when the flag was not passed", () => {
-    expect(parseLimit(undefined)).toBeUndefined();
-  });
-
-  // A run that stopped at the first line would otherwise look like a search
-  // that matched almost nothing.
-  it.each(["0", "-1", "abc", "1.5", ""])("should reject %o", (raw) => {
-    expect(() => parseLimit(raw)).toThrow(CommandError);
   });
 });
 

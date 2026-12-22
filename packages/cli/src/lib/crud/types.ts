@@ -1,5 +1,6 @@
+import type { ResultLine } from "../pipe";
 import type { TableColumn } from "../ui";
-import type { Payload, ResourceFields } from "./fields";
+import type { PathType, Payload, ResourceFields } from "./fields";
 
 /** A record as the API returns it: with a numeric `id`, or identified by the resource's `keyField`. */
 export type ResourceRecord = Record<string, unknown>;
@@ -12,6 +13,12 @@ export type Noun = {
   plural: string;
 };
 
+/** Why `planDelete` keeps a record. */
+export type DeleteSkipReason = Extract<ResultLine["_reason"], "referenced">;
+
+/** What a delete removes, each record with its own result line, or why it keeps the record. */
+export type DeletePlan<T> = { records: T[] } | { skip: DeleteSkipReason };
+
 export type CrudVerb = "list" | "get" | "create" | "update" | "delete";
 
 /**
@@ -20,6 +27,17 @@ export type CrudVerb = "list" | "get" | "create" | "update" | "delete";
  */
 export type CrudScope = {
   spaceId: number;
+  /** The values of the verb's {@link ResourceOption}s, by attribute name, such as `release`. */
+  options?: Record<string, unknown>;
+};
+
+/** A flag a resource adds to a verb. Its value reaches `connect` in `scope.options`. */
+export type ResourceOption = {
+  /** As commander takes them, such as `--release <id>`. */
+  flags: string;
+  description: string;
+  /** Checks and converts the value; throw commander's `InvalidArgumentError` to reject it. */
+  parse?: (value: string) => unknown;
 };
 
 /**
@@ -46,8 +64,64 @@ export interface CrudResource<T extends ResourceRecord = ResourceRecord> {
    * uses it as the name field.
    */
   keyField?: keyof T & string;
-  /** `list` table columns. Write results get their own fixed columns. */
-  columns: TableColumn<ListedRecord<T>>[];
+  /**
+   * What a target names, for help and the not-found error, such as "ID, uuid,
+   * or full slug". Defaults to the ID, and `nameField` when there is one.
+   */
+  targetDescription?: string;
+  /**
+   * `list` table columns, for a resource with `list`. Write results get their
+   * own fixed columns.
+   */
+  columns?: TableColumn<ListedRecord<T>>[];
+  /**
+   * The fields of a write's result line, so the next command can read it.
+   * Defaults to `id` and `nameField`, as `name`.
+   */
+  resultFields?: readonly (keyof T & string)[];
+  /**
+   * For a resource with `find`: the fields a piped line names its record by,
+   * the first one present winning. Each is passed to `find` as its `key`.
+   */
+  lineKeys?: readonly (keyof T & string)[];
+  /**
+   * How the `delete` prompt names a record, such as `webhook "deploy" (ID 1)`, the default.
+   * `taken` holds the other records its delete removes, from `planDelete`.
+   */
+  label?: (record: T, taken: T[]) => string;
+  /** Which line key an argument target names, so a skip line for a missing record names it too. */
+  targetKey?: (target: string) => keyof T & string;
+  /**
+   * For a resource whose `create` names where the record goes, such as a
+   * story's full slug: `create` then takes it as its target, a piped line gives
+   * it in `lineKey`, and `--if-not-exists` looks it up with `find`. Needs
+   * `find` and `placeAt`.
+   */
+  createTarget?: {
+    /** The argument in help, such as `full-slug`. */
+    argument: string;
+    /** What the target names, in messages and help, such as "full slug". */
+    label: string;
+    description: string;
+    lineKey: keyof T & string;
+    /** Fields a target decides: a usage error in the flags, dropped from a piped line. */
+    fields: readonly (keyof T & string)[];
+    /** Fields that tie a piped line to its record in its own space: dropped from the line. */
+    dropped?: readonly (keyof T & string)[];
+    /** A piped line's fields as the create takes them, such as read-only ones it can send another way. */
+    fromLine?: (line: Record<string, unknown>) => Record<string, unknown>;
+  };
+  /** Flags the resource adds per verb. */
+  options?: Partial<Record<CrudVerb, readonly ResourceOption[]>>;
+  /** What `get` shows on a terminal. Defaults to every field. */
+  view?: {
+    fields: (record: ListedRecord<T>) => Record<string, unknown>;
+    /**
+     * Fields too large for the `get` terminal view, each shown in full below
+     * it as indented JSON.
+     */
+    body?: (record: ListedRecord<T>) => Record<string, unknown>;
+  };
   connect: (scope: CrudScope) => CrudOperations<T>;
   help: CrudHelp;
 }
@@ -77,16 +151,76 @@ export interface CrudHelp {
 
 export interface CrudOperations<T extends ResourceRecord = ResourceRecord> {
   /**
-   * Every record, paging if the API pages. One call per run backs targets,
-   * staleness checks and the name pre-check.
+   * Every record of the space, a page at a time as the caller reads. Backs the
+   * `list` verb, and, read in full once per run, name targets, staleness checks
+   * and the name pre-check. Leave `list` out of `verbs` for a resource without
+   * it. Without it, a resource gets only `get` and a single `create`.
    */
-  listAll: () => Promise<T[]>;
+  list?: () => AsyncIterable<T>;
   /** One record by ID. Absent for records without an `id`: targets then resolve through the list. */
   get?: (id: number) => Promise<T>;
-  create: (payload: Payload) => Promise<T>;
-  /** Writes the changed fields of `record`, the record as this run last read it. */
-  update: (record: T, payload: Payload) => Promise<T>;
+  /** `target` is the `createTarget` the payload was placed at, for a resource with one. */
+  /** `absent`: the run just looked `target` up and found nothing. */
+  create: (payload: Payload, target?: string, run?: { absent?: boolean }) => Promise<T>;
+  /**
+   * For a resource with `createTarget`: the payload with what `target` decides,
+   * such as a story's slug and parent folder, checked after every other check
+   * of the record. `created` reports each record it creates on the way, such
+   * as a missing parent folder, without a record in a dry run. `notFound` is
+   * called when a lookup finds nothing, to check the space once per run.
+   */
+  placeAt?: (
+    target: string,
+    payload: Payload,
+    run: {
+      dryRun: boolean;
+      fromFlags: boolean;
+      created: (target: string, payload: Payload, record?: T) => Promise<void>;
+      notFound: () => Promise<void>;
+    },
+  ) => Promise<Payload>;
+  /**
+   * Writes the changed fields of `record`, the record as this run last read it.
+   * `force` is for a resource whose API checks the record was not changed since,
+   * and tells whether `--force` skips that.
+   */
+  update: (record: T, payload: Payload, write: { force: boolean }) => Promise<T>;
   delete: (record: T) => Promise<void>;
+  /**
+   * The record a target names, with the resource's own lookup, in place of
+   * `get` by ID and a search through `list`. `undefined` when the space has
+   * none. For a resource too large to list: `update` then fetches each
+   * record, and stdin is streamed rather than read in full. `key` is the
+   * line field the target comes from, one of `lineKeys`; it is unset for a
+   * target from the command line. With `content: false`, the record may lack
+   * fields a listing doesn't have, such as a story's `content`.
+   */
+  find?: (target: string, key?: string, options?: { content?: boolean }) => Promise<T | undefined>;
+  /**
+   * For a resource with `find`: why `update` refuses a line whose `updated_at` isn't `current`'s,
+   * when that isn't an edit since the line was read.
+   */
+  staleReason?: (current: T) => string | undefined;
+  /**
+   * What deleting `record` removes, for a resource with `find`: the record and
+   * the records it takes with it, such as a folder's subtree, each reported on
+   * its own line. Or a reason to skip it. Throws to fail the record. Called in a
+   * dry run too, where `deleted` holds the IDs of the records the run deleted
+   * so far, which a real run would no longer find. Without it, a delete
+   * removes only the record.
+   */
+  planDelete?: (record: T, run: { deleted: ReadonlySet<unknown> }) => Promise<DeletePlan<T>>;
+  /**
+   * Checks the fields a write would send, before the write; `current` is the record an update
+   * changes. Throws to fail the record.
+   */
+  check?: (changes: Payload, current?: T) => Promise<void>;
+  /**
+   * The type of `parent[key]`, where `parent` is a value inside a `json`
+   * field, for a `--set` path such as `content.body.0.title`. Without it, or
+   * when it returns `undefined`, the value is a string.
+   */
+  pathType?: (parent: unknown, key: string) => Promise<PathType | undefined>;
   /**
    * Values a field accepts, for dry-run validation and for `allowed_values`
    * next to a 422 on that field. Called at most once per run.

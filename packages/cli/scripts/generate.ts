@@ -42,5 +42,14 @@ await generate({
       update: "updateAppProvision",
       read: "getAppProvision",
     },
+    {
+      name: "story",
+      envelope: "story",
+      create: "createStory",
+      update: "updateStory",
+      // `getStoryById` returns `Story` inside an `allOf`, which resource fields
+      // do not read; `updateStory` returns the same `Story` without one.
+      read: "updateStory",
+    },
   ],
 });

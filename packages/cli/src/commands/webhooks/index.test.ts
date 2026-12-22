@@ -414,6 +414,34 @@ describe("webhooks command", () => {
       expect(stdoutText()).toMatch(/signed\b.*\byes\b/);
       expect(stdoutText()).toMatch(/unsigned\b.*\bno\b/);
     });
+
+    it("should stop after --limit webhooks, as a success", async () => {
+      const [first] = preconditions.hasWebhooks({}, {}, {});
+
+      await run("list", "--limit", "1", "--space", SPACE);
+
+      expect(stdoutLines().map((line) => line.id)).toEqual([first.id]);
+      expect(process.exitCode ?? 0).toBe(0);
+    });
+
+    it.each(["0", "abc"])("should exit 2 on --limit %s", async (limit) => {
+      await run("list", "--limit", limit, "--space", SPACE);
+
+      expect(process.exitCode).toBe(2);
+      expect(stderrErrors()[0].error).toBe(
+        `--limit expects a whole number of 1 or more, and got: ${limit}`,
+      );
+    });
+
+    it("should fail as the API does when the list request fails", async () => {
+      server.use(http.get(BASE, () => HttpResponse.json({ error: "Forbidden" }, { status: 403 })));
+
+      await run("list", "--space", SPACE);
+
+      expect(stdoutText()).toBe("");
+      expect(stderrErrors()).toEqual([expect.objectContaining({ status: 403 })]);
+      expect(process.exitCode).toBe(1);
+    });
   });
 
   describe("list (empty)", () => {
@@ -911,6 +939,20 @@ describe("webhooks command", () => {
       expect(stdoutLines()).toEqual([expect.objectContaining({ name: "test-hook" })]);
     });
 
+    it("should skip an applied line as unchanged on a rerun, not fail it as stale", async () => {
+      const [webhook] = preconditions.hasWebhooks({ name: "deploy", activated: true });
+      const line = asListOutput([{ ...webhook, activated: false }]);
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        preconditions.stdinCarries(line);
+        await run("update", "--space", SPACE, "-");
+      }
+
+      expect(process.exitCode).toBeFalsy();
+      expect(api.writes).toHaveLength(1);
+      expect(stdoutLines().at(-1)).toMatchObject({ action: "skip", _reason: "unchanged" });
+    });
+
     it("should refuse a line read before the webhook last changed, until --force", async () => {
       const [webhook] = preconditions.hasWebhooks({ name: "deploy" });
       const stale = { ...webhook, updated_at: "2020-01-01T00:00:00.000Z", activated: false };
@@ -1125,11 +1167,17 @@ describe("webhooks command", () => {
       expect(api.writes).toEqual([{ method: "PATCH", id: webhook.id, body: { activated: false } }]);
     });
 
+    it("should refuse at registration a list verb without table columns", () => {
+      expect(() =>
+        addCrudVerbs(new Command("x"), { ...webhooksResource, columns: undefined }),
+      ).toThrow();
+    });
+
     it("should show the webhook as the target where the verbs join an existing command", () => {
       const parent = new Command("existing");
       addCrudVerbs(parent, webhooksResource, { verbs: ["get", "delete"] });
 
-      expect(parent.helpInformation()).toMatch(/^\s+delete \[options\] <webhook>/m);
+      expect(parent.helpInformation()).toMatch(/^\s+delete \[options\] <webhook\.\.\.>/m);
     });
 
     it("should show the webhook as the target in the usage line", async () => {
@@ -1200,6 +1248,32 @@ describe("webhooks command", () => {
 
       expect(api.webhooks).toEqual([kept]);
       expect(stdoutLines()).toEqual([{ id: webhook.id, name: "deploy", action: "delete" }]);
+    });
+
+    it("should delete several webhooks, failing only the target that matches nothing", async () => {
+      const [first, second] = preconditions.hasWebhooks({ name: "deploy" }, { name: "preview" });
+      preconditions.stdinIsATerminal();
+      preconditions.stderrIsATerminal();
+      vi.mocked(confirm).mockResolvedValue(true);
+
+      await run("delete", "deploy", "typo", String(second.id), "--space", SPACE);
+
+      expect(vi.mocked(confirm).mock.calls[0][0].message).toBe(
+        `Delete 2 webhooks: webhook "deploy" (ID ${first.id}), webhook "preview" (ID ${second.id})?`,
+      );
+      expect(api.webhooks).toEqual([]);
+      expect(stdoutText()).toContain("deploy");
+      expect(stdoutText()).toContain("preview");
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("should exit 2 when - comes with other targets", async () => {
+      preconditions.hasWebhooks({ name: "deploy" });
+
+      await run("delete", "deploy", "-", "--space", SPACE, "--yes");
+
+      expect(api.writes).toEqual([]);
+      expect(process.exitCode).toBe(2);
     });
 
     it("should fail a webhook the space does not have, so a typo does not pass", async () => {

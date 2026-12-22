@@ -199,7 +199,7 @@ export const pluginsCommand = createCrudCommand(getProgram(), {
 function addListVerb(parent: Command): void {
   const command = addSpaceOption(
     addTypeOption(
-      addVerbCommand(parent, "list", PLUGINS_HELP)
+      addVerbCommand(parent, "list", { help: PLUGINS_HELP })
         .description("List the space's plugins")
         .option(
           "--available",
@@ -259,7 +259,7 @@ function addListVerb(parent: Command): void {
 function addGetVerb(parent: Command): void {
   const command = addSpaceOption(
     addTypeOption(
-      addVerbCommand(parent, "get", PLUGINS_HELP)
+      addVerbCommand(parent, "get", { help: PLUGINS_HELP })
         .description("Print one plugin of the space")
         .argument("<plugin>", "plugin ID, or a space plugin's slug or a field plugin's name"),
       `the plugin's type (default: ${DEFAULT_TYPE})`,
@@ -299,7 +299,7 @@ function addInstallVerb(parent: Command): void {
     addDryRunOption(
       addTypeOption(
         addTargetArgument(
-          addVerbCommand(parent, "install", PLUGINS_HELP).description(
+          addVerbCommand(parent, "install", { help: PLUGINS_HELP }).description(
             "Install a plugin in the space, or many from stdin with -",
           ),
           "plugin",
@@ -461,7 +461,7 @@ function addUninstallVerb(parent: Command): void {
     addDryRunOption(
       addTypeOption(
         addTargetArgument(
-          addVerbCommand(parent, "uninstall", PLUGINS_HELP).description(
+          addVerbCommand(parent, "uninstall", { help: PLUGINS_HELP }).description(
             "Uninstall a plugin from the space, or many from stdin with -",
           ),
           "plugin",

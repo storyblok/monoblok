@@ -353,3 +353,44 @@ export function isLimitReached(error: unknown): boolean {
 export function isDeliberateStop(error: unknown): boolean {
   return isDownstreamClosed(error) || isLimitReached(error);
 }
+
+/**
+ * Which deliberate stop ended a run whose pipe rejected with `error`, or
+ * `undefined` when the run failed. Once the output is stopped on purpose,
+ * whichever stream reports the teardown first decides what `pipeline()`
+ * rejects with (a buffered stage flushing as the stop lands surfaces it as a
+ * premature close), so the stop itself decides, not the error.
+ */
+export function deliberateStop(
+  error: unknown,
+  signal: AbortSignal,
+): "limit" | "closed" | undefined {
+  const reason: unknown = signal.aborted ? signal.reason : error;
+  if (isLimitReached(error) || isLimitReached(reason)) {
+    return "limit";
+  }
+  if (isDownstreamClosed(error) || isDownstreamClosed(reason)) {
+    return "closed";
+  }
+  return undefined;
+}
+
+/**
+ * Reads `--limit` as a whole number of 1 or more, or `undefined` without the
+ * flag. A typo such as `--limit 0` would otherwise make a run that stopped at
+ * the first line look like one that matched almost nothing. Digits only, so
+ * `1e1`, `0x3`, and ` 3` are typos too.
+ */
+export function parseLimit(
+  raw: string | undefined,
+  toError: (message: string) => Error,
+): number | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
+    throw toError(`--limit expects a whole number of 1 or more, and got: ${raw}`);
+  }
+  return value;
+}

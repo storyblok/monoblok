@@ -2,6 +2,7 @@ import { Option } from "commander";
 import { colorPalette, commands } from "../../../constants";
 import { session } from "../../../session";
 import { storiesCommand } from "../command";
+import { parseLimit } from "../../../lib/pipe";
 import { getUI } from "../../../lib/ui";
 import { getLogger } from "../../../lib/logger/logger";
 import { getReporter } from "../../../lib/reporter/reporter";
@@ -15,7 +16,6 @@ import {
   buildQueryParams,
   buildWhereFilters,
   parseIssueTypes,
-  parseLimit,
 } from "./actions";
 import { prepareCapiFilter } from "./pipeline";
 import { runFind } from "./run";
@@ -197,7 +197,9 @@ findCmd.action(async (text: string | undefined, cliOptions: FindOptions, command
     const whereFilters = buildWhereFilters(options.where);
     // Semantic mode has a default and a ceiling of its own: Strata's page.
     const semanticLimit = strataQuery ? parseSemanticLimit(options.limit, strataQuery) : undefined;
-    const limit = semanticLimit ? semanticLimit.limit : parseLimit(options.limit);
+    const limit = semanticLimit
+      ? semanticLimit.limit
+      : parseLimit(options.limit, (message) => new CommandError(message));
     const issueTypes = parseIssueTypes(options.checkReferences);
 
     const context = { spaceId: space, params, ui, logger, reporter, verbose };

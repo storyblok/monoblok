@@ -13,18 +13,20 @@ export {
   SIDECAR_PREFIX,
 } from "./contract";
 export type { Diff, PendingStep, ResourceLine, ResultLine, StoryLine } from "./contract";
-export { MalformedInputError, readRecords } from "./input";
-export type { InputRecord } from "./input";
+export { MalformedInputError, readRecords, streamRecords } from "./input";
+export type { InputItem, InputRecord, MalformedItem } from "./input";
 export {
   createCollectingSink,
   createJsonlOutput,
   createResultOutput,
   createTableOutput,
+  deliberateStop,
   DownstreamClosedError,
   isDeliberateStop,
   isDownstreamClosed,
   isLimitReached,
   LimitReachedError,
+  parseLimit,
 } from "./output";
 export type { LineWriter, MachineOutput } from "./output";
 export { createPhaseTracker, formatDuration, toPhaseSummary } from "./phases";

@@ -2,4 +2,6 @@
 const { block, editable } = Astro.props;
 ---
 
-<div data-test="teaser" {...editable}>{block.headline}</div>
+<div data-test="teaser" {...editable}>
+  {block.headline}
+</div>

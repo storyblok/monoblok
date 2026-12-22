@@ -6,9 +6,7 @@ const { block, editable } = Astro.props;
 ---
 
 <main {...editable} data-test="page-component">
-  {
-    block.body?.map((child: StoryblokBlockData) => {
-      return <StoryblokBlock block={child} />;
-    })
-  }
+  {block.body?.map((child: StoryblokBlockData) => {
+    return <StoryblokBlock block={child} />;
+  })}
 </main>

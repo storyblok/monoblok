@@ -295,20 +295,13 @@ type InlinedBlockContent<
   ? Prettify<
       { _uid: string; component: TBlock["name"]; _editable?: string } & Prettify<
         {
-          [F in ContentField<TBlock["fields"]> as F extends { required: true }
-            ? F["name"]
-            : never]: InlinedFieldValue<F, TBlock["name"], TBlocks, TPaths, TFieldPlugins, TLink>;
+          [
+            F in ContentField<TBlock["fields"]> as F extends { required: true } ? F["name"] : never
+          ]: InlinedFieldValue<F, TBlock["name"], TBlocks, TPaths, TFieldPlugins, TLink>;
         } & {
-          [F in ContentField<TBlock["fields"]> as F extends { required: true }
-            ? never
-            : F["name"]]?: InlinedFieldValue<
-            F,
-            TBlock["name"],
-            TBlocks,
-            TPaths,
-            TFieldPlugins,
-            TLink
-          > | null;
+          [
+            F in ContentField<TBlock["fields"]> as F extends { required: true } ? never : F["name"]
+          ]?: InlinedFieldValue<F, TBlock["name"], TBlocks, TPaths, TFieldPlugins, TLink> | null;
         }
       >
     >

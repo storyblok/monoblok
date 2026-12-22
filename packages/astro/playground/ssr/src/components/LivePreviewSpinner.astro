@@ -1,4 +1,4 @@
-<div class="spinner" style="display: none;" id="spinner">
+<div class="spinner" style="display: none" id="spinner">
   <div id="loading"></div>
 </div>
 <style>
@@ -25,23 +25,23 @@
   }
 </style>
 <script>
-  const spinner = document.getElementById('spinner');
+  const spinner = document.getElementById("spinner");
 
-  document.addEventListener('storyblok-live-preview-updating', (event) => {
+  document.addEventListener("storyblok-live-preview-updating", (event) => {
     if (spinner) {
-      spinner.style.display = 'block'; // show spinner
+      spinner.style.display = "block"; // show spinner
 
       // If the event is prevented, hide spinner immediately
       // Use a microtask to check after all event handlers have run
       queueMicrotask(() => {
         if (event.defaultPrevented && spinner) {
-          spinner.style.display = 'none';
+          spinner.style.display = "none";
         }
       });
     }
   });
 
-  document.addEventListener('storyblok-live-preview-updated', () => {
-    if (spinner) spinner.style.display = 'none'; // hide spinner
+  document.addEventListener("storyblok-live-preview-updated", () => {
+    if (spinner) spinner.style.display = "none"; // hide spinner
   });
 </script>

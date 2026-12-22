@@ -1,8 +1,8 @@
 ---
-import type { Block } from '../../schema/schema';
+import type { Block } from "../../schema/schema";
 
 interface Props {
-  block: Block<'intro'>;
+  block: Block<"intro">;
 }
 
 const { block } = Astro.props;
@@ -16,8 +16,6 @@ const { block } = Astro.props;
       </p>
     )}
     <h2 class="mb-8 text-4xl font-bold text-balance text-gray-900">{block.headline}</h2>
-    {block.body && (
-      <div class="prose prose-lg mx-auto text-gray-600" set:html={block.body} />
-    )}
+    {block.body && <div class="prose prose-lg mx-auto text-gray-600" set:html={block.body} />}
   </div>
 </section>

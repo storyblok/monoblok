@@ -120,9 +120,8 @@ export async function rollbackContentMigrationRun({
     allow: allowPendingReleases,
   });
   const { targets, unchecked } = restoreTargets(plan.inverse, (entry) => entry, releases);
-  const restorable = targets.map(
-    ({ version: { release: _, ...entry }, release }): StoryInverse =>
-      release === undefined ? entry : { ...entry, release },
+  const restorable = targets.map(({ version: { release: _, ...entry }, release }): StoryInverse =>
+    release === undefined ? entry : { ...entry, release },
   );
   /** A slug per version, since the tallies below count story versions by slug. */
   const versionOf = (story: Story, release: number | undefined): StoryForMigration => {

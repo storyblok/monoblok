@@ -46,9 +46,8 @@ import { createWorkflowsResource } from "./resources/workflows";
 
 export type ApiResponse<T, ThrowOnError extends boolean = false> = ThrowOnError extends true
   ? { data: T; error?: never; response: Response; request: Request }
-  :
-      | { data: T; error: undefined; response: Response; request: Request }
-      | { data: undefined; error: ClientError; response: Response; request: Request };
+  : | { data: T; error: undefined; response: Response; request: Request }
+    | { data: undefined; error: ClientError; response: Response; request: Request };
 
 export interface RequestConfigOverrides {
   throwOnError?: boolean;

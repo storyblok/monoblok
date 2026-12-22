@@ -11,4 +11,6 @@ const { Content } = await render(entry);
 const { editable } = Astro.props;
 ---
 
-<div data-test="mdx-note" {...editable}><Content /></div>
+<div data-test="mdx-note" {...editable}>
+  <Content />
+</div>

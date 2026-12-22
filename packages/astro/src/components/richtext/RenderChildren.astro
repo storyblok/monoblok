@@ -1,8 +1,8 @@
 ---
-import { type StoryblokRichTextNode, groupLinkNodes } from '@storyblok/richtext';
-import type { StoryblokAstroRichTextRenderContext } from '../../richtext-helpers';
-import RenderLinkGroup from './RenderLinkGroup.astro';
-import RenderNode from './RenderNode.astro';
+import { type StoryblokRichTextNode, groupLinkNodes } from "@storyblok/richtext";
+import type { StoryblokAstroRichTextRenderContext } from "../../richtext-helpers";
+import RenderLinkGroup from "./RenderLinkGroup.astro";
+import RenderNode from "./RenderNode.astro";
 
 interface Props {
   nodes: StoryblokRichTextNode[];
@@ -12,16 +12,14 @@ const { nodes, options } = Astro.props;
 const groups = groupLinkNodes(nodes);
 ---
 
-{
-  groups.map((group) =>
-    group.linkMark ? (
-      <RenderLinkGroup
-        nodes={group.nodes.filter((node) => node.type === 'text')}
-        linkMark={group.linkMark}
-        options={options}
-      />
-    ) : (
-      <RenderNode node={group.nodes[0]} options={options} />
-    ),
-  )
-}
+{groups.map((group) =>
+  group.linkMark ? (
+    <RenderLinkGroup
+      nodes={group.nodes.filter((node) => node.type === "text")}
+      linkMark={group.linkMark}
+      options={options}
+    />
+  ) : (
+    <RenderNode node={group.nodes[0]} options={options} />
+  ),
+)}

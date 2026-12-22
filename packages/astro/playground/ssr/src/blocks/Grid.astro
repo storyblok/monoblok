@@ -7,11 +7,9 @@ const { block, editable } = Astro.props;
 
 <div {...editable}>
   <div class="grid">
-    {
-      block.columns?.map((child: StoryblokBlockData) => {
-        return <StoryblokBlock block={child} />;
-      })
-    }
+    {block.columns?.map((child: StoryblokBlockData) => {
+      return <StoryblokBlock block={child} />;
+    })}
   </div>
 </div>
 

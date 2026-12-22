@@ -4,10 +4,10 @@
  * This tests the infinite loop prevention - without it, this would cause:
  * HeadingWithRichText -> StoryblokRichText -> HeadingWithRichText -> ...
  */
-import type { SbAstroRichTextProps } from '../../src/index';
-import StoryblokRichText from '../../src/components/StoryblokRichText.astro';
+import type { SbAstroRichTextProps } from "../../src/index";
+import StoryblokRichText from "../../src/components/StoryblokRichText.astro";
 
-type Props = SbAstroRichTextProps<'heading'>;
+type Props = SbAstroRichTextProps<"heading">;
 
 const { attrs, content, context } = Astro.props;
 const Tag = `h${attrs?.level}`;

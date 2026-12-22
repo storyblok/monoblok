@@ -1,15 +1,15 @@
 ---
-import type { Block } from '../../schema/schema';
+import type { Block } from "../../schema/schema";
 
 interface Props {
-  block: Block<'teaser'>;
+  block: Block<"teaser">;
 }
 
 const { block } = Astro.props;
 const href =
-  block.link?.linktype === 'story'
-    ? `/${block.link.cached_url ?? ''}`
-    : block.link?.url ?? undefined;
+  block.link?.linktype === "story"
+    ? `/${block.link.cached_url ?? ""}`
+    : (block.link?.url ?? undefined);
 ---
 
 <article class="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition-shadow hover:shadow-md">
@@ -17,7 +17,7 @@ const href =
     <div class="aspect-video overflow-hidden">
       <img
         src={block.image.filename}
-        alt={block.image.alt ?? ''}
+        alt={block.image.alt ?? ""}
         class="h-full w-full object-cover"
         width="600"
         height="337"

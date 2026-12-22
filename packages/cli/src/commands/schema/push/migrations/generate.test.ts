@@ -125,9 +125,11 @@ describe("renderMigrationCode", () => {
       { kind: "options_removed", field: payload, values: payloads, multiple: false },
     ]);
     // Last, since a split throws until its author writes it.
-    const splits = payloads.map(
-      (payload): BreakingChange => ({ kind: "split", field: payload, into: [payload, payload] }),
-    );
+    const splits = payloads.map((payload): BreakingChange => ({
+      kind: "split",
+      field: payload,
+      into: [payload, payload],
+    }));
     const code = renderMigrationCode([...changes, ...splits]);
 
     const migration = await import(

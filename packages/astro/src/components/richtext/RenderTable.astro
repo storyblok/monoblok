@@ -1,10 +1,10 @@
 ---
-import { type StoryblokRichTextNode, splitTableRows } from '@storyblok/richtext';
-import type { StoryblokAstroRichTextRenderContext } from '../../richtext-helpers';
-import ElementTag from './ElementTag.astro';
-import RenderNode from './RenderNode.astro';
+import { type StoryblokRichTextNode, splitTableRows } from "@storyblok/richtext";
+import type { StoryblokAstroRichTextRenderContext } from "../../richtext-helpers";
+import ElementTag from "./ElementTag.astro";
+import RenderNode from "./RenderNode.astro";
 interface Props {
-  node: StoryblokRichTextNode & { type: 'table' };
+  node: StoryblokRichTextNode & { type: "table" };
   options: StoryblokAstroRichTextRenderContext;
 }
 const { node, options } = Astro.props;
@@ -12,10 +12,18 @@ const { headerRows, bodyRows } = splitTableRows(node.content);
 ---
 
 <ElementTag node={node}>
-  {
-    headerRows.length > 0 && (<thead>{headerRows.map((row) => <RenderNode node={row} options={options} />)}</thead>)
-  }
-  {
-    bodyRows.length > 0 && (<tbody>{bodyRows.map((row) => <RenderNode node={row} options={options} />)}</tbody>)
-  }
+  {headerRows.length > 0 && (
+    <thead>
+      {headerRows.map((row) => (
+        <RenderNode node={row} options={options} />
+      ))}
+    </thead>
+  )}
+  {bodyRows.length > 0 && (
+    <tbody>
+      {bodyRows.map((row) => (
+        <RenderNode node={row} options={options} />
+      ))}
+    </tbody>
+  )}
 </ElementTag>

@@ -1,13 +1,10 @@
 ---
-import {
-  type StoryblokRichTextTextNode,
-  type StoryblokRichTextMark,
-} from '@storyblok/richtext';
+import { type StoryblokRichTextTextNode, type StoryblokRichTextMark } from "@storyblok/richtext";
 import {
   type StoryblokAstroRichTextRenderContext,
   isValidAstroComponent,
-} from '../../richtext-helpers';
-import ElementTag from './ElementTag.astro';
+} from "../../richtext-helpers";
+import ElementTag from "./ElementTag.astro";
 
 interface Props {
   node: StoryblokRichTextTextNode;
@@ -21,16 +18,14 @@ const components = options.components;
 const MarkComponent = mark && components ? components[mark.type] : undefined;
 ---
 
-{
-  reversedMarks.length === 0 ? (
-    node.text
-  ) : isValidAstroComponent(MarkComponent) ? (
-    <MarkComponent {...mark} context={options}>
-      <Astro.self node={node} marks={rest} options={options} />
-    </MarkComponent>
-  ) : (
-    <ElementTag node={mark}>
-      <Astro.self node={node} marks={rest} options={options} />
-    </ElementTag>
-  )
-}
+{reversedMarks.length === 0 ? (
+  node.text
+) : isValidAstroComponent(MarkComponent) ? (
+  <MarkComponent {...mark} context={options}>
+    <Astro.self node={node} marks={rest} options={options} />
+  </MarkComponent>
+) : (
+  <ElementTag node={mark}>
+    <Astro.self node={node} marks={rest} options={options} />
+  </ElementTag>
+)}

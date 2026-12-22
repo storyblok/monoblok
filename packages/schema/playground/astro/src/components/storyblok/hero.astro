@@ -1,8 +1,8 @@
 ---
-import type { Block } from '../../schema/schema';
+import type { Block } from "../../schema/schema";
 
 interface Props {
-  block: Block<'hero'>;
+  block: Block<"hero">;
 }
 
 const { block } = Astro.props;
@@ -25,7 +25,7 @@ const accentColor = block.accent_color?.color;
     {block.image?.filename && (
       <img
         src={block.image.filename}
-        alt={block.image.alt ?? ''}
+        alt={block.image.alt ?? ""}
         class="mt-10 rounded-xl object-cover shadow-lg"
         width="1200"
         height="630"

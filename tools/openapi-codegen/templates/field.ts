@@ -87,13 +87,13 @@ type ContentFieldsInput<
   TFieldPlugins = Record<never, never>,
 > = Prettify<
   {
-    [F in ContentField<TFields> as F extends { required: true }
-      ? F["name"]
-      : never]: FieldValueInput<F, TBlocks, TFieldPlugins>;
+    [
+      F in ContentField<TFields> as F extends { required: true } ? F["name"] : never
+    ]: FieldValueInput<F, TBlocks, TFieldPlugins>;
   } & {
-    [F in ContentField<TFields> as F extends { required: true }
-      ? never
-      : F["name"]]?: FieldValueInput<F, TBlocks, TFieldPlugins> | null;
+    [
+      F in ContentField<TFields> as F extends { required: true } ? never : F["name"]
+    ]?: FieldValueInput<F, TBlocks, TFieldPlugins> | null;
   }
 >;
 

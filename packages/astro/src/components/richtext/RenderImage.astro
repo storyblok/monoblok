@@ -1,9 +1,9 @@
 ---
-import { type StoryblokRichTextNode, buildStoryblokImage } from '@storyblok/richtext';
-import type { StoryblokAstroRichTextRenderContext } from '../../richtext-helpers';
-import ElementTag from './ElementTag.astro';
+import { type StoryblokRichTextNode, buildStoryblokImage } from "@storyblok/richtext";
+import type { StoryblokAstroRichTextRenderContext } from "../../richtext-helpers";
+import ElementTag from "./ElementTag.astro";
 
-type ImageNode = StoryblokRichTextNode & { type: 'image' };
+type ImageNode = StoryblokRichTextNode & { type: "image" };
 interface Props {
   node: ImageNode;
   options: StoryblokAstroRichTextRenderContext;
@@ -21,7 +21,7 @@ const optimizedNode: ImageNode = optimized
         ...optimized.attrs,
         src: optimized.src,
       },
-      type: 'image',
+      type: "image",
     }
   : node;
 ---

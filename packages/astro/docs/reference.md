@@ -98,7 +98,9 @@ const { block, editable } = Astro.props;
 ---
 
 <main {...editable}>
-  {block.body?.map((child: StoryblokBlockData) => <StoryblokBlock block={child} />)}
+  {block.body?.map((child: StoryblokBlockData) => (
+    <StoryblokBlock block={child} />
+  ))}
 </main>
 ```
 
@@ -457,13 +459,11 @@ const { headerRows, bodyRows } = splitTableRows(content);
 ---
 
 <table class="custom-table">
-  {
-    headerRows.length > 0 && (
-      <thead>
-        <StoryblokRichText document={headerRows} {...context} />
-      </thead>
-    )
-  }
+  {headerRows.length > 0 && (
+    <thead>
+      <StoryblokRichText document={headerRows} {...context} />
+    </thead>
+  )}
   <tbody>
     <StoryblokRichText document={bodyRows} {...context} />
   </tbody>

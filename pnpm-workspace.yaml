@@ -60,17 +60,7 @@ catalogs:
 # version-matrix playgrounds legitimately need their own pins.
 catalogMode: prefer
 
-# The bundled rolldown-plugin-dts resolves `vue-tsc` from its own location, not
-# from the package being built. Without a declared peer, that falls through to
-# whatever pnpm hoists, so a second `vue-tsc` anywhere in the workspace can end
-# up generating `@storyblok/vue`'s declarations.
 packageExtensions:
-  "@voidzero-dev/vite-plus-core":
-    peerDependencies:
-      vue-tsc: "*"
-    peerDependenciesMeta:
-      vue-tsc:
-        optional: true
   # `@testing-library/jest-dom/vitest` imports and augments `vitest` without
   # declaring it, so pnpm resolves it to whichever copy it hoists. Declaring the
   # peer makes it use the importing package's copy, so the matchers' types land
@@ -80,6 +70,16 @@ packageExtensions:
       vitest: "*"
     peerDependenciesMeta:
       vitest:
+        optional: true
+  # The bundled rolldown-plugin-dts resolves `vue-tsc` from its own location, not
+  # from the package being built. Without a declared peer, that falls through to
+  # whatever pnpm hoists, so a second `vue-tsc` anywhere in the workspace can end
+  # up generating `@storyblok/vue`'s declarations.
+  "@voidzero-dev/vite-plus-core":
+    peerDependencies:
+      vue-tsc: "*"
+    peerDependenciesMeta:
+      vue-tsc:
         optional: true
 
 # Workspace-only manifest tweaks for blueprints (ADR-0023).

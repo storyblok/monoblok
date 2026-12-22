@@ -71,7 +71,7 @@
       "@angular/build>undici": "^7.30.4",
       "@netlify/edge-bundler>tar": "^8.1.7",
       "@netlify/dev-utils>@whatwg-node/server": "^0.13.3",
-      "@opentelemetry/resources@<2.12.1": "^2.12.1",
+      "@opentelemetry/resources@<2.12.2": "^2.12.2",
       "@netlify/zip-it-and-ship-it>minimatch": "^11.0.12",
       "@netlify/zip-it-and-ship-it>yargs": "^18.2.1",
       "@netlify/config>yargs": "^18.2.1",
@@ -81,7 +81,11 @@
       "@hey-api/shared>open": "^11.0.4",
       "@vercel/analytics>@sveltejs/kit": "^3.5.0",
       "cssstyle>@asamuzakjp/css-color": "^7.1.3",
-      "@vitest/mocker@<4.1.12": "4.1.12"
+      "@vitest/mocker@<4.1.12": "4.1.12",
+      "node-forge@<1.4.5": "^1.4.5",
+      "seroval@<1.9.4": "^1.9.4",
+      "srvx@1": "^1.0.9",
+      "cac@7": "^7.1.1"
     }
   }
 }

@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@astrojs/react": "^6.0.0",
-    "@astrojs/vercel": "^11.0.3",
+    "@astrojs/vercel": "^11.0.22",
     "@storyblok/api-client": "workspace:*",
     "@storyblok/astro": "workspace:*",
     "astro": "^7.2.8",

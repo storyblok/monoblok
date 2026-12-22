@@ -23,7 +23,7 @@
 	},
 	"dependencies": {
 		"@astrojs/netlify": "^8.2.15",
-		"@astrojs/vercel": "^11.0.10",
+		"@astrojs/vercel": "^11.0.22",
 		"@storyblok/api-client": "workspace:^",
 		"@storyblok/astro": "workspace:^",
 		"astro": "^7.3.3"

@@ -237,24 +237,13 @@ const mapOptionValue = (
 };
 
 /**
- * Options field reference mapper.
+ * Option and options field reference mapper. Either field type can hold a
+ * single value or an array, e.g. after switching between single and multi option.
  */
-const optionsFieldRefMapper: RefMapper = (data, { schema, maps }) => {
-  if (!Array.isArray(data)) {
-    return data;
-  }
-
-  return data.map((d: any) => mapOptionValue(d, schema, maps)) as any;
-};
-
-/**
- * Single option field reference mapper. Real spaces hold single option values
- * as arrays too, e.g. `["<uuid>"]` in a field with `max_options`.
- */
-const optionFieldRefMapper: RefMapper = (data, options) =>
-  Array.isArray(data)
-    ? optionsFieldRefMapper(data, options)
-    : (mapOptionValue(data, options.schema, options.maps) as any);
+const optionFieldRefMapper: RefMapper = (data, { schema, maps }) =>
+  (Array.isArray(data)
+    ? data.map((d) => mapOptionValue(d, schema, maps))
+    : mapOptionValue(data, schema, maps)) as any;
 
 const fieldRefMappers = {
   asset: assetFieldRefMapper,
@@ -262,7 +251,7 @@ const fieldRefMappers = {
   multiasset: multiassetFieldRefMapper,
   multilink: multilinkFieldRefMapper,
   option: optionFieldRefMapper,
-  options: optionsFieldRefMapper,
+  options: optionFieldRefMapper,
   richtext: richtextFieldRefMapper,
 } as const;
 

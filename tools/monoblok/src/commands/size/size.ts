@@ -357,9 +357,8 @@ export async function bundleEntry(
   });
 
   const chunks = new Map(
-    output.flatMap(
-      (item): Array<[string, OutputChunk]> =>
-        item.type === "chunk" ? [[item.fileName, item]] : [],
+    output.flatMap((item): Array<[string, OutputChunk]> =>
+      item.type === "chunk" ? [[item.fileName, item]] : [],
     ),
   );
   const loaded = new Set<OutputChunk>();

@@ -1,6 +1,11 @@
 ---
-import { attrsToHtmlString, isSelfClosing, type StoryblokRichTextRenderSpec, type StoryblokRichTextElement } from '@storyblok/richtext';
-import { buildAstroAttrs } from '../../richtext-helpers';
+import {
+  attrsToHtmlString,
+  isSelfClosing,
+  type StoryblokRichTextRenderSpec,
+  type StoryblokRichTextElement,
+} from "@storyblok/richtext";
+import { buildAstroAttrs } from "../../richtext-helpers";
 
 interface Props {
   type: StoryblokRichTextElement;
@@ -11,26 +16,24 @@ interface Props {
 const { type, specs, parentAttrs } = Astro.props;
 ---
 
-{
-  specs.map((spec) => {
-    const { tag, children, attrs: specAttrs } = spec;
-    const Tag = tag;
-    const mergedAttrs = { ...specAttrs, ...parentAttrs };
-    const processedAttrs = buildAstroAttrs(type, mergedAttrs);
+{specs.map((spec) => {
+  const { tag, children, attrs: specAttrs } = spec;
+  const Tag = tag;
+  const mergedAttrs = { ...specAttrs, ...parentAttrs };
+  const processedAttrs = buildAstroAttrs(type, mergedAttrs);
 
-    if (isSelfClosing(Tag)) {
-      return <Fragment set:html={`<${tag}${attrsToHtmlString(processedAttrs)}>`} />;
-    }
-    return (
-      <Tag {...processedAttrs}>
-        {children ? (
-          <Astro.self type={type} specs={children} parentAttrs={parentAttrs}>
-            <slot />
-          </Astro.self>
-        ) : (
+  if (isSelfClosing(Tag)) {
+    return <Fragment set:html={`<${tag}${attrsToHtmlString(processedAttrs)}>`} />;
+  }
+  return (
+    <Tag {...processedAttrs}>
+      {children ? (
+        <Astro.self type={type} specs={children} parentAttrs={parentAttrs}>
           <slot />
-        )}
-      </Tag>
-    );
-  })
-}
+        </Astro.self>
+      ) : (
+        <slot />
+      )}
+    </Tag>
+  );
+})}

@@ -22,12 +22,14 @@ const { slug } = Astro.params;
 const payload = await getPayload<ServerData, MyStory>({ locals: Astro.locals });
 
 // Use live preview data or fetch fresh data
-const response = payload?.story ? undefined : await client.stories.get(slug || "home", {
-  query: {
-    version: "draft",
-    resolve_relations: RESOLVE_RELATIONS.join(","),
-  },
-});
+const response = payload?.story
+  ? undefined
+  : await client.stories.get(slug || "home", {
+      query: {
+        version: "draft",
+        resolve_relations: RESOLVE_RELATIONS.join(","),
+      },
+    });
 
 const story = payload?.story ?? response?.data?.story;
 
@@ -47,13 +49,13 @@ const disableLivePreview = disabledSlugs.includes(slug || "");
 <BaseLayout>
   <p>{users?.length} users loaded.</p>
   <StoryblokBlock block={story.content} />
-  {
-    inEditor && (
-      <Widget disableLivePreview={disableLivePreview}>
-        <UserModal client:load />
-      </Widget>
-    )
-  }
-  {!disableLivePreview && <StoryblokPreview liveUpdate bridgeOptions={{ resolveRelations: RESOLVE_RELATIONS }} />}
+  {inEditor && (
+    <Widget disableLivePreview={disableLivePreview}>
+      <UserModal client:load />
+    </Widget>
+  )}
+  {!disableLivePreview && (
+    <StoryblokPreview liveUpdate bridgeOptions={{ resolveRelations: RESOLVE_RELATIONS }} />
+  )}
 </BaseLayout>
 <StoryblokServerData users={users} />

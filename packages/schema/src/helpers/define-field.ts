@@ -333,10 +333,9 @@ type MemberFor<T> = T extends { type: infer TType } ? Extract<Field, { type: TTy
 type NoExtraKeys<T> = T extends { type: "custom" }
   ? unknown
   : {
-      [K in Exclude<
-        keyof T,
-        keyof MemberFor<T> | DslKeysFor<MemberFor<T>>
-      >]: Invalid<`unknown option "${K & string}" for this field type`>;
+      [
+        K in Exclude<keyof T, keyof MemberFor<T> | DslKeysFor<MemberFor<T>>>
+      ]: Invalid<`unknown option "${K & string}" for this field type`>;
     };
 
 /**

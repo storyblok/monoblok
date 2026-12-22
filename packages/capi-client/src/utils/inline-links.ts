@@ -25,10 +25,9 @@ export type InlinedLink<
   TStory = Story,
 > = string extends TResolveLinks
   ? TStory | ResolvedLinkUrl | LinkWithFullSlug
-  :
-      | (TResolveLinks extends "story" ? TStory : never)
-      | (TResolveLinks extends "url" ? ResolvedLinkUrl : never)
-      | (TResolveLinks extends "link" ? LinkWithFullSlug | TStory : never);
+  : | (TResolveLinks extends "story" ? TStory : never)
+    | (TResolveLinks extends "url" ? ResolvedLinkUrl : never)
+    | (TResolveLinks extends "link" ? LinkWithFullSlug | TStory : never);
 
 type WithoutIndexSignature<T> = {
   [K in keyof T as string extends K ? never : number extends K ? never : K]: T[K];
@@ -42,14 +41,13 @@ type StoryMultilinkValue = Extract<MultilinkFieldValue, { linktype: "story" }>;
  */
 export type InlinedMultilinkValue<TLink> = [TLink] extends [never]
   ? MultilinkFieldValue
-  :
-      | Exclude<MultilinkFieldValue, { linktype: "story" }>
-      | Prettify<
-          WithoutIndexSignature<StoryMultilinkValue> & {
-            story?: TLink;
-            [key: string]: string | null | TLink | undefined;
-          }
-        >;
+  : | Exclude<MultilinkFieldValue, { linktype: "story" }>
+    | Prettify<
+        WithoutIndexSignature<StoryMultilinkValue> & {
+          story?: TLink;
+          [key: string]: string | null | TLink | undefined;
+        }
+      >;
 
 type InlinedLinkMark<TMark, TLink> = TMark extends { type: "link"; attrs: infer TAttrs }
   ? Omit<TMark, "attrs"> & { attrs: TAttrs & { story?: TLink } }

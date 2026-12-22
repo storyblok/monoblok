@@ -11,8 +11,7 @@ defineProps<StoryblokFallbackComponentProps>();
   <div class="fallback-component">
     <p>
       Component could not be found for block
-      <span class="component">{{ block.component }}</span
-      >! Is it configured correctly?
+      <span class="component">{{ block.component }}</span>! Is it configured correctly?
     </p>
   </div>
 </template>

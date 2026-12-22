@@ -5,30 +5,27 @@ import {
   isSelfClosing,
   type StoryblokRichTextMark,
   type StoryblokRichTextNode,
-} from '@storyblok/richtext';
-import { buildAstroAttrs } from '../../richtext-helpers';
+} from "@storyblok/richtext";
+import { buildAstroAttrs } from "../../richtext-helpers";
 interface Props {
-  node:
-    Exclude<StoryblokRichTextNode, { type: 'text' }> | StoryblokRichTextMark;
+  node: Exclude<StoryblokRichTextNode, { type: "text" }> | StoryblokRichTextMark;
 }
 const { node } = Astro.props;
 
 const Tag = resolveTag(node);
-const attrs = 'attrs' in node ? (node.attrs ?? {}) : {};
+const attrs = "attrs" in node ? (node.attrs ?? {}) : {};
 const processedAttrs = buildAstroAttrs(node.type, attrs);
 const selfClosing = Tag && isSelfClosing(Tag);
 ---
 
-{
-  Tag ? (
-    selfClosing ? (
-      <Fragment set:html={`<${Tag}${attrsToHtmlString(processedAttrs)}>`} />
-    ) : (
-      <Tag {...processedAttrs}>
-        <slot />
-      </Tag>
-    )
+{Tag ? (
+  selfClosing ? (
+    <Fragment set:html={`<${Tag}${attrsToHtmlString(processedAttrs)}>`} />
   ) : (
-    <slot />
+    <Tag {...processedAttrs}>
+      <slot />
+    </Tag>
   )
-}
+) : (
+  <slot />
+)}

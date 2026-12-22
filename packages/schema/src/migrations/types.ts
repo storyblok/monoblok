@@ -37,7 +37,9 @@ export type FieldNameIn<
 /** `"<block>.<field>"` for every block/content-field pair in the schema. */
 export type FieldPathOf<TSchema extends SchemaShape> = Extract<
   {
-    [B in TSchema["blocks"] as B["name"]]: `${B["name"] & string}.${ContentFields<B>["name"] & string}`;
+    [
+      B in TSchema["blocks"] as B["name"]
+    ]: `${B["name"] & string}.${ContentFields<B>["name"] & string}`;
   }[BlockNameOf<TSchema>],
   string
 >;

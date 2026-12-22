@@ -1,9 +1,9 @@
 ---
-import { marked } from 'marked';
-import type { Block } from '../../schema/schema';
+import { marked } from "marked";
+import type { Block } from "../../schema/schema";
 
 interface Props {
-  block: Block<'media'>;
+  block: Block<"media">;
 }
 
 const { block } = Astro.props;
@@ -17,7 +17,7 @@ const parsedText = block.text ? await marked.parse(block.text) : null;
         <div class="overflow-hidden rounded-2xl shadow-xl">
           <img
             src={block.image.filename}
-            alt={block.image.alt ?? ''}
+            alt={block.image.alt ?? ""}
             class="h-auto w-full object-cover"
             width="1200"
             height="675"

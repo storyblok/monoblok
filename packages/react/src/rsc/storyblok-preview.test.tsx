@@ -627,11 +627,9 @@ describe("StoryblokPreview (server mode)", () => {
   it("filters editor events by the current story id after a client-side navigation", async () => {
     const storyA = makeStory({ id: 1, slug: "a" });
     const storyB = makeStory({ id: 2, slug: "b" });
-    const renderContent = vi.fn(
-      async (story: LivePreviewStory): Promise<ReactNode> => (
-        <div data-testid="content">{String(story.slug)}</div>
-      ),
-    );
+    const renderContent = vi.fn(async (story: LivePreviewStory): Promise<ReactNode> => (
+      <div data-testid="content">{String(story.slug)}</div>
+    ));
 
     const elementA = await StoryblokPreview({ story: storyA, renderContent });
     const { rerender, getByTestId } = render(elementA);
@@ -661,11 +659,9 @@ describe("StoryblokPreview (server mode)", () => {
 
   it("keeps a pending debounced update when an event for another story arrives", async () => {
     const story = makeStory({ id: 1, slug: "page" });
-    const renderContent = vi.fn(
-      async (live: LivePreviewStory): Promise<ReactNode> => (
-        <div data-testid="content">{String(live.slug)}</div>
-      ),
-    );
+    const renderContent = vi.fn(async (live: LivePreviewStory): Promise<ReactNode> => (
+      <div data-testid="content">{String(live.slug)}</div>
+    ));
 
     const element = await StoryblokPreview({ story, renderContent });
     render(element);
@@ -926,11 +922,9 @@ describe("StoryblokPreview (server mode)", () => {
   });
 
   it("keeps a pending debounced edit when a story without content arrives (visual history)", async () => {
-    const renderContent = vi.fn(
-      async (live: LivePreviewStory): Promise<ReactNode> => (
-        <div data-testid="content">{String(live.slug)}</div>
-      ),
-    );
+    const renderContent = vi.fn(async (live: LivePreviewStory): Promise<ReactNode> => (
+      <div data-testid="content">{String(live.slug)}</div>
+    ));
     const element = await StoryblokPreview({ story: makeStory(), renderContent });
     render(element);
     await vi.waitFor(() => expect(editorCallback).toBeDefined());

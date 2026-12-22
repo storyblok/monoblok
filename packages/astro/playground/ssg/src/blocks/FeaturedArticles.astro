@@ -5,18 +5,16 @@ const { block, editable } = Astro.props;
 <div {...editable} class="wrapper">
   <h2 class="heading">{block?.heading}</h2>
   <div class="posts">
-    {
-      block.posts?.map((post: { name: string; full_slug: string }) => {
-        return (
-          <div class="post">
-            <p class="post-title">{post.name}</p>
-            <a class="post-link" href={post.full_slug}>
-              Read full article
-            </a>
-          </div>
-        );
-      })
-    }
+    {block.posts?.map((post: { name: string; full_slug: string }) => {
+      return (
+        <div class="post">
+          <p class="post-title">{post.name}</p>
+          <a class="post-link" href={post.full_slug}>
+            Read full article
+          </a>
+        </div>
+      );
+    })}
   </div>
 </div>
 <style>

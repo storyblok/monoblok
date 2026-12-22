@@ -7,9 +7,7 @@ const { block, editable } = Astro.props;
 ---
 
 <div {...editable}>
-  <h2 class="heading">
-    {block.headline}
-  </h2>
+  <h2 class="heading">{block.headline}</h2>
   <StoryblokRichText document={block?.text} components={{ heading: Heading, bold: Bold }} />
 </div>
 <style>

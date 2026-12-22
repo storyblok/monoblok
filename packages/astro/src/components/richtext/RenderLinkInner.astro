@@ -1,7 +1,7 @@
 ---
-import { type StoryblokRichTextTextNode, getInnerMarks } from '@storyblok/richtext';
-import type { StoryblokAstroRichTextRenderContext } from '../../richtext-helpers';
-import RenderTextNodeWithMarks from './RenderTextNodeWithMarks.astro';
+import { type StoryblokRichTextTextNode, getInnerMarks } from "@storyblok/richtext";
+import type { StoryblokAstroRichTextRenderContext } from "../../richtext-helpers";
+import RenderTextNodeWithMarks from "./RenderTextNodeWithMarks.astro";
 
 interface Props {
   nodes: StoryblokRichTextTextNode[];
@@ -10,15 +10,7 @@ interface Props {
 const { nodes, options } = Astro.props;
 ---
 
-{
-  nodes.map((node) => {
-    const innermarks = getInnerMarks(node);
-    return (
-      <RenderTextNodeWithMarks
-        node={node}
-        marks={innermarks}
-        options={options}
-      />
-    );
-  })
-}
+{nodes.map((node) => {
+  const innermarks = getInnerMarks(node);
+  return <RenderTextNodeWithMarks node={node} marks={innermarks} options={options} />;
+})}

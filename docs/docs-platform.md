@@ -39,7 +39,8 @@ the docs for the installed version at `node_modules/<pkg>/dist/docs/reference.md
 docs platform is the only source. There's no copy to keep in sync in this repo.
 
 - **Opt in:** Add the page's path to `package.json`, for example
-  `"docs": { "path": "/docs/libraries/js/react-sdk" }`.
+  `"docs": { "path": "/docs/libraries/js/react-sdk" }`. The package's `files` must cover
+  `dist/docs`.
 - **Version check:** `tools/docs-fetch.mjs` reads the page's `.md` from storyblok.com and stops the
   publish when it documents another major.minor than the release. Merge the docs PR for the new
   minor, wait for the deploy, then publish. Patches don't need a docs change.

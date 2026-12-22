@@ -71,6 +71,16 @@ packageExtensions:
     peerDependenciesMeta:
       vue-tsc:
         optional: true
+  # `@testing-library/jest-dom/vitest` imports and augments `vitest` without
+  # declaring it, so pnpm resolves it to whichever copy it hoists. Declaring the
+  # peer makes it use the importing package's copy, so the matchers' types land
+  # on the `vitest` the tests import.
+  "@testing-library/jest-dom":
+    peerDependencies:
+      vitest: "*"
+    peerDependenciesMeta:
+      vitest:
+        optional: true
 
 # Workspace-only manifest tweaks for blueprints (ADR-0023).
 pnpmfile: blueprints/.pnpmfile.cjs

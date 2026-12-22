@@ -145,7 +145,7 @@ overrides:
   srvx@1: ^1.0.9
   cac@7: ^7.1.1
 
-packageExtensionsChecksum: sha256-bBM6HAIkK3k2+R6t6iJg0o+e5wvWKPe2owHp9vxdZJg=
+packageExtensionsChecksum: sha256-ZSdY8yoZjpFLbOGWOZ2cLSmkX45MCdAk+CB5e0atyvU=
 
 pnpmfileChecksum: sha256-P063mArHSLezfwqcqkiQEbnPg7lRKEXepwL4m5M6lGs=
 
@@ -1376,7 +1376,7 @@ importers:
         version: link:../../tools/visual-editor-qa
       '@testing-library/jest-dom':
         specifier: ^6.6.3
-        version: 6.9.1
+        version: 6.9.1(vitest@4.1.10)
       '@testing-library/react':
         specifier: ^16.3.0
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.3.0(@types/react@19.2.3))(@types/react@19.2.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -9015,6 +9015,11 @@ packages:
   '@testing-library/jest-dom@6.9.1':
     resolution: {integrity: sha512-zIcONa+hVtVSSep9UT3jZ5rizo2BsxgyDYU7WFD5eICBE7no3881HGeb/QkGfsJs6JTkY1aQhT7rIPC7e+0nnA==}
     engines: {node: '>=14', npm: '>=6', yarn: '>=1'}
+    peerDependencies:
+      vitest: '*'
+    peerDependenciesMeta:
+      vitest:
+        optional: true
 
   '@testing-library/react@16.3.2':
     resolution: {integrity: sha512-XU5/SytQM+ykqMnAnvB2umaJNIOsLF3PVv//1Ew4CTcpz0/BRyy/af40qqrt7SjKpDdT1saBMc42CUok5gaw+g==}
@@ -26245,7 +26250,7 @@ snapshots:
       picocolors: 1.1.1
       pretty-format: 27.5.1
 
-  '@testing-library/jest-dom@6.9.1':
+  '@testing-library/jest-dom@6.9.1(vitest@4.1.10)':
     dependencies:
       '@adobe/css-tools': 4.4.4
       aria-query: 5.3.2
@@ -26253,6 +26258,8 @@ snapshots:
       dom-accessibility-api: 0.6.3
       picocolors: 1.1.1
       redent: 3.0.0
+    optionalDependencies:
+      vitest: 4.1.10(@opentelemetry/api@1.9.1)(@types/node@24.11.0)(@vitest/browser-preview@4.1.10)(@vitest/coverage-v8@4.1.10)(@vitest/ui@4.1.10)(happy-dom@21.0.4)(jsdom@27.4.0)(msw@2.12.10(@types/node@24.11.0)(typescript@6.0.3))(vite@6.4.6(@types/node@24.11.0)(jiti@2.7.0)(less@4.6.4)(lightningcss@1.33.0)(sass-embedded@1.108.2)(sass@1.108.2)(terser@5.51.4)(tsx@4.21.0)(yaml@2.9.1))
 
   '@testing-library/react@16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.3.0(@types/react@19.2.3))(@types/react@19.2.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:

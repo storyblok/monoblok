@@ -244,8 +244,11 @@ locking. A plugin takes space-level settings only when its developer enabled the
 them.
 
 `--data` merges into the settings as a JSON Merge Patch, so it changes only the keys it names, and
-`null` removes a key. `--set space_level_settings=<json>` replaces all settings. The command sends
-only what changed, and skips a plugin without a change as `unchanged`.
+`null` removes a key. `--set space_level_settings=<json>` replaces all settings. A dotted path
+changes or removes one key of existing settings, such as `--set space_level_settings.region=eu` or
+`--unset space_level_settings.region`. With a path, `--set` writes a string: use `--data` for
+numbers and booleans. The command sends only what changed, and skips a plugin without a change as
+`unchanged`.
 
 For access, output, errors, and exit codes, refer to the
 [plugins overview](/docs/tooling/cli/plugins).
@@ -265,13 +268,13 @@ storyblok plugins update - [flags]
 
 ## Flags
 
-| Flag              | Type    | Description                                                                                   |
-| ----------------- | ------- | --------------------------------------------------------------------------------------------- |
-| `--space`, `-s`   | integer | _Required._ The ID of the Storyblok space.                                                    |
-| `--data`          | string  | _Optional._ The fields as a JSON object, merged as a JSON Merge Patch.                        |
-| `--set`           | string  | _Optional._ `<field>=<json>`, replacing the field: `space_level_settings` or `public_config`. |
-| `--unset`         | string  | _Optional._ Clear a field.                                                                    |
-| `--dry-run`, `-d` | boolean | _Optional._ Print what the command would change without writing it.                           |
+| Flag              | Type    | Description                                                                                                                         |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `--space`, `-s`   | integer | _Required._ The ID of the Storyblok space.                                                                                          |
+| `--data`          | string  | _Optional._ The fields as a JSON object, merged as a JSON Merge Patch.                                                              |
+| `--set`           | string  | _Optional._ `<field>=<json>`, replacing the field: `space_level_settings` or `public_config`. `<field>.<key>=<value>` sets one key. |
+| `--unset`         | string  | _Optional._ Clear a field, or remove one key with `<field>.<key>`.                                                                  |
+| `--dry-run`, `-d` | boolean | _Optional._ Print what the command would change without writing it.                                                                 |
 
 ## Examples
 

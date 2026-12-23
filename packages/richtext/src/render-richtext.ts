@@ -7,7 +7,6 @@ import {
   isSelfClosing,
   isTableHeaderRow,
   normalizeNodes,
-  processAttrs,
   resolveTag,
   styleToString,
 } from "./core";
@@ -17,15 +16,24 @@ import type {
   StoryblokRichTextRenderContext,
   StoryblokRichTextRenderSpec,
 } from "./core";
+import { type AttrMap, DEFAULT_ATTR_MAP, processAttrsWithMap } from "./core/attribute";
+import { escapeChars } from "./core/escape";
 import type { RichTextMark, RichTextNode } from "./generated/overlay/types.gen";
 
+const HTML_ENTITIES: Readonly<Record<string, string>> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#039;",
+};
+
 function escapeHtml(unsafeText: string): string {
-  return unsafeText
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
+  // Keep a malformed non-string `text` failing the way it always has.
+  if (typeof unsafeText !== "string") {
+    return (unsafeText as string).replace(/&/g, "&amp;");
+  }
+  return escapeChars(unsafeText, HTML_ENTITIES);
 }
 
 /**
@@ -349,19 +357,23 @@ function renderStaticStructure(
   return result;
 }
 
+/** Attribute map used for rendering: keeps `colspan`/`rowspan` lowercase in HTML. */
+const RENDER_ATTR_MAP: AttrMap = {
+  ...DEFAULT_ATTR_MAP,
+  colspan: "colspan",
+  rowspan: "rowspan",
+};
+
 /** Builds HTML attribute string from node/mark type and attrs. */
 export function buildHtmlAttrs(
   type: StoryblokRichTextElement,
   attrs: Record<string, unknown> | undefined,
 ): string {
-  const processed = processAttrs(type, attrs, {
-    colspan: "colspan",
-    rowspan: "rowspan",
-  });
+  // `processAttrsWithMap` returns a fresh object, so it can be changed in place.
+  // `undefined` falls back to `{}` exactly like `processAttrs`' default parameter.
+  const finalAttrs = processAttrsWithMap(type, attrs === undefined ? {} : attrs, RENDER_ATTR_MAP);
 
-  const styleObj = processed.style as Record<string, unknown> | undefined;
-  const finalAttrs: Record<string, unknown> = { ...processed };
-
+  const styleObj = finalAttrs.style as Record<string, unknown> | undefined;
   if (styleObj) {
     finalAttrs.style = styleToString(styleObj);
   }

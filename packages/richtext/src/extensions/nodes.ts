@@ -1,4 +1,3 @@
-import Emoji from "@tiptap/extension-emoji";
 import type { ExtensionAttrs, ExtensionOptions } from "./extension-types";
 import { Node } from "@tiptap/core";
 import { BulletList, ListItem, OrderedList } from "@tiptap/extension-list";
@@ -19,7 +18,14 @@ export { Document, Text };
 export function buildEmojiExtension(options?: ExtensionOptions<"emoji">) {
   const parser = options?.attributeParsers;
 
-  return Emoji.extend({
+  // Schema-only emoji node. `@tiptap/extension-emoji` would add the full emoji
+  // dataset (~500 kB minified), suggestion UI and input rules, none of which
+  // parsing HTML needs; these are the schema properties it defines.
+  return Node.create({
+    name: "emoji",
+    inline: true,
+    group: "inline",
+    selectable: false,
     parseHTML:
       options?.parseHTML ??
       (() => {

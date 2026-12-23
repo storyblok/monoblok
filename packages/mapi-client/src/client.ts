@@ -17,15 +17,22 @@ import { ClientError } from "./error";
 import type { RateLimitConfig } from "./utils/rate-limit";
 import { createThrottleManager } from "./utils/rate-limit";
 import { querySerializer } from "./utils/query-serializer";
+import { createAppProvisionsResource } from "./resources/app-provisions";
+import { createAppsResource } from "./resources/apps";
 import { createAssetFoldersResource } from "./resources/asset-folders";
 import { createAssetsResource } from "./resources/assets";
 import { createComponentFoldersResource } from "./resources/component-folders";
 import { createComponentsResource } from "./resources/components";
 import { createDatasourceEntriesResource } from "./resources/datasource-entries";
 import { createDatasourcesResource } from "./resources/datasources";
+import { createDisclaimersResource } from "./resources/disclaimers";
 import { createExperimentsResource } from "./resources/experiments";
+import { createFieldTypesResource } from "./resources/field-types";
 import { createInternalTagsResource } from "./resources/internal-tags";
+import { createLabAppsResource } from "./resources/lab-apps";
+import { createOrgFieldTypesResource } from "./resources/org-field-types";
 import { createOrgsResource } from "./resources/orgs";
+import { createPartnerFieldTypesResource } from "./resources/partner-field-types";
 import { createPresetsResource } from "./resources/presets";
 import { createReleasesResource } from "./resources/releases";
 import { createSharedAssetFoldersResource } from "./resources/shared-asset-folders";
@@ -563,14 +570,20 @@ function buildResources<DefaultThrowOnError extends boolean = false>(
     );
   };
 
+  const unscopedDeps = { client, wrapRequest: deps.wrapRequest };
+
   return {
+    appProvisions: createAppProvisionsResource(deps),
+    apps: createAppsResource<DefaultThrowOnError>(unscopedDeps),
     assetFolders: createAssetFoldersResource(deps),
     assets: createAssetsResource(deps),
     componentFolders: createComponentFoldersResource(deps),
     datasourceEntries: createDatasourceEntriesResource(deps),
     datasources: createDatasourcesResource(deps),
-    experiments: createExperimentsResource(deps),
     delete: httpDelete,
+    disclaimers: createDisclaimersResource<DefaultThrowOnError>(unscopedDeps),
+    experiments: createExperimentsResource(deps),
+    fieldTypes: createFieldTypesResource<DefaultThrowOnError>(unscopedDeps),
     get: httpGet,
     patch: httpPatch,
     interceptors: client.interceptors as Middleware<
@@ -580,7 +593,10 @@ function buildResources<DefaultThrowOnError extends boolean = false>(
       ResolvedRequestOptions
     >,
     internalTags: createInternalTagsResource(deps),
-    orgs: createOrgsResource<DefaultThrowOnError>({ client, wrapRequest: deps.wrapRequest }),
+    labApps: createLabAppsResource(deps),
+    orgFieldTypes: createOrgFieldTypesResource<DefaultThrowOnError>(unscopedDeps),
+    orgs: createOrgsResource<DefaultThrowOnError>(unscopedDeps),
+    partnerFieldTypes: createPartnerFieldTypesResource<DefaultThrowOnError>(unscopedDeps),
     post: httpPost,
     presets: createPresetsResource(deps),
     releases: createReleasesResource(deps),
@@ -591,7 +607,7 @@ function buildResources<DefaultThrowOnError extends boolean = false>(
     spaceRoles: createSpaceRolesResource(deps),
     spaces: createSpacesResource(deps),
     strata: createStrataResource(deps),
-    users: createUsersResource<DefaultThrowOnError>({ client, wrapRequest: deps.wrapRequest }),
+    users: createUsersResource<DefaultThrowOnError>(unscopedDeps),
     webhooks: createWebhooksResource(deps),
     workflowStages: createWorkflowStagesResource(deps),
     workflows: createWorkflowsResource(deps),

@@ -80,8 +80,9 @@ This script will:
 - Verify you're up to date with the remote branch
 - Run `nx release` through its programmatic API to:
   - Analyze conventional commits since the last release
-  - Determine each package's version bump from the commits that touched its own files (see
-    [ADR-0047](adr/adr-0047.md))
+  - Determine each package's version bump from the commits that changed its own files. A commit
+    without a scope that changed files outside all packages counts for every package; commitlint
+    requires a scope, so this is rare (see [ADR-0047](adr/adr-0047.md))
   - Create version commits
   - Create git tags (`{project}@{version}`, e.g. `@storyblok/astro@7.2.0`)
   - Push changes to the repository

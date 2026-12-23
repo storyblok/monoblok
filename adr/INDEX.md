@@ -91,6 +91,5 @@ without a conflict, which is why ADR-0017 and ADR-0022 each exist twice.
 - `adr-0046.md`: Stories CRUD commands extend the CRUD layer through optional hooks: streamed stdin,
   a per-record fetch before each write, story targets by id, uuid, or full slug, result lines with
   the story's identifiers, and a check against the space's blocks before a write.
-- `adr-0047.md`: On Nx 22, `pnpm release` derives version bumps with Nx 21's rules and passes them
-  to Nx as explicit specifiers, until Nx can version a project from only the commits that touch its
-  own files.
+- `adr-0047.md`: On Nx 22, `pnpm release` calculates version bumps with the Nx 21 rules and passes
+  them to Nx explicitly, until Nx can use these rules itself.

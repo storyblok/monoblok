@@ -1,4 +1,5 @@
 import { NODE_RENDER_MAP } from "../generated/render-map.generated";
+import { escapeChars } from "./escape";
 import { isValidStyleValue, stringToStyle } from "./style";
 import type { StoryblokRichTextElement } from "./types";
 
@@ -35,7 +36,7 @@ const STYLE_MAP: StyleMap = {
 /**
  * Maps Tiptap attribute names to HTML attribute names.
  */
-const DEFAULT_ATTR_MAP: AttrMap = {
+export const DEFAULT_ATTR_MAP: AttrMap = {
   body: "data-body",
   colspan: "colSpan",
   rowspan: "rowSpan",
@@ -64,6 +65,8 @@ export const EXCLUDED_ATTRS = new Set([
  */
 const DEFAULT_VALUE_ONE_ATTRS = new Set(["colspan", "rowspan", "order"]);
 
+const EMPTY_STYLE_MAP: Record<string, string> = {};
+
 // ============================================================================
 // Helper Functions
 // ============================================================================
@@ -89,37 +92,43 @@ function resolveStoryblokLinkHref(attrs: Record<string, unknown>): string | unde
   return undefined;
 }
 
+type StaticAttrs = {
+  staticAttrs: Record<string, unknown> | undefined;
+  staticStyle: Record<string, unknown> | undefined;
+};
+
+const NO_STATIC_ATTRS: StaticAttrs = { staticAttrs: undefined, staticStyle: undefined };
+const staticAttrsCache = new Map<string, StaticAttrs>();
+
 /**
  * Extracts static attributes and styles from the render map for a given element type.
+ * The render map is constant, so the result is computed once per type. Callers copy
+ * the returned objects before changing them.
  */
-function getStaticAttrsFromRenderMap(type: StoryblokRichTextElement): {
-  staticAttrs: Record<string, unknown>;
-  staticStyle: Record<string, unknown>;
-} {
-  const staticStyle: Record<string, unknown> = {};
-  let staticAttrs: Record<string, unknown> = {};
-
+function getStaticAttrsFromRenderMap(type: StoryblokRichTextElement): StaticAttrs {
+  // Only known types are cached, so unknown types in content can't grow the cache.
   if (!(type in NODE_RENDER_MAP)) {
-    return { staticAttrs, staticStyle };
+    return NO_STATIC_ATTRS;
   }
-
+  let cached = staticAttrsCache.get(type);
+  if (cached) {
+    return cached;
+  }
+  cached = NO_STATIC_ATTRS;
   const renderMap = NODE_RENDER_MAP[type as keyof typeof NODE_RENDER_MAP];
-  if (!renderMap || !("attrs" in renderMap)) {
-    return { staticAttrs, staticStyle };
+  if (renderMap && "attrs" in renderMap) {
+    const renderAttrs = renderMap.attrs || {};
+    const rawStyle =
+      "style" in renderAttrs && typeof renderAttrs.style === "string" ? renderAttrs.style : "";
+    const { style: _style, ...rest } = renderAttrs as Record<string, unknown>;
+    cached = {
+      staticAttrs: rest,
+      staticStyle: rawStyle ? stringToStyle(rawStyle) : undefined,
+    };
   }
 
-  const renderAttrs = renderMap.attrs || {};
-  const rawStyle =
-    "style" in renderAttrs && typeof renderAttrs.style === "string" ? renderAttrs.style : "";
-
-  const { style: _style, ...rest } = renderAttrs as Record<string, unknown>;
-  staticAttrs = rest;
-
-  if (rawStyle) {
-    Object.assign(staticStyle, stringToStyle(rawStyle));
-  }
-
-  return { staticAttrs, staticStyle };
+  staticAttrsCache.set(type, cached);
+  return cached;
 }
 
 /**
@@ -208,16 +217,32 @@ export function processAttrs(
   attrs: Record<string, unknown> = {},
   extendAttrMap: AttrMap = {},
 ): Record<string, unknown> {
+  const attrMap =
+    extendAttrMap && Object.keys(extendAttrMap).length > 0
+      ? { ...DEFAULT_ATTR_MAP, ...extendAttrMap }
+      : DEFAULT_ATTR_MAP;
+  return processAttrsWithMap(type, attrs, attrMap);
+}
+
+/**
+ * {@link processAttrs} with an already merged attribute map, so hot callers
+ * can build the map once instead of on every call.
+ * @internal
+ */
+export function processAttrsWithMap(
+  type: StoryblokRichTextElement,
+  attrs: Record<string, unknown>,
+  attrMap: AttrMap,
+): Record<string, unknown> {
   const { staticAttrs, staticStyle } = getStaticAttrsFromRenderMap(type);
-  const style: Record<string, unknown> = { ...staticStyle };
+  const style: Record<string, unknown> = staticStyle ? { ...staticStyle } : {};
   const rest: Record<string, unknown> = {};
 
-  const styleMap = STYLE_MAP[type] || {};
-  const attrMap = { ...DEFAULT_ATTR_MAP, ...extendAttrMap };
-  const mergedAttrs = { ...staticAttrs, ...attrs };
+  const styleMap = STYLE_MAP[type] || EMPTY_STYLE_MAP;
+  const mergedAttrs = staticAttrs ? { ...staticAttrs, ...attrs } : (attrs ?? {});
 
-  for (const [key, value] of Object.entries(mergedAttrs)) {
-    processAttribute(key, value, type, styleMap, attrMap, style, rest);
+  for (const key of Object.keys(mergedAttrs)) {
+    processAttribute(key, mergedAttrs[key], type, styleMap, attrMap, style, rest);
   }
 
   // Special handling for Storyblok links
@@ -228,29 +253,21 @@ export function processAttrs(
     }
   }
 
-  return {
-    ...rest,
-    ...(Object.keys(style).length > 0 && { style }),
-  };
+  if (Object.keys(style).length > 0) {
+    rest.style = style;
+  }
+  return rest;
 }
 
 /**
  * Escapes special HTML characters in attribute values.
  */
-export const escapeAttr = (value: unknown): string =>
-  String(value).replace(/[&"'<>]/g, (char) => {
-    switch (char) {
-      case "&":
-        return "&amp;";
-      case '"':
-        return "&quot;";
-      case "'":
-        return "&#39;";
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      default:
-        return char;
-    }
-  });
+const ATTR_ENTITIES: Readonly<Record<string, string>> = {
+  "&": "&amp;",
+  '"': "&quot;",
+  "'": "&#39;",
+  "<": "&lt;",
+  ">": "&gt;",
+};
+
+export const escapeAttr = (value: unknown): string => escapeChars(String(value), ATTR_ENTITIES);

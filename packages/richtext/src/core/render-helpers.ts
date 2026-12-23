@@ -2,7 +2,7 @@ import { MARK_RENDER_MAP, NODE_RENDER_MAP } from "../generated/render-map.genera
 import type { RichTextMark, RichTextNode } from "../generated/overlay/types.gen";
 import { escapeAttr } from "./attribute";
 
-const SELF_CLOSING_TAGS = [
+const SELF_CLOSING_TAGS = new Set([
   "area",
   "base",
   "br",
@@ -17,7 +17,7 @@ const SELF_CLOSING_TAGS = [
   "source",
   "track",
   "wbr",
-];
+]);
 
 /**
  * Resolves the HTML tag for a given Richtext node or mark.
@@ -61,7 +61,7 @@ export function resolveTag(node: RichTextNode | RichTextMark): string | null {
  *
  */
 export function isSelfClosing(tag: string): boolean {
-  return SELF_CLOSING_TAGS.includes(tag);
+  return SELF_CLOSING_TAGS.has(tag);
 }
 
 /**

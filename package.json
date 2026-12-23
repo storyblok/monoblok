@@ -72,6 +72,7 @@
       "@netlify/edge-bundler>tar": "^8.1.7",
       "@netlify/dev-utils>@whatwg-node/server": "^0.13.3",
       "@opentelemetry/resources@<2.12.2": "^2.12.2",
+      "@opentelemetry/core@<2.12.2": "^2.12.2",
       "@netlify/zip-it-and-ship-it>minimatch": "^11.0.12",
       "@netlify/zip-it-and-ship-it>yargs": "^18.2.1",
       "@netlify/config>yargs": "^18.2.1",

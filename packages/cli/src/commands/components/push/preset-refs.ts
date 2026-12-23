@@ -3,6 +3,7 @@ import type { Component, Preset } from "../constants";
 import { directories } from "../../../constants";
 import { loadManifest, resolveCommandPath } from "../../../utils/filesystem";
 import { toError } from "../../../utils";
+import { isRecord } from "../../../utils/object";
 import { getResponseStatus } from "../../../utils/error/error";
 import { getSharedAsset } from "../../assets/actions";
 import { makeGetAssetAPITransport } from "../../assets/streams";
@@ -183,12 +184,32 @@ export const remapPresetReferences = async ({
   fromSpace: string;
   basePath?: string;
 }): Promise<string[]> => {
-  const presetsWithContent = presets.filter((preset) => preset.preset?.component);
-  if (fromSpace === space || presetsWithContent.length === 0) {
+  if (fromSpace === space) {
     return [];
   }
 
   const warnings: string[] = [];
+  const componentNames = new Map(components.map((c) => [c.id, c.name]));
+  const presetName = (preset: Preset) =>
+    `${componentNames.get(preset.component_id) ?? preset.component_id}:${preset.name}`;
+  for (const preset of presets) {
+    // Neither the mappers nor the editor can use content without a root component.
+    if (
+      isRecord(preset.preset) &&
+      !preset.preset.component &&
+      Object.keys(preset.preset).length > 0
+    ) {
+      warnings.push(
+        `Preset "${presetName(preset)}" has no "component" at the top level of its content, so its story and asset references stay as they are. To fix them, add the component name as "component" to the preset's content, then run this command again.`,
+      );
+    }
+  }
+
+  const presetsWithContent = presets.filter((preset) => preset.preset?.component);
+  if (presetsWithContent.length === 0) {
+    return warnings;
+  }
+
   const storiesManifestFile = join(
     resolveCommandPath(directories.stories, fromSpace, basePath),
     "manifest.jsonl",
@@ -218,7 +239,6 @@ export const remapPresetReferences = async ({
   );
   const maps = { stories, assets };
   const schemas = Object.fromEntries(components.map((c) => [c.name, c.schema]));
-  const componentNames = new Map(components.map((c) => [c.id, c.name]));
 
   // Dry pass: collect the references the presets hold. The mappers have no side effects.
   for (const preset of presetsWithContent) {
@@ -274,14 +294,14 @@ export const remapPresetReferences = async ({
   const source = isSpaceId(fromSpace) ? `space ${fromSpace}` : `"${fromSpace}"`;
 
   for (const preset of presetsWithContent) {
-    const presetName = `${componentNames.get(preset.component_id) ?? preset.component_id}:${preset.name}`;
+    const name = presetName(preset);
     stories.lookups.clear();
     assets.lookups.clear();
     try {
       preset.preset = contentRefMapper(preset.preset, { schemas, maps });
     } catch (error) {
       warnings.push(
-        `Preset "${presetName}" couldn't be checked for story and asset references, so they stay as they are: ${toError(error).message}`,
+        `Preset "${name}" couldn't be checked for story and asset references, so they stay as they are: ${toError(error).message}`,
       );
       continue;
     }
@@ -295,19 +315,19 @@ export const remapPresetReferences = async ({
         .filter(Boolean)
         .join(" and ");
       warnings.push(
-        `Preset "${presetName}" references ${missing} from ${source}, which have no match in space ${space}, so they stay as they are. To fix them, push the stories and assets with "storyblok stories push" and "storyblok assets push", then run this command again.`,
+        `Preset "${name}" references ${missing} from ${source}, which have no match in space ${space}, so they stay as they are. To fix them, push the stories and assets with "storyblok stories push" and "storyblok assets push", then run this command again.`,
       );
     }
 
     const { missingSchemas } = validateStoryAgainstSchemas({ content: preset.preset }, schemas);
     if (missingSchemas.size > 0) {
       warnings.push(
-        `Preset "${presetName}" nests the components ${[...missingSchemas].join(", ")}, which aren't in the local component files, so references inside them stay as they are. To fix them, pull these components with "storyblok components pull", then run this command again.`,
+        `Preset "${name}" nests the components ${[...missingSchemas].join(", ")}, which aren't in the local component files, so references inside them stay as they are. To fix them, pull these components with "storyblok components pull", then run this command again.`,
       );
     }
     for (const pluginName of findCustomPluginNames(preset.preset, schemas)) {
       warnings.push(
-        `Preset "${presetName}" uses the field plugin "${pluginName}", which may contain references that require manual updates.`,
+        `Preset "${name}" uses the field plugin "${pluginName}", which may contain references that require manual updates.`,
       );
     }
   }

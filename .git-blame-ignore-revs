@@ -15,3 +15,6 @@
 
 # chore(js-client): apply pending formatting fixes (#745)
 c1600ab4514f1e707ba3db5e70839cf98794a8c4
+
+# chore(repo): format with oxfmt 0.83
+6b184cfe2d499605aad8468f2ea3c2275de540c3

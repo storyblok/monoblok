@@ -109,7 +109,7 @@
     "@tiptap/suggestion": "^3.32.2",
     "emojibase": "^17.0.0",
     "happy-dom": "^21.0.4",
-    "markdown-it": "^14.1.0"
+    "markdown-it": "^14.3.3"
   },
   "devDependencies": {
     "@arethetypeswrong/core": "^0.18.2",

@@ -22,6 +22,8 @@ catalog:
   svelte-check: ^4.7.8
   tsx: ^4.21.0
   typescript: 6.0.3
+  # Vite+ refuses a `vite` that differs from its core, so packages alias it.
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
   vite-plugin-dts: ^5.0.3
   vitest: 5.1.2
   vue: ^3.5.44

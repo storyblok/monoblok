@@ -68,7 +68,7 @@
     "pathe": "catalog:",
     "publint": "catalog:",
     "typescript": "catalog:",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "release": {

@@ -1,4 +1,5 @@
 import type { Assignment, Experiment, ExperimentVariant, Exposure } from "./types";
+import { createExposure } from "./create-exposure";
 import { mapsSlug, originalFullSlug } from "./find-experiment-by-slug";
 
 export interface ResolveExperimentOptions {
@@ -57,12 +58,7 @@ export function resolveExperiment({
     return { slug };
   }
 
-  const exposure: Exposure = {
-    type: "exposure",
-    experiment: { id: experiment.id, name: experiment.name },
-    variant: { name: variant.name, public_id: variant.public_id },
-    visitorId: assignment.visitorId,
-  };
+  const exposure = createExposure({ ...assignment, experiment, variant });
 
   // Control renders the original slug; a variant renders its mapped slug.
   if (variant.is_control) {

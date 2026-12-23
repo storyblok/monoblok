@@ -9,7 +9,7 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@astrojs/react": "^6.0.0",
+    "@astrojs/react": "^7.1.11",
     "@storyblok/api-client": "workspace:*",
     "@storyblok/astro": "workspace:*",
     "astro": "^7.2.8",

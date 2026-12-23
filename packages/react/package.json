@@ -87,7 +87,7 @@
     "react-dom": "catalog:react19",
     "start-server-and-test": "^2.0.11",
     "typescript": "catalog:",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
+    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {

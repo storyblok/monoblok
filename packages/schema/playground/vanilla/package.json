@@ -16,7 +16,7 @@
     "@hono/standard-validator": "^0.2.2",
     "@storyblok/api-client": "workspace:*",
     "@storyblok/schema": "workspace:*",
-    "hono": "^4.13.27",
+    "hono": "^4.13.28",
     "zod": "catalog:"
   },
   "devDependencies": {

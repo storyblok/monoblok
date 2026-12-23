@@ -224,6 +224,12 @@ async function main() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
+    const unknown = requested.filter((p) => !eligible.includes(p) && !excluded.includes(p));
+    if (unknown.length > 0) {
+      log(`\n❌ Error: Unknown project(s) in --projects: ${unknown.join(", ")}`, RED);
+      log("Use the package name from its package.json, e.g. @storyblok/react\n", YELLOW);
+      exit(1);
+    }
     const droppedByBranch = requested.filter((p) => excluded.includes(p));
     const kept = requested.filter((p) => !excluded.includes(p));
 
@@ -266,10 +272,11 @@ async function main() {
       firstRelease,
       dryRun: isDryRun,
     });
+    log(`\n${"━".repeat(50)}`, BLUE);
     if (released.length === 0) {
-      log("\nNo packages have changes to release.", YELLOW);
+      log("\nNothing to release: no package has a fix, feat or breaking change.\n", YELLOW);
+      return;
     }
-    log("\n━".repeat(50), BLUE);
 
     if (isDryRun) {
       log("\n✅ Dry run completed successfully!", GREEN);
@@ -303,8 +310,8 @@ async function main() {
       );
     }
   } catch (error) {
-    log("\n━".repeat(50), BLUE);
-    log(`\n❌ Release failed: ${error.message}`, RED);
+    log(`\n${"━".repeat(50)}`, BLUE);
+    log(`\n❌ Release failed: ${error?.message ?? error}`, RED);
     log("Check the output above for details\n", YELLOW);
     // A release commit that was never pushed can be undone locally.
     const head = execCommand("git rev-parse HEAD", { silent: true });
@@ -316,6 +323,12 @@ async function main() {
       log("The release commit was not pushed. Undo it with:", BLUE);
       log(`   for t in $(git tag --points-at HEAD); do git tag -d "$t"; done`, YELLOW);
       log(`   git reset --hard ${baseSha}\n`, YELLOW);
+    } else if (head !== baseSha && remote === head) {
+      // Pushed, so the failure is in creating the GitHub releases: resetting would orphan the tags.
+      log("The release commit and tags are already pushed. Don't reset.", BLUE);
+      log("Create the missing GitHub releases for these tags, with the notes printed above:", BLUE);
+      log(`   git tag --points-at HEAD`, YELLOW);
+      log("Then publish as usual (see RELEASING.md).\n", BLUE);
     }
     exit(1);
   }

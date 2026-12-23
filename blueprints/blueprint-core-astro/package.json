@@ -40,6 +40,7 @@
 		"path-to-regexp": "^6.3.0",
 		"minimatch": "^11.0.8",
 		"@whatwg-node/server": "^0.13.3",
-		"@opentelemetry/resources": "^2.12.1"
+		"@opentelemetry/core": "^2.12.2",
+		"@opentelemetry/resources": "^2.12.2"
 	}
 }

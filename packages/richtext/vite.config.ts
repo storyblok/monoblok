@@ -10,7 +10,6 @@ const tiptapGlobals: Record<string, string> = {
   "@tiptap/extension-code": "TiptapCode",
   "@tiptap/extension-code-block": "TiptapCodeBlock",
   "@tiptap/extension-document": "TiptapDocument",
-  "@tiptap/extension-emoji": "TiptapEmoji",
   "@tiptap/extension-hard-break": "TiptapHardBreak",
   "@tiptap/extension-heading": "TiptapHeading",
   "@tiptap/extension-highlight": "TiptapHighlight",
@@ -25,7 +24,6 @@ const tiptapGlobals: Record<string, string> = {
   "@tiptap/extension-superscript": "TiptapSuperscript",
   "@tiptap/extension-table": "TiptapTable",
   "@tiptap/extension-text": "TiptapText",
-  "@tiptap/extension-text-style": "TiptapTextStyle",
   "@tiptap/extension-underline": "TiptapUnderline",
 };
 
@@ -39,7 +37,6 @@ const sharedConfig = {
     "mdast",
     "@tiptap/core",
     "@tiptap/html",
-    "@tiptap/suggestion",
     "prosemirror-model",
     "prosemirror-state",
     "prosemirror-transform",

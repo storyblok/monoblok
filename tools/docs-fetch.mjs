@@ -4,7 +4,6 @@ import { execFileSync } from "child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { fileURLToPath } from "url";
-import { parseArgs } from "util";
 
 import frontMatter from "front-matter";
 
@@ -27,10 +26,10 @@ import frontMatter from "front-matter";
  * document that exact RC. Alpha, beta and other prereleases have no docs page,
  * so they publish without bundled docs.
  *
- * Usage: node tools/docs-fetch.mjs <package,...> [--base-url <url>]
+ * Usage: node tools/docs-fetch.mjs <package,...>
  */
 
-const DEFAULT_BASE_URL = "https://www.storyblok.com";
+const BASE_URL = "https://www.storyblok.com";
 
 const log = (message) => process.stdout.write(`${message}\n`);
 // GitHub ends an annotation at the first line break unless it's escaped.
@@ -93,7 +92,7 @@ const readPackages = (packagesDir) =>
     .filter((dir) => existsSync(join(dir, "package.json")))
     .map((dir) => ({ dir, pkg: JSON.parse(readFileSync(join(dir, "package.json"), "utf-8")) }));
 
-async function bundlePage({ dir, pkg }, { baseUrl, fetchImpl }) {
+async function bundlePage({ dir, pkg }, fetchImpl) {
   const release = `${pkg.name}@${pkg.version}`;
   const path = pagePath(pkg);
   if (!path) {
@@ -101,7 +100,7 @@ async function bundlePage({ dir, pkg }, { baseUrl, fetchImpl }) {
     return;
   }
 
-  const url = `${baseUrl}${path}.md`;
+  const url = `${BASE_URL}${path}.md`;
   const response = await fetchImpl(url);
   if (!response.ok) {
     const hint = channel(pkg.version) ? " An RC needs an RC page on the docs platform." : "";
@@ -120,7 +119,6 @@ async function bundlePage({ dir, pkg }, { baseUrl, fetchImpl }) {
 /** Bundles the docs of every new release in `packages`, and returns what went wrong. */
 export async function fetchDocs({
   packages,
-  baseUrl = DEFAULT_BASE_URL,
   packagesDir = "packages",
   fetchImpl = fetch,
   published = isPublished,
@@ -131,7 +129,7 @@ export async function fetchDocs({
     ({ pkg }) => pkg.docs?.path && packages.includes(pkg.name) && !published(pkg),
   );
   const results = await Promise.allSettled(
-    releases.map((release) => bundlePage(release, { baseUrl, fetchImpl })),
+    releases.map((release) => bundlePage(release, fetchImpl)),
   );
 
   return results.flatMap(({ reason }, i) =>
@@ -139,25 +137,15 @@ export async function fetchDocs({
   );
 }
 
-/** Reads `<package,...> [--base-url <url>]`, as the publish workflow passes them. */
-export function parseCli(args) {
-  const { values, positionals } = parseArgs({
-    args,
-    options: { "base-url": { type: "string" } },
-    allowPositionals: true,
-  });
-  const packages = (positionals[0] ?? "").split(",").filter(Boolean);
-  // The workflow skips this step when there's nothing to publish, so an empty list means the
-  // arguments got lost. Fail instead of passing without checking anything.
-  if (!packages.length) {
-    throw new Error("No packages given. Usage: docs-fetch.mjs <package,...> [--base-url <url>]");
-  }
-  return { baseUrl: values["base-url"], packages };
-}
-
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
-    const errors = await fetchDocs(parseCli(process.argv.slice(2)));
+    const packages = (process.argv[2] ?? "").split(",").filter(Boolean);
+    // The workflow skips this step when there's nothing to publish, so an empty list means the
+    // argument got lost. Fail instead of passing without checking anything.
+    if (!packages.length) {
+      throw new Error("No packages given. Usage: docs-fetch.mjs <package,...>");
+    }
+    const errors = await fetchDocs({ packages });
     errors.forEach(logError);
     process.exitCode = errors.length ? 1 : 0;
   } catch (error) {

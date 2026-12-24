@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { channel, checkPage, fetchDocs, pagePath, parseCli } from "./docs-fetch.mjs";
+import { channel, checkPage, fetchDocs, pagePath } from "./docs-fetch.mjs";
 
 const SCRIPT = fileURLToPath(new URL("docs-fetch.mjs", import.meta.url));
 
@@ -164,36 +164,24 @@ describe("fetchDocs", () => {
   });
 });
 
-describe("parseCli", () => {
-  test("reads the package list as the publish workflow passes it", () => {
-    assert.deepEqual(parseCli(["@storyblok/react,@storyblok/astro"]), {
-      baseUrl: undefined,
-      packages: ["@storyblok/react", "@storyblok/astro"],
-    });
-  });
+// Makes every fetch in the spawned script fail, so the test doesn't depend on the network.
+const FAILING_FETCH =
+  'data:text/javascript,globalThis.fetch = async () => { throw new Error("fetch failed"); };';
 
-  test("reads --base-url before or after the package list", () => {
-    const url = "http://localhost:4321";
-    const expected = { baseUrl: url, packages: ["@storyblok/react"] };
-    assert.deepEqual(parseCli(["@storyblok/react", "--base-url", url]), expected);
-    assert.deepEqual(parseCli(["--base-url", url, "@storyblok/react"]), expected);
+/** Runs the script the way the publish workflow does. */
+const runScript = (args, cwd) =>
+  spawnSync(process.execPath, ["--import", FAILING_FETCH, SCRIPT, ...args], {
+    cwd,
+    encoding: "utf-8",
   });
-
-  test("fails when no package is given", () => {
-    for (const args of [[], [""], ["--base-url", "http://localhost:4321"]]) {
-      assert.throws(() => parseCli(args), /No packages given/);
-    }
-  });
-});
 
 describe("the script", () => {
-  const runScript = (args, cwd) =>
-    spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: "utf-8" });
-
   test("exits 1 with an annotation when the package list is empty", () => {
-    const { status, stderr } = runScript([""]);
-    assert.equal(status, 1);
-    assert.match(stderr, /^::error::No packages given/);
+    for (const args of [[], [""]]) {
+      const { status, stderr } = runScript(args);
+      assert.equal(status, 1);
+      assert.match(stderr, /^::error::No packages given/);
+    }
   });
 
   test("exits 1 when a new release's page can't be read", () => {
@@ -202,9 +190,8 @@ describe("the script", () => {
     mkdirSync(join(cwd, "packages", "demo"), { recursive: true });
     writeFileSync(join(cwd, "packages", "demo", "package.json"), JSON.stringify(demo));
 
-    // Port 9 refuses connections, so the page never loads.
-    const { status, stderr } = runScript([demo.name, "--base-url", "http://127.0.0.1:9"], cwd);
+    const { status, stderr } = runScript([`@storyblok/other,${demo.name}`], cwd);
     assert.equal(status, 1);
-    assert.match(stderr, /::error::@storyblok\/docs-fetch-demo: /);
+    assert.match(stderr, /::error::@storyblok\/docs-fetch-demo: fetch failed/);
   });
 });

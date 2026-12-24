@@ -38,11 +38,17 @@ The Publish workflow bundles each package's docs page into the package, so codin
 the docs for the installed version at `node_modules/<pkg>/dist/docs/reference.md`. The page on the
 docs platform is the only source. There's no copy to keep in sync in this repo.
 
+`@storyblok/live-preview` is the exception. It isn't opted in, and its build copies
+`packages/live-preview/docs/reference.md` into `dist/docs`.
+
 - **Opt in:** Add the page's path to `package.json`, for example
   `"docs": { "path": "/docs/libraries/js/react-sdk" }`. The package's `files` must cover
   `dist/docs`.
 - **Version check:** `tools/docs-fetch.mjs` reads the page's `.md` from storyblok.com and stops the
   publish when it documents another major.minor than the release. Merge the docs PR for the new
   minor, wait for the deploy, then publish. Patches don't need a docs change.
+- **Skip:** One failing page stops the publish for every package. If an urgent release can't wait,
+  run the Publish workflow with `skip_docs` checked. Every opted-in package in that run then
+  publishes without bundled docs.
 - **RCs:** An RC reads the major's RC page (`<path>/v<major>rc`), which must name the exact RC
   version. Alpha, beta and `next` releases publish without bundled docs.

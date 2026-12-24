@@ -2,6 +2,11 @@ name: Publish
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_docs:
+        description: "Publish without bundled docs. Only for urgent releases that the docs check blocks."
+        type: boolean
+        default: false
 
 jobs:
   publish:
@@ -88,8 +93,9 @@ jobs:
 
       # Bundles each package's storyblok.com/docs page into dist/docs, and fails when the page
       # documents another major.minor than this release. See tools/docs-fetch.mjs.
+      # One outdated page stops the whole publish. Set `skip_docs` when an urgent release can't wait.
       - name: Bundle docs from the docs platform
-        if: steps.detect-packages.outputs.packages != ''
+        if: steps.detect-packages.outputs.packages != '' && !inputs.skip_docs
         env:
           PACKAGES: ${{ steps.detect-packages.outputs.packages }}
         run: node tools/docs-fetch.mjs "$PACKAGES"

@@ -13,6 +13,7 @@ catalog:
   "@vitest/coverage-v8": 5.1.2
   "@vitest/ui": 5.1.2
   dotenv: ^17.3.1
+  front-matter: ^4.0.2
   jiti: 2.7.0
   jsdom: ^27.1.0
   msw: ^2.12.9

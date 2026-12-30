@@ -403,6 +403,26 @@ describe("storyRefMapper", () => {
       expect(mapped.content.picked_story).toBe(targetUuid);
     });
 
+    it("should remap a single option field sourced from stories that holds an array", () => {
+      const sourceUuid = randomUUID();
+      const targetUuid = randomUUID();
+      const story = makeStory({ picked_story: [sourceUuid] });
+
+      const mapped = mapStory(story, new Map([[sourceUuid, targetUuid]]));
+
+      expect(mapped.content.picked_story).toEqual([targetUuid]);
+    });
+
+    it("should remap a multi option field sourced from stories that holds a string", () => {
+      const sourceUuid = randomUUID();
+      const targetUuid = randomUUID();
+      const story = makeStory({ picked_stories: sourceUuid });
+
+      const mapped = mapStory(story, new Map([[sourceUuid, targetUuid]]));
+
+      expect(mapped.content.picked_stories).toBe(targetUuid);
+    });
+
     it("should remap every entry of a multi option field sourced from stories", () => {
       const [firstSource, secondSource] = [randomUUID(), randomUUID()];
       const [firstTarget, secondTarget] = [randomUUID(), randomUUID()];

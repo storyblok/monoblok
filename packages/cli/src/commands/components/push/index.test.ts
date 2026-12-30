@@ -786,7 +786,7 @@ describe("push", () => {
       [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([{ ...ctaPreset, preset }]),
     });
 
-    const expectPushedPreset = (preset: object) =>
+    const expectPushedPreset = (preset: object | null) =>
       expect(vi.mocked(upsertComponentPreset)).toHaveBeenCalledWith(
         TARGET,
         expect.objectContaining({ preset }),
@@ -803,6 +803,35 @@ describe("push", () => {
       await pushCta();
 
       expectPushedPreset(expectedPreset(TARGET_UUID));
+      expect(ui.warn).not.toHaveBeenCalled();
+    });
+
+    it("should warn and keep the references of a preset without a top-level component", async () => {
+      const { component: _, ...presetWithoutComponent } = ctaPreset.preset;
+      preconditions.hasLocalCtaWithPreset(presetsFile(presetWithoutComponent));
+      preconditions.hasStories({
+        source: [contactStory(SOURCE_UUID)],
+        target: [contactStory(TARGET_UUID, 2)],
+      });
+
+      await pushCta();
+
+      expectPushedPreset(presetWithoutComponent);
+      expect(ui.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Preset "cta:Contact CTA" has no "component"'),
+      );
+    });
+
+    it("should push a preset without content unchanged and without a warning", async () => {
+      preconditions.hasLocalCtaWithPreset({
+        [`.storyblok/components/${SOURCE}/presets.json`]: JSON.stringify([
+          { ...ctaPreset, preset: null },
+        ]),
+      });
+
+      await pushCta();
+
+      expectPushedPreset(null);
       expect(ui.warn).not.toHaveBeenCalled();
     });
 

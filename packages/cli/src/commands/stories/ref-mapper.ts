@@ -237,21 +237,13 @@ const mapOptionValue = (
 };
 
 /**
- * Single option field reference mapper.
+ * Option and options field reference mapper. Either field type can hold a
+ * single value or an array, e.g. after switching between single and multi option.
  */
 const optionFieldRefMapper: RefMapper = (data, { schema, maps }) =>
-  mapOptionValue(data, schema, maps) as any;
-
-/**
- * Options field reference mapper.
- */
-const optionsFieldRefMapper: RefMapper = (data, { schema, maps }) => {
-  if (!Array.isArray(data)) {
-    return data;
-  }
-
-  return data.map((d: any) => mapOptionValue(d, schema, maps)) as any;
-};
+  (Array.isArray(data)
+    ? data.map((d) => mapOptionValue(d, schema, maps))
+    : mapOptionValue(data, schema, maps)) as any;
 
 const fieldRefMappers = {
   asset: assetFieldRefMapper,
@@ -259,7 +251,7 @@ const fieldRefMappers = {
   multiasset: multiassetFieldRefMapper,
   multilink: multilinkFieldRefMapper,
   option: optionFieldRefMapper,
-  options: optionsFieldRefMapper,
+  options: optionFieldRefMapper,
   richtext: richtextFieldRefMapper,
 } as const;
 

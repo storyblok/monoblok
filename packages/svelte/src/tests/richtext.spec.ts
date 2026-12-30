@@ -3,9 +3,11 @@ import {
   customRendererFixture,
   integrationFixtures,
   linkFixtures,
+  linkMark,
   markFixtures,
   nodeFixtures,
   tableFixtures,
+  text,
 } from "@storyblok/richtext/test-utils";
 import StoryblokRichText from "../lib/components/StoryblokRichText.svelte";
 import RegistryBlok from "./richtext/RegistryBlok.svelte";
@@ -315,6 +317,27 @@ describe("storyblok Richtext", () => {
       flushSync();
       const result = cleanHtml(target.innerHTML);
       expect(result).toBe(text_node.expected);
+      unmount(component);
+    });
+    it("uses a custom text component for linked text", () => {
+      const target = document.createElement("div");
+      const component = mount(StoryblokRichText<{ prefix: string }>, {
+        target,
+        props: {
+          document: {
+            type: "paragraph",
+            content: [
+              text("plain"),
+              text("linked", [linkMark("/x")]),
+              text("bold", [{ type: "bold" }, linkMark("/x")]),
+            ],
+          },
+          data: { prefix: "-" },
+          components: { text: CustomText },
+        },
+      });
+      flushSync();
+      expect(cleanHtml(target.innerHTML)).toBe('<p>- PLAIN<a href="/x">- LINKED- BOLD</a></p>');
       unmount(component);
     });
     const infinite_loop = customRendererFixture.infinite_loop_prevention;

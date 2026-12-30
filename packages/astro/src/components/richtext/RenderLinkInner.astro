@@ -1,7 +1,7 @@
 ---
 import { type StoryblokRichTextTextNode, getInnerMarks } from "@storyblok/richtext";
 import type { StoryblokAstroRichTextRenderContext } from "../../richtext-helpers";
-import RenderTextNodeWithMarks from "./RenderTextNodeWithMarks.astro";
+import RenderNode from "./RenderNode.astro";
 
 interface Props {
   nodes: StoryblokRichTextTextNode[];
@@ -10,7 +10,7 @@ interface Props {
 const { nodes, options } = Astro.props;
 ---
 
-{nodes.map((node) => {
-  const innermarks = getInnerMarks(node);
-  return <RenderTextNodeWithMarks node={node} marks={innermarks} options={options} />;
-})}
+{/* Through `RenderNode`, so a custom text component applies inside links too. */}
+{nodes.map((node) => (
+  <RenderNode node={{ ...node, marks: getInnerMarks(node) }} options={options} />
+))}

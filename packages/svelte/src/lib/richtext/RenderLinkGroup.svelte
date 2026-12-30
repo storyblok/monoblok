@@ -6,7 +6,7 @@
   import RenderLinkInner from './RenderLinkInner.svelte';
 
   type Props = {
-    nodes: StoryblokRichTextNodeWithKey[];
+    nodes: Extract<StoryblokRichTextNodeWithKey, { type: 'text' }>[];
     linkMark: StoryblokRichTextMark & { type: 'link' };
     options: StoryblokSvelteRichTextRenderContext;
   };

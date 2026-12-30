@@ -277,17 +277,23 @@ Before releasing a major version of a package, resolve every
 
 ## Publishing
 
+Before you publish a new minor or major of a package with `docs.path` in its `package.json`, merge
+its docs PR and wait for the deploy. The workflow stops when the docs page doesn't match the
+release. See [Docs in the npm package](docs/docs-platform.md#docs-in-the-npm-package).
+
 After versioning and pushing your changes:
 
 1. Go to the GitHub Actions tab
 2. Select the "Publish" workflow
 3. Click "Run workflow"
 4. Select the branch where you pushed your version commit
-5. Click "Run workflow"
+5. Leave `skip_docs` unchecked, unless an urgent release can't wait for the docs
+6. Click "Run workflow"
 
 The publish workflow will:
 
 - Build all packages
+- Bundle the docs page of each opted-in package
 - Handle workspace dependencies
 - Publish to npm with the appropriate distribution tag:
   - `main` branch → `latest` tag

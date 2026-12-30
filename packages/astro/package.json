@@ -91,6 +91,9 @@
       }
     ]
   },
+  "docs": {
+    "path": "/docs/libraries/js/astro-sdk"
+  },
   "nx": {
     "implicitDependencies": [
       "!@storyblok/playground-*"

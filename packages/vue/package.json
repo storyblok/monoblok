@@ -80,6 +80,9 @@
       "main"
     ]
   },
+  "docs": {
+    "path": "/docs/libraries/js/vue-sdk"
+  },
   "nx": {
     "implicitDependencies": [
       "!@storyblok/playground-*"

@@ -30,6 +30,7 @@
     "@nx/js": "22.7.12",
     "@playwright/test": "catalog:",
     "@storyblok/lint-config": "workspace:*",
+    "front-matter": "catalog:",
     "husky": "^9.1.7",
     "lint-staged": "^15.5.2",
     "nx": "22.7.12",

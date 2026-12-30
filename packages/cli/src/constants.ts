@@ -16,6 +16,7 @@ export const commands = {
   STORIES: "stories",
   SCHEMA: "schema",
   WEBHOOKS: "webhooks",
+  PLUGINS: "plugins",
   TELEMETRY: "telemetry",
   PREVIEW_URLS: "preview-urls",
 } as const;

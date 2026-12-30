@@ -23,6 +23,7 @@ import "./commands/assets";
 import "./commands/stories";
 import "./commands/schema";
 import "./commands/webhooks";
+import "./commands/plugins";
 import "./commands/telemetry";
 import "./commands/preview-urls";
 

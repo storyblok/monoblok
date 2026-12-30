@@ -36,6 +36,13 @@ await generate({
       write: "updateSpace",
     },
     {
+      name: "appProvision",
+      envelope: "app_provision",
+      create: "createAppProvision",
+      update: "updateAppProvision",
+      read: "getAppProvision",
+    },
+    {
       name: "story",
       envelope: "story",
       create: "createStory",

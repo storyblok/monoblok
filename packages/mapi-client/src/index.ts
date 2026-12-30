@@ -24,11 +24,16 @@ export type { ApiErrorBody, PaginationFailureReason } from "./error";
 
 // MAPI-only endpoint-specific types (raw SDK types).
 export type {
+  AppProvision,
+  AppProvisionUpdateRequest,
   AssetUpdateRequest,
   CreateAsset as SignedResponseObject,
+  FieldType,
   SpaceDetail,
   StrataErrorResponse,
   StrataSearchHit,
+  UpdateFieldTypeRequest,
+  UpdatePartnerFieldTypeRequest,
 } from "./generated/mapi/types.gen";
 export type {
   Asset,
@@ -56,6 +61,7 @@ export type {
   Preset,
   PresetCreate,
   PresetUpdate,
+  PublicApp,
   SharedAssetFolder,
   SharedAssetFolderCreate,
   SharedAssetFolderUpdate,

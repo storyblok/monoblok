@@ -4,6 +4,8 @@ import { recordTelemetryError } from "../telemetry/run";
 import { getStderrTarget, getUI, sanitize } from "../ui";
 import { EXIT_CODE_RUNTIME_ERROR, EXIT_CODE_USAGE_ERROR } from "../../utils/error/exit-code";
 import { toError } from "../../utils/error/error";
+import { getCredentialContext } from "../../utils/error/credential-context";
+import { matchCredentialError } from "../../utils/error/credential-hint";
 import { isRecord } from "../../utils/object";
 import type { SecretScrubber } from "./redact";
 
@@ -131,7 +133,8 @@ export function toCrudError(maybeError: unknown): CrudError {
     }
     const details = isRecord(data) ? data : undefined;
     const message =
-      status === 401
+      matchCredentialError(status, data, getCredentialContext()) ??
+      (status === 401
         ? "The Management API rejected the access token. Run `storyblok login` again."
         : status === 403
           ? "The access token has no permission for this space or action."
@@ -139,7 +142,7 @@ export function toCrudError(maybeError: unknown): CrudError {
             ? "Not found: check the space ID and the target, and that the access token can see them."
             : status === 422
               ? "The Management API rejected the request."
-              : `The Management API responded with ${status} ${statusText}.`.replace(/ \.$/, ".");
+              : `The Management API responded with ${status} ${statusText}.`.replace(/ \.$/, "."));
     return new CrudError(message, { status, details, cause: maybeError });
   }
   const error = toError(maybeError);

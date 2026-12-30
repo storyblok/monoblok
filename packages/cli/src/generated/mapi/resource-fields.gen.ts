@@ -84,6 +84,36 @@ export const previewUrlFields = {
   "readOnly": []
 } as const;
 
+export const appProvisionFields = {
+  "writable": {
+    "app_id": {
+      "type": "number",
+      "required": true,
+      "nullable": false
+    },
+    "public_config": {
+      "type": "json",
+      "required": false,
+      "nullable": true
+    },
+    "space_level_settings": {
+      "type": "json",
+      "required": false,
+      "nullable": true
+    }
+  },
+  "readOnly": [
+    "enable_space_settings",
+    "in_sidebar",
+    "in_toolbar",
+    "name",
+    "plan_level",
+    "session",
+    "sidebar_icon",
+    "slug"
+  ]
+} as const;
+
 export const storyFields = {
   "writable": {
     "name": {

@@ -13,6 +13,7 @@ import {
   EnvironmentInjector,
   untracked,
   createEnvironmentInjector,
+  type Type,
 } from "@angular/core";
 import {
   buildStoryblokImage,
@@ -176,11 +177,16 @@ export class SbRichTextComponent implements OnDestroy {
   ): void {
     // Check if link mark has a custom component
     const CustomLink = this.resolver.getSync(linkMark.type);
+    const hasCustomText = !this.excludedTypes.has("text") && this.resolver.has("text");
 
     if (CustomLink) {
       // For custom link components, render each text node separately
       // since we can't easily project multiple nodes into ng-content
       for (const node of nodes) {
+        if (hasCustomText) {
+          this.renderCustomLink(CustomLink, linkMark, node, parent, version);
+          continue;
+        }
         this.renderTextNode(
           node as StoryblokRichTextNodeWithKey & { type: "text" },
           parent,
@@ -211,6 +217,12 @@ export class SbRichTextComponent implements OnDestroy {
       if (node.type !== "text") continue;
 
       const innerMarks = getInnerMarks(node);
+      if (hasCustomText) {
+        const innerNode = { ...node, marks: innerMarks } as StoryblokRichTextNodeWithKey;
+        this.renderNode(innerNode, linkEl, version);
+        continue;
+      }
+
       let current: Node = this.renderer.createText(
         (node as StoryblokRichTextNodeWithKey & { type: "text" }).text || "",
       );
@@ -251,6 +263,33 @@ export class SbRichTextComponent implements OnDestroy {
     }
 
     this.renderer.appendChild(parent, linkEl);
+  }
+
+  /** Mounts a custom link component around a text node rendered by the custom text component. */
+  private renderCustomLink(
+    CustomLink: Type<unknown>,
+    linkMark: StoryblokRichTextMark,
+    node: StoryblokRichTextNodeWithKey,
+    parent: HTMLElement,
+    version: number,
+  ): void {
+    const anchor = this.renderer.createComment("sb-text");
+    this.renderer.appendChild(parent, anchor);
+
+    const mount = () => {
+      if (this.shouldAbort(version, anchor)) return;
+
+      const content = this.renderer.createElement("span");
+      const innerNode = { ...node, marks: getInnerMarks(node) } as StoryblokRichTextNodeWithKey;
+      this.renderNode(innerNode, content, version);
+      this.mountComponent(CustomLink, { data: linkMark }, parent, anchor, undefined, [
+        Array.from(content.childNodes),
+      ]);
+    };
+
+    // Projected nodes can't be replaced later, so a lazy text component has to load first
+    if (this.resolver.getSync("text")) mount();
+    else this.resolveCached("text").then(mount);
   }
 
   // --------------------------------------------------
@@ -603,6 +642,7 @@ export class SbRichTextComponent implements OnDestroy {
     parent: HTMLElement,
     anchor: Node,
     excludeType?: string,
+    projectableNodes?: Node[][],
   ) {
     if (this.destroyed) return;
 
@@ -626,6 +666,7 @@ export class SbRichTextComponent implements OnDestroy {
 
     const ref = createComponent(Component, {
       environmentInjector: injector,
+      projectableNodes,
     });
 
     Object.entries(inputs).forEach(([k, v]) => ref.setInput(k, v));

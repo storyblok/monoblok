@@ -1,7 +1,7 @@
-import { Component, input, Type } from "@angular/core";
+import { Component, getDebugNode, input, signal, Type } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { SbRichTextComponent } from "./rich-text.component";
-import { StoryblokRichtextResolver } from "./richtext.feature";
+import { STORYBLOK_RICHTEXT_COMPONENTS, StoryblokRichtextResolver } from "./richtext.feature";
 import type { SbAngularRichTextRenderContext } from "./richtext.feature";
 import type { SbRichTextDoc, SbRichTextNode } from "@storyblok/richtext";
 import type { SbAngularRichTextProps } from "../types";
@@ -401,6 +401,104 @@ describe("SbRichTextComponent", () => {
       expect(spans.length).toBe(2);
       expect(spans[0].textContent.trim()).toBe("HELLO");
       expect(spans[1].textContent.trim()).toBe("WORLD");
+    });
+
+    it("uses the custom text component for linked text", async () => {
+      TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [SbRichTextComponent],
+        providers: [
+          {
+            provide: StoryblokRichtextResolver,
+            useValue: createMockResolver({ text: MockCustomTextComponent }),
+          },
+        ],
+      }).compileComponents();
+      fixture = TestBed.createComponent(SbRichTextComponent);
+
+      const node: SbRichTextNode = {
+        type: "paragraph",
+        content: [
+          text("plain"),
+          text("linked", [linkMark("/x")]),
+          text("bold", [{ type: "bold" }, linkMark("/x")]),
+        ],
+      };
+      fixture.componentRef.setInput("sbDocument", node);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelectorAll("a").length).toBe(1);
+      const spans = fixture.nativeElement.querySelectorAll("a .custom-text");
+      expect(spans.length).toBe(2);
+      expect(spans[0].textContent.trim()).toBe("LINKED");
+      expect(spans[1].textContent.trim()).toBe("BOLD");
+    });
+
+    it("uses the custom text component inside a custom link component", async () => {
+      TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [SbRichTextComponent],
+        providers: [
+          {
+            provide: StoryblokRichtextResolver,
+            useValue: createMockResolver({
+              text: MockCustomTextComponent,
+              link: MockCustomMarkComponent,
+            }),
+          },
+        ],
+      }).compileComponents();
+      fixture = TestBed.createComponent(SbRichTextComponent);
+
+      const node: SbRichTextNode = {
+        type: "paragraph",
+        content: [text("bold", [linkMark("/x"), { type: "bold" }])],
+      };
+      fixture.componentRef.setInput("sbDocument", node);
+      fixture.detectChanges();
+
+      const spans = fixture.nativeElement.querySelectorAll(".custom-link .custom-text");
+      expect(spans.length).toBe(1);
+      expect(spans[0].textContent.trim()).toBe("BOLD");
+    });
+
+    it("waits for a lazy text component before creating a custom link component", async () => {
+      @Component({
+        selector: "app-collapsed-link",
+        template: `@if (open()) {
+          <span class="custom-link"><ng-content /></span>
+        }`,
+      })
+      class CollapsedLinkComponent {
+        readonly data = input.required<SbAngularRichTextProps<"link">>();
+        readonly open = signal(false);
+      }
+
+      TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [SbRichTextComponent],
+        providers: [
+          {
+            provide: STORYBLOK_RICHTEXT_COMPONENTS,
+            useValue: { text: async () => MockCustomTextComponent, link: CollapsedLinkComponent },
+          },
+        ],
+      }).compileComponents();
+      fixture = TestBed.createComponent(SbRichTextComponent);
+
+      const node: SbRichTextNode = {
+        type: "paragraph",
+        content: [text("plain "), text("linked", [linkMark("/x")])],
+      };
+      fixture.componentRef.setInput("sbDocument", node);
+      fixture.detectChanges();
+      await new Promise((r) => setTimeout(r));
+
+      const link = fixture.debugElement.nativeElement.querySelector("app-collapsed-link");
+      getDebugNode(link)!.componentInstance.open.set(true);
+      TestBed.tick();
+
+      expect(link.querySelector(".custom-link .custom-text").textContent).toBe("LINKED");
     });
 
     it("prevents infinite loop when a custom text component uses sb-rich-text internally", async () => {

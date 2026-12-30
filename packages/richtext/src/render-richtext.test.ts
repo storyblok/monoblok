@@ -345,5 +345,72 @@ describe("renderRichText", () => {
       // Custom text renderer takes full control, marks are not applied
       expect(renderRichText(doc, options)).toBe("<p>HELLO</p>");
     });
+
+    it("calls custom text renderer for linked text", () => {
+      const link = linkMark("/x");
+      const doc: StoryblokRichTextDoc = {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [text("plain "), text("bold ", [{ type: "bold" }]), text("linked", [link])],
+          },
+        ],
+      };
+      const options: StoryblokRichTextRenderContext = {
+        renderers: {
+          text: ({ text: content }) => content.toUpperCase(),
+        },
+      };
+      expect(renderRichText(doc, options)).toBe('<p>PLAIN BOLD <a href="/x">LINKED</a></p>');
+    });
+
+    it("calls custom text renderer for all segments in a merged link group alongside custom link renderer", () => {
+      const link = linkMark("https://example.com");
+      const doc: StoryblokRichTextDoc = {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [text("click ", [link]), text("here", [{ type: "bold" }, link])],
+          },
+        ],
+      };
+      const options: StoryblokRichTextRenderContext = {
+        renderers: {
+          text: ({ text: content }) => content.toUpperCase(),
+          link: ({ attrs, children }) => `<a class="custom" href="${attrs?.href}">${children}</a>`,
+        },
+      };
+      expect(renderRichText(doc, options)).toBe(
+        '<p><a class="custom" href="https://example.com">CLICK HERE</a></p>',
+      );
+    });
+
+    it("passes stripped inner marks and recursion-safe context to custom text renderer inside links", () => {
+      const link = linkMark("/docs");
+      const doc: StoryblokRichTextDoc = {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [text("guide", [{ type: "bold" }, link])],
+          },
+        ],
+      };
+      const options: StoryblokRichTextRenderContext = {
+        data: { tag: "custom" },
+        renderers: {
+          text: ({ text: content, marks, context }) => {
+            const data = context?.data as { tag: string };
+            const inner = renderRichText({ type: "text", text: content, marks }, context);
+            return `<span data-tag="${data.tag}">${inner}</span>`;
+          },
+        },
+      };
+      expect(renderRichText(doc, options)).toBe(
+        '<p><a href="/docs"><span data-tag="custom"><strong>guide</strong></span></a></p>',
+      );
+    });
   });
 });

@@ -260,7 +260,9 @@ function renderLinkGroup(
       continue;
     }
     const innerMarks = node.marks?.filter((m) => m.type !== "link");
-    inner += renderTextNode(node, innerMarks, context);
+    const { marks: _, ...rest } = node;
+    const innerNode: RichTextNode = innerMarks?.length ? { ...rest, marks: innerMarks } : rest;
+    inner += renderNode(innerNode, context);
   }
 
   // Custom link renderer

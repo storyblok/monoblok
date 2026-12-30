@@ -6,9 +6,11 @@ import {
   customRendererFixture,
   integrationFixtures,
   linkFixtures,
+  linkMark,
   markFixtures,
   nodeFixtures,
   tableFixtures,
+  text,
 } from "@storyblok/richtext/test-utils";
 import CustomBold from "./richtext/CustomBold.vue";
 import CustomLink from "./richtext/CustomLink.vue";
@@ -188,6 +190,24 @@ describe("storyblok vue richtext rendering", () => {
         },
       });
       expect(wrapper.html({ raw: true })).toBe(text_node.expected);
+    });
+    it("should use a custom text component for linked text", () => {
+      const wrapper = mount(StoryblokRichText, {
+        props: {
+          document: {
+            type: "paragraph",
+            content: [
+              text("plain "),
+              text("linked ", [linkMark("/x")]),
+              text("bold", [{ type: "bold" }, linkMark("/x")]),
+            ],
+          },
+          components: { text: ({ text }) => text.toUpperCase() },
+        },
+      });
+      expect(wrapper.element.textContent).toBe("PLAIN LINKED BOLD");
+      expect(wrapper.findAll("a")).toHaveLength(1);
+      expect(wrapper.find("a").element.textContent).toBe("LINKED BOLD");
     });
     const infinite_loop = customRendererFixture.infinite_loop_prevention;
     it(infinite_loop.title, () => {

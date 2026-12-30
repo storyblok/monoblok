@@ -3,9 +3,11 @@ import {
   customRendererFixture,
   integrationFixtures,
   linkFixtures,
+  linkMark,
   markFixtures,
   nodeFixtures,
   tableFixtures,
+  text,
 } from "@storyblok/richtext/test-utils";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import StoryblokRichText from "../src/components/StoryblokRichText.astro";
@@ -195,6 +197,24 @@ describe("storyblok Richtext", async () => {
         },
       });
       expect(clean(result)).toBe(text_node.expected);
+    });
+    it("uses a custom text component for linked text", async () => {
+      const container = await AstroContainer.create();
+      const result = await container.renderToString(StoryblokRichText, {
+        props: {
+          document: {
+            type: "paragraph",
+            content: [
+              text("plain"),
+              text("linked", [linkMark("/x")]),
+              text("bold", [{ type: "bold" }, linkMark("/x")]),
+            ],
+          },
+          data: { prefix: "-" },
+          components: { text: CustomText },
+        },
+      });
+      expect(clean(result)).toBe('<p>- PLAIN<a href="/x">- LINKED- BOLD</a></p>');
     });
     const infinite_loop = customRendererFixture.infinite_loop_prevention;
     it(infinite_loop.title, async () => {

@@ -6,9 +6,11 @@ import {
   customRendererFixture,
   integrationFixtures,
   linkFixtures,
+  linkMark,
   markFixtures,
   nodeFixtures,
   tableFixtures,
+  text,
 } from "@storyblok/richtext/test-utils";
 import CustomHeading from "./fixtures/custom-heading";
 import CustomLink from "./fixtures/custom-link";
@@ -254,6 +256,24 @@ describe("react StoryblokRichText component", () => {
         />,
       );
       expect(alignImageSrcAttribute(container.innerHTML)).toBe(text_node.expected);
+    });
+    it("should use a custom text component for linked text", () => {
+      const { container } = render(
+        <StoryblokRichText
+          document={{
+            type: "paragraph",
+            content: [
+              text("plain "),
+              text("linked ", [linkMark("/x")]),
+              text("bold", [{ type: "bold" }, linkMark("/x")]),
+            ],
+          }}
+          components={{ text: ({ text }) => text.toUpperCase() }}
+        />,
+      );
+      expect(container.textContent).toBe("PLAIN LINKED BOLD");
+      expect(container.querySelectorAll("a")).toHaveLength(1);
+      expect(container.querySelector("a")?.textContent).toBe("LINKED BOLD");
     });
     const infinite_loop = customRendererFixture.infinite_loop_prevention;
     it(infinite_loop.title, () => {

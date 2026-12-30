@@ -4,13 +4,13 @@ import type {
   StoryblokRichTextImageOptions,
   StoryblokRichTextInput,
   StoryblokRichTextMark,
+  StoryblokRichTextMarkWithKey,
   StoryblokRichTextNodeWithKey,
   StoryblokRichTextRenderSpec,
   StoryblokRichTextTextNode,
 } from "@storyblok/richtext";
 import {
   buildStoryblokImage,
-  getInnerMarks,
   getStaticChildren,
   groupLinkNodes,
   isSelfClosing,
@@ -221,7 +221,10 @@ function renderLinkGroup(
     if (node.type !== "text") {
       return renderNode(node, options, node._key || index);
     }
-    return renderTextNodeWithMarks(node, getInnerMarks(node), options, node._key || index);
+    // Through `renderNode`, so a custom text component applies inside links too.
+    const marks: StoryblokRichTextMarkWithKey[] | undefined = node.marks;
+    const innerMarks = marks?.filter((mark) => mark.type !== "link");
+    return renderNode({ ...node, marks: innerMarks }, options, node._key || index);
   });
   const Custom = resolveComponent(linkMark.type, options.components);
   if (Custom) {

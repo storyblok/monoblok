@@ -13,6 +13,7 @@ import {
   EnvironmentInjector,
   untracked,
   createEnvironmentInjector,
+  PendingTasks,
   type Type,
 } from "@angular/core";
 import {
@@ -86,6 +87,7 @@ export class SbRichTextComponent implements OnDestroy {
   private readonly envInjector = inject(EnvironmentInjector);
   private readonly resolver = inject(StoryblokRichtextResolver);
   private readonly excludedTypes = inject(STORYBLOK_RICHTEXT_EXCLUDED_TYPES);
+  private readonly pendingTasks = inject(PendingTasks);
 
   /** Prevent async work after destroy */
   private destroyed = false;
@@ -166,8 +168,8 @@ export class SbRichTextComponent implements OnDestroy {
   }
 
   /**
-   * Renders a group of text nodes that share the same link mark.
-   * Creates a single anchor element containing all the text nodes with their inner marks.
+   * Renders a group of text nodes that share the same link mark, once every lazy component the
+   * group needs has loaded.
    */
   private renderLinkGroup(
     nodes: StoryblokRichTextNodeWithKey[],
@@ -175,9 +177,71 @@ export class SbRichTextComponent implements OnDestroy {
     parent: HTMLElement,
     version: number,
   ): void {
+    const types = new Set<StoryblokRichTextElement>([linkMark.type]);
+    if (!this.excludedTypes.has("text")) types.add("text");
+    for (const node of nodes) {
+      for (const mark of getInnerMarks(node)) types.add(mark.type);
+    }
+    const lazyTypes = [...types].filter(
+      (type) => this.resolver.has(type) && !this.resolver.getSync(type),
+    );
+
+    if (lazyTypes.length === 0) {
+      this.renderLoadedLinkGroup(nodes, linkMark, parent, version);
+      return;
+    }
+
+    const anchor = this.renderer.createComment("sb-link");
+    this.renderer.appendChild(parent, anchor);
+    this.renderLinkGroupAsync(nodes, linkMark, lazyTypes, anchor, version);
+  }
+
+  /** Loads the lazy components of a link group, then renders the group in place of the anchor. */
+  private async renderLinkGroupAsync(
+    nodes: StoryblokRichTextNodeWithKey[],
+    linkMark: StoryblokRichTextMark,
+    lazyTypes: StoryblokRichTextElement[],
+    anchor: Node,
+    version: number,
+  ): Promise<void> {
+    // Server rendering waits for pending tasks, so the link is part of the HTML
+    const taskDone = this.pendingTasks.add();
+    try {
+      const results = await Promise.allSettled(lazyTypes.map((type) => this.resolveCached(type)));
+      if (this.shouldAbort(version, anchor)) return;
+
+      // A component that fails to load falls back to the native element, so no content is lost
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.error("[storyblok] Failed to load a rich text component.", result.reason);
+        }
+      }
+
+      const content = this.renderer.createElement("span");
+      this.renderLoadedLinkGroup(nodes, linkMark, content, version);
+      const parent = anchor.parentNode;
+      for (const child of Array.from<Node>(content.childNodes)) {
+        this.renderer.insertBefore(parent, child, anchor);
+      }
+      this.renderer.removeChild(parent, anchor);
+    } finally {
+      taskDone();
+    }
+  }
+
+  /**
+   * Renders a link group whose components are loaded.
+   * Creates a single anchor element containing all the text nodes with their inner marks.
+   */
+  private renderLoadedLinkGroup(
+    nodes: StoryblokRichTextNodeWithKey[],
+    linkMark: StoryblokRichTextMark,
+    parent: HTMLElement,
+    version: number,
+  ): void {
     // Check if link mark has a custom component
     const CustomLink = this.resolver.getSync(linkMark.type);
-    const hasCustomText = !this.excludedTypes.has("text") && this.resolver.has("text");
+    const hasCustomText = !this.excludedTypes.has("text") && !!this.resolver.getSync("text");
 
     if (CustomLink) {
       // For custom link components, render each text node separately
@@ -276,20 +340,12 @@ export class SbRichTextComponent implements OnDestroy {
     const anchor = this.renderer.createComment("sb-text");
     this.renderer.appendChild(parent, anchor);
 
-    const mount = () => {
-      if (this.shouldAbort(version, anchor)) return;
-
-      const content = this.renderer.createElement("span");
-      const innerNode = { ...node, marks: getInnerMarks(node) } as StoryblokRichTextNodeWithKey;
-      this.renderNode(innerNode, content, version);
-      this.mountComponent(CustomLink, { data: linkMark }, parent, anchor, undefined, [
-        Array.from(content.childNodes),
-      ]);
-    };
-
-    // Projected nodes can't be replaced later, so a lazy text component has to load first
-    if (this.resolver.getSync("text")) mount();
-    else this.resolveCached("text").then(mount);
+    const content = this.renderer.createElement("span");
+    const innerNode = { ...node, marks: getInnerMarks(node) } as StoryblokRichTextNodeWithKey;
+    this.renderNode(innerNode, content, version);
+    this.mountComponent(CustomLink, { data: linkMark }, parent, anchor, undefined, [
+      Array.from(content.childNodes),
+    ]);
   }
 
   // --------------------------------------------------
@@ -593,9 +649,11 @@ export class SbRichTextComponent implements OnDestroy {
       current = el;
     }
 
-    // Insert at the anchor position to maintain correct order
-    this.renderer.insertBefore(parent, current, anchor);
-    this.renderer.removeChild(parent, anchor);
+    // Insert at the anchor position to maintain correct order. A link group moves its nodes after
+    // rendering them, so the anchor's parent may have changed.
+    const currentParent = anchor.parentNode ?? parent;
+    this.renderer.insertBefore(currentParent, current, anchor);
+    this.renderer.removeChild(currentParent, anchor);
   }
 
   // --------------------------------------------------

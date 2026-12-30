@@ -501,6 +501,70 @@ describe("SbRichTextComponent", () => {
       expect(link.querySelector(".custom-link .custom-text").textContent).toBe("LINKED");
     });
 
+    describe("lazy components inside links", () => {
+      const linkedDocument: SbRichTextNode = {
+        type: "paragraph",
+        content: [
+          text("before "),
+          text("linked ", [linkMark("/x")]),
+          text("bold", [{ type: "bold" }, linkMark("/x")]),
+          text(" after"),
+        ],
+      };
+
+      async function renderWith(components: Record<string, unknown>) {
+        TestBed.resetTestingModule();
+        TestBed.configureTestingModule({
+          providers: [{ provide: STORYBLOK_RICHTEXT_COMPONENTS, useValue: components }],
+        });
+        fixture = TestBed.createComponent(SbRichTextComponent);
+        fixture.componentRef.setInput("sbDocument", linkedDocument);
+        fixture.detectChanges();
+        await fixture.whenStable();
+        return fixture.nativeElement as HTMLElement;
+      }
+
+      it("uses a lazy custom link component", async () => {
+        const el = await renderWith({ link: async () => MockCustomMarkComponent });
+
+        const links = el.querySelectorAll(".custom-link");
+        expect(Array.from(links, (link) => link.textContent)).toEqual(["linked ", "bold"]);
+        expect(el.querySelector("a")).toBeNull();
+        expect(el.textContent).toBe("before linked bold after");
+      });
+
+      it("uses a lazy custom mark component inside a native link", async () => {
+        const el = await renderWith({ bold: async () => MockCustomMarkComponent });
+
+        expect(el.querySelectorAll("a").length).toBe(1);
+        expect(el.querySelector("a .custom-link")?.textContent).toBe("bold");
+        expect(el.textContent).toBe("before linked bold after");
+      });
+
+      it("keeps the app unstable until lazy components are rendered, so server HTML has them", async () => {
+        const load = (component: Type<unknown>) => () =>
+          new Promise((resolve) => setTimeout(() => resolve(component), 10));
+        const el = await renderWith({
+          link: load(MockCustomMarkComponent),
+          text: load(MockCustomTextComponent),
+        });
+
+        const links = el.querySelectorAll(".custom-link .custom-text");
+        expect(Array.from(links, (link) => link.textContent)).toEqual(["LINKED ", "BOLD"]);
+      });
+
+      it("falls back to the native link when the component fails to load", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        const error = new Error("chunk failed");
+        const el = await renderWith({ link: () => Promise.reject(error) });
+
+        expect(el.querySelector("a")?.textContent).toBe("linked bold");
+        expect(el.textContent).toBe("before linked bold after");
+        expect(consoleError).toHaveBeenCalledWith(expect.stringContaining("[storyblok]"), error);
+        consoleError.mockRestore();
+      });
+    });
+
     it("prevents infinite loop when a custom text component uses sb-rich-text internally", async () => {
       // RecursiveTextComponent feeds the same text node back into <sb-rich-text>.
       // Without prevention this blows the call stack.

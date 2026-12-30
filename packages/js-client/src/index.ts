@@ -1046,14 +1046,20 @@ export class Storyblok {
     });
   }
 
-  private throttledRequest(
+  private async throttledRequest(
     type: Method,
     url: string,
     params: ISbStoriesParams,
     fetchOptions?: ISbCustomFetch,
   ): Promise<unknown> {
     this.client.setFetchOptions(fetchOptions);
-    return this.client[type](url, params);
+    const result = await this.client[type](url, params);
+    // Without a response (network failure, timeout), the fetch layer resolves with an error that
+    // has a message and no status. Reject, so a failed write isn't taken for a successful one.
+    if (result && result.status === undefined && "message" in result) {
+      throw result;
+    }
+    return result;
   }
 
   public cacheVersions(): CachedVersions {

@@ -398,3 +398,28 @@ describe("sbFetch", () => {
     });
   });
 });
+
+describe("write requests that get no response", () => {
+  it.each(["post", "put", "patch", "delete"] as const)(
+    "should reject %s when the network request fails",
+    async (method) => {
+      const client = new StoryblokClient({
+        oauthToken: "test-token",
+        fetch: vi.fn().mockRejectedValue(new Error("offline")),
+      });
+
+      await expect(client[method]("spaces/1/stories/2", {})).rejects.toEqual({
+        message: "offline",
+      });
+    },
+  );
+
+  it("should still resolve a successful post", async () => {
+    const client = new StoryblokClient({
+      oauthToken: "test-token",
+      fetch: vi.fn().mockResolvedValue(new Response("{}", { status: 201 })),
+    });
+
+    await expect(client.post("spaces/1/stories", {})).resolves.toMatchObject({ status: 201 });
+  });
+});

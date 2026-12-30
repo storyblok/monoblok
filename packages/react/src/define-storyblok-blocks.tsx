@@ -1,5 +1,6 @@
 import { type ReactNode, Suspense } from "react";
 import { isInEditor, storyblokEditable } from "@storyblok/live-preview";
+import { registerSdkAgent } from "./sdk-agent";
 import type {
   DefineStoryblokBlocksOptions,
   DefineStoryblokBlocksResult,
@@ -227,6 +228,8 @@ export function defineStoryblokBlocks<TExtraProps extends StoryblokExtraProps = 
   // from the registered components, it would accept any of them.
   factory: () => DefineStoryblokBlocksOptions<NoInfer<TExtraProps>>,
 ): DefineStoryblokBlocksResult<TExtraProps> {
+  registerSdkAgent();
+
   // Cached once a build comes back fully valid, so the factory runs once no
   // matter how many blocks render. A build that throws (the factory itself)
   // or has an invalid entry or `fallback` is not cached: the next render

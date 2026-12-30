@@ -615,7 +615,11 @@ export class SbRichTextComponent implements OnDestroy {
     let current: Node = this.renderer.createText(node.text || "");
 
     for (const mark of node.marks ?? []) {
-      const CustomMark = await this.resolveCached(mark.type);
+      // A mark that fails to load falls back to the native element, so its text is not lost
+      const CustomMark = await this.resolveCached(mark.type).catch((error: unknown) => {
+        console.error("[storyblok] Failed to load a rich text component.", error);
+        return null;
+      });
       if (this.shouldAbort(version)) return;
 
       if (CustomMark) {

@@ -553,6 +553,20 @@ describe("SbRichTextComponent", () => {
         expect(Array.from(links, (link) => link.textContent)).toEqual(["LINKED ", "BOLD"]);
       });
 
+      it("falls back to the native mark when its component fails to load", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        const el = await renderWith({
+          link: async () => MockCustomMarkComponent,
+          bold: () => Promise.reject(new Error("chunk failed")),
+        });
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(el.querySelector("strong")?.textContent).toBe("bold");
+        expect(el.textContent).toBe("before linked bold after");
+        expect(consoleError).toHaveBeenCalled();
+        consoleError.mockRestore();
+      });
+
       it("falls back to the native link when the component fails to load", async () => {
         const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
         const error = new Error("chunk failed");

@@ -6,13 +6,13 @@ import type {
   StoryblokRichTextImageOptions,
   StoryblokRichTextInput,
   StoryblokRichTextMark,
+  StoryblokRichTextMarkWithKey,
   StoryblokRichTextNodeWithKey,
   StoryblokRichTextRenderSpec,
   StoryblokRichTextTextNode,
 } from "@storyblok/richtext";
 import {
   buildStoryblokImage,
-  getInnerMarks,
   getStaticChildren,
   groupLinkNodes,
   hasContent,
@@ -103,9 +103,14 @@ function renderLinkGroup(
   key: number | string,
 ): VNode {
   const inner = nodes.map((node, index) => {
-    const textNode = node as StoryblokRichTextTextNode;
-    const innerMarks = getInnerMarks(node);
-    return renderTextNodeWithMarks(textNode, innerMarks, options, index);
+    // `groupLinkNodes` only groups text nodes; anything else renders as usual.
+    if (node.type !== "text") {
+      return renderNode(node, options, index);
+    }
+    // Through `renderNode`, so a custom text component applies inside links too.
+    const marks: StoryblokRichTextMarkWithKey[] | undefined = node.marks;
+    const innerMarks = marks?.filter((mark) => mark.type !== "link");
+    return renderNode({ ...node, marks: innerMarks }, options, index);
   });
   const Custom = resolveComponentOverride(linkMark.type, options.components);
   if (Custom) {

@@ -32,6 +32,23 @@ describe("resolveExperiment", () => {
     expect(result.exposure?.visitorId).toBe("visitor-99");
   });
 
+  it("names the experiment and variant on the exposure as the config does", () => {
+    const storedAssignment = {
+      ...variantAssignment,
+      experiment: { id: 123, name: "old_name", source: "cookie" },
+      variant: { ...variantAssignment.variant, name: "old_variant_name" },
+    };
+
+    const result = resolveExperiment({
+      experiments: [homepageExperiment],
+      slug: "home",
+      assignment: storedAssignment,
+    });
+
+    expect(result.exposure?.experiment).toEqual({ id: 123, name: "homepage_hero" });
+    expect(result.exposure?.variant.name).toBe(variantAssignment.variant.name);
+  });
+
   it("renders the mapped variant slug for a non-control variant", () => {
     const result = resolveExperiment({
       experiments: [homepageExperiment],

@@ -12,6 +12,10 @@ import { assignVariant } from "./assign-variant";
 import { createConversion } from "./create-conversion";
 import { findExperimentBySlug } from "./find-experiment-by-slug";
 import { resolveExperiment } from "./resolve-experiment";
+import {
+  resolveRelatedExperiments,
+  type ResolvedRelatedExperiments,
+} from "./resolve-related-experiments";
 
 export interface CreateExperimentsOptions {
   experiments: Experiment[];
@@ -67,6 +71,31 @@ export interface FactoryResolvedExperiment {
   delivered: Promise<void>;
 }
 
+export interface FactoryResolveRelatedExperimentsOptions {
+  /**
+   * UUIDs of the stories related to the page: `rels.map((rel) => rel.uuid)`.
+   * Past the space's resolve limit (nested relations included), the API
+   * returns no `rels`, only `rel_uuids`, and no related story can render as a
+   * variant. With more direct relations than the limit and no nested path,
+   * request the page with `resolve_level: 2` to get them all in `rels`.
+   */
+  uuids: readonly string[];
+  visitorId: string;
+  /**
+   * Set to `false` to get the exposures back without delivering them, as with
+   * `resolveExperiment`. Defaults to `true`.
+   */
+  exposure?: boolean;
+}
+
+export interface FactoryResolvedRelatedExperiments extends ResolvedRelatedExperiments {
+  /**
+   * Resolves once the exposure deliveries have settled. Never rejects; failures
+   * go to `onError`. Already resolved when nothing was delivered.
+   */
+  delivered: Promise<void>;
+}
+
 export interface TrackOptions {
   /** Arbitrary event properties forwarded to the sink. */
   props?: Record<string, unknown>;
@@ -86,6 +115,16 @@ export interface Experiments {
    */
   resolveExperiment: (options: FactoryResolveOptions) => FactoryResolvedExperiment;
   /**
+   * Resolves the experiments on a page's related stories (`resolve_relations`)
+   * and, unless `exposure: false`, delivers one exposure per experiment that
+   * applies. Fetch the page again with `resolveExperimentVariants` as
+   * `resolve_experiment_variants` to render the variants. Like
+   * `resolveExperiment`, it does not deduplicate.
+   */
+  resolveRelatedExperiments: (
+    options: FactoryResolveRelatedExperimentsOptions,
+  ) => FactoryResolvedRelatedExperiments;
+  /**
    * Delivers a conversion event for every experiment `visitorId` is bucketed
    * into. Resolves once delivery has settled; never rejects.
    *
@@ -104,9 +143,10 @@ export interface Experiments {
      * @deprecated Pass `visitorId` explicitly:
      * `track('signup', visitorId, { props })`.
      *
-     * This form attributes the conversion to assignments remembered from a
-     * `resolveExperiment` call on this same instance. That only holds when both
-     * happen in one request, so it silently records nothing when the conversion
+     * This form attributes the conversion to assignments remembered from
+     * `resolveExperiment` and `resolveRelatedExperiments` calls on this same
+     * instance. That only holds when the resolve call and the conversion happen
+     * in one request, so it silently records nothing when the conversion
      * arrives in a later request (the usual SSR case), and misattributes on an
      * instance shared between visitors.
      *
@@ -178,9 +218,10 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
  * 2. The `visitorIdOrProps` branch in `track`, along with the `arguments.length`
  *    ambiguity guard it needs, leaving `track(goal, visitorId, options?)` with a
  *    plain signature and a required `visitorId`.
- * 3. `rememberedAssignments` and the `.set` call in `resolveExperiment`. This is
- *    the only per-visitor state left in the factory; dropping it is what makes a
- *    module-scope instance provably safe rather than safe-by-convention.
+ * 3. `rememberedAssignments` and the `.set` calls in `resolveExperiment` and
+ *    `resolveRelatedExperiments`. This is the only per-visitor state left in the
+ *    factory; dropping it is what makes a module-scope instance provably safe
+ *    rather than safe-by-convention.
  * 4. `Assignment.experimentId`, superseded by `experiment.id` and kept only so
  *    1.x readers keep compiling. Lives in `types.ts`, filled in `assign-variant.ts`.
  *
@@ -204,12 +245,12 @@ export function createExperiments({
   // Async deliveries still in flight, so flush() can await them.
   const pending = new Set<Promise<void>>();
 
-  // Assignments remembered by resolveExperiment, solely to keep the deprecated
-  // `track(goal, props)` form working. Keyed by experiment id only, so it cannot
-  // represent more than one visitor at a time, which is exactly why the
-  // supported form takes an explicit visitorId. Its size is bounded by the
-  // number of running experiments, so it does not grow with traffic. Goes away
-  // with the overload.
+  // Assignments remembered by resolveExperiment and resolveRelatedExperiments,
+  // solely to keep the deprecated `track(goal, props)` form working. Keyed by
+  // experiment id only, so it cannot represent more than one visitor at a time,
+  // which is exactly why the supported form takes an explicit visitorId. Its
+  // size is bounded by the number of running experiments, so it does not grow
+  // with traffic. Goes away with the overload.
   const rememberedAssignments = new Map<number, Assignment>();
 
   // An adapter that throws synchronously or rejects asynchronously must never
@@ -330,6 +371,24 @@ export function createExperiments({
         exposure: resolved.exposure,
         delivered,
       };
+    },
+
+    resolveRelatedExperiments({ uuids, visitorId, exposure: fireExposure = true }) {
+      const visitorAssignments = assignments(visitorId);
+      const resolved = resolveRelatedExperiments({
+        experiments,
+        uuids,
+        assignments: visitorAssignments,
+      });
+      for (const assignment of visitorAssignments) {
+        if (
+          resolved.exposures.some((exposure) => exposure.experiment.id === assignment.experiment.id)
+        ) {
+          rememberedAssignments.set(assignment.experiment.id, assignment);
+        }
+      }
+      const delivered = fireExposure ? sendAll(resolved.exposures) : Promise.resolve();
+      return { ...resolved, delivered };
     },
 
     track,

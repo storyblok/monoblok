@@ -96,6 +96,70 @@ describe("deleteOutOfSchemaFields", () => {
     expect(hero.component).toBe("hero");
   });
 
+  it("should remove out-of-schema fields from bloks embedded in richtext", () => {
+    const embeddedHero = (uid: string) => ({
+      type: "blok",
+      attrs: {
+        id: `blok-${uid}`,
+        body: [{ component: "hero", _uid: uid, headline: "Hello", extra_field: "remove-me" }],
+      },
+    });
+    const paragraph = { type: "paragraph", content: [{ type: "text", text: "Hello world" }] };
+    const story = makeStory({
+      text: {
+        type: "doc",
+        content: [
+          paragraph,
+          embeddedHero("uid2"),
+          { type: "blockquote", content: [embeddedHero("uid3")] },
+        ],
+      },
+    });
+    const schemaWithRichtext: ComponentSchemas = {
+      ...schemaDefinition,
+      page: { text: { type: "richtext" } },
+    };
+
+    const { story: result, removedFields } = deleteOutOfSchemaFields(
+      story as any,
+      schemaWithRichtext,
+    );
+
+    const cleanedHero = (uid: string) => ({
+      type: "blok",
+      attrs: {
+        id: `blok-${uid}`,
+        body: [{ component: "hero", _uid: uid, headline: "Hello" }],
+      },
+    });
+    expect((result.content as any).text).toEqual({
+      type: "doc",
+      content: [
+        paragraph,
+        cleanedHero("uid2"),
+        { type: "blockquote", content: [cleanedHero("uid3")] },
+      ],
+    });
+    expect(removedFields).toEqual([
+      { component: "hero", field: "extra_field" },
+      { component: "hero", field: "extra_field" },
+    ]);
+  });
+
+  it("should keep richtext without embedded bloks and empty richtext unchanged", () => {
+    const text = {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Hello world" }] }],
+    };
+    const story = makeStory({ text, text__i18n__de: "" });
+    const { story: result, removedFields } = deleteOutOfSchemaFields(story as any, {
+      page: { text: { type: "richtext" } },
+    });
+    expect((result.content as any).text).toEqual(text);
+    expect((result.content as any).text__i18n__de).toBe("");
+    expect(removedFields).toEqual([]);
+  });
+
   it("should remove out-of-schema blok array fields", () => {
     const story = makeStory({
       title: "Hello",

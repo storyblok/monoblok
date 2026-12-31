@@ -9,6 +9,46 @@ interface RemovedField {
   field: string;
 }
 
+/** Cleans the bloks embedded in a richtext field, at any depth of the document. */
+function cleanRichtext(
+  node: unknown,
+  schemaDefinition: ComponentSchemas,
+  removedFields: RemovedField[],
+): unknown {
+  if (!node || typeof node !== "object") {
+    return node;
+  }
+
+  const { type, attrs, content } = node as {
+    type?: string;
+    attrs?: Record<string, unknown>;
+    content?: unknown;
+  };
+
+  if (type === "blok" && Array.isArray(attrs?.body)) {
+    return {
+      ...node,
+      attrs: {
+        ...attrs,
+        body: attrs.body.map((item: unknown) =>
+          item && typeof item === "object" && !Array.isArray(item)
+            ? cleanBlok(item as Record<string, unknown>, schemaDefinition, removedFields)
+            : item,
+        ),
+      },
+    };
+  }
+
+  if (Array.isArray(content)) {
+    return {
+      ...node,
+      content: content.map((child) => cleanRichtext(child, schemaDefinition, removedFields)),
+    };
+  }
+
+  return node;
+}
+
 function cleanBlok(
   blok: Record<string, unknown>,
   schemaDefinition: ComponentSchemas,
@@ -68,6 +108,8 @@ function cleanBlok(
         }
         return item;
       });
+    } else if (schema[baseFieldName].type === "richtext") {
+      result[key] = cleanRichtext(value, schemaDefinition, removedFields);
     } else {
       // Valid field — keep it
       result[key] = value;

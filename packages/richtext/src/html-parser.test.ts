@@ -39,6 +39,34 @@ describe("hTML → Richtext (strict): marks", () => {
       expect(html === expected || htmlWithoutP === expected).toBe(true);
     });
   });
+
+  it("should keep the color of a highlight that renderRichText wrote", () => {
+    const html = '<p><mark style="background-color: rgb(204, 255, 204);">Hi</mark></p>';
+    expect(renderRichText(htmlToStoryblokRichtext(html))).toBe(html);
+  });
+
+  it("should not turn the text color of a mark into a highlight color", () => {
+    const html = '<p><mark style="color: red;">Hi</mark></p>';
+    expect(renderRichText(htmlToStoryblokRichtext(html))).toBe("<p><mark>Hi</mark></p>");
+  });
+
+  it("should read the highlight color from background-color and not from color", () => {
+    const html = '<mark data-color="red" style="background-color: red; color: inherit">Hi</mark>';
+    const result = htmlToStoryblokRichtext(html);
+    expect(result).toEqual(
+      doc({
+        type: "paragraph",
+        attrs: { textAlign: null },
+        content: [
+          {
+            type: "text",
+            text: "Hi",
+            marks: [{ type: "highlight", attrs: { color: "red" } }],
+          },
+        ],
+      }),
+    );
+  });
 });
 
 describe("hTML → Richtext (strict): Links", () => {

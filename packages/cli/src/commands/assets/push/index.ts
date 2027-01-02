@@ -276,7 +276,10 @@ pushCmd.action(async (assetInput, options, command) => {
       options.shortFilename || assetDataPartial.short_filename || sourceBasename;
     const folderId = options.folder ? Number(options.folder) : undefined;
     // `--folder` overrides any folder stored in the sidecar/`--data`.
-    assetData = { ...toAssetUpload(assetDataPartial, shortFilename), asset_folder_id: folderId };
+    assetData = {
+      ...toAssetUpload(assetDataPartial, shortFilename),
+      ...(folderId !== undefined ? { asset_folder_id: folderId } : {}),
+    };
   }
 
   try {

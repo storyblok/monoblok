@@ -21,7 +21,7 @@ export function buildHighlightExtension(options?: ExtensionOptions<"highlight">)
       return {
         color: {
           default: null,
-          parseHTML: parser?.color ?? mapToAttribute(undefined, "color"),
+          parseHTML: parser?.color ?? mapToAttribute(undefined, "background-color"),
         },
       };
     },

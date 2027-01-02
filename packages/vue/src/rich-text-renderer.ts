@@ -136,12 +136,14 @@ function renderNode(
   options: StoryblokVueRichTextRenderContext,
   key: number | string,
 ): VNode {
-  const content = hasContent(node) ? renderChildren(node.content, options) : [];
-
   // Custom renderer takes full control
   const Custom = resolveComponentOverride(node.type, options.components);
 
   if (Custom) {
+    // Rendered here, not for every node: the branches below render
+    // `node.content` themselves, and rendering it twice per node doubles the
+    // work at every nesting level.
+    const content = hasContent(node) ? renderChildren(node.content, options) : [];
     // When passing context to a custom component, exclude that component type
     // to prevent infinite loops if the custom component uses StoryblokRichText internally
     const contextForCustom = options.components?.[node.type]
@@ -191,11 +193,11 @@ function renderNode(
     return h(tag, { key }, inner);
   }
 
-  const children = hasContent(node) ? renderChildren(node.content, options) : [];
   if (node.type === "emoji") {
     const emojiNode = node as Extract<StoryblokRichTextNodeWithKey, { type: "emoji" }>;
     return h(tag, { key, ...props }, [createTextVNode(emojiNode.attrs.emoji)]);
   }
+  const children = hasContent(node) ? renderChildren(node.content, options) : [];
   return h(tag, { key, ...props }, children);
 }
 

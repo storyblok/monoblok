@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import StoryblokRichText from "../components/StoryblokRichText.vue";
-import type { StoryblokVueRichTextComponentMap } from "../rich-text-renderer.ts";
+import { useStoryblokRichText } from "../composables/use-storyblok-rich-text.ts";
+import {
+  createRichTextRenderer,
+  type StoryblokVueRichTextComponentMap,
+} from "../rich-text-renderer.ts";
+import type { StoryblokRichTextInput } from "@storyblok/richtext";
 import { mount } from "@vue/test-utils";
 import {
   customRendererFixture,
@@ -221,6 +226,154 @@ describe("storyblok vue richtext rendering", () => {
         },
       });
       expect(wrapper.html({ raw: true })).toBe(infinite_loop.expected);
+    });
+  });
+  describe("nesting", () => {
+    it("should render each node once, however deeply it's nested", () => {
+      // Every rendered node looks up its custom component, so counting the
+      // lookups counts the renders.
+      let paragraphRenders = 0;
+      const components = new Proxy({} as StoryblokVueRichTextComponentMap, {
+        get(target, key, receiver) {
+          if (key === "paragraph") {
+            paragraphRenders += 1;
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      let node: Record<string, unknown> = {
+        type: "paragraph",
+        content: [{ type: "text", text: "deep" }],
+      };
+      for (let depth = 0; depth < 16; depth += 1) {
+        node = { type: "blockquote", content: [node] };
+      }
+      const document = { type: "doc", content: [node] } as unknown as StoryblokRichTextInput;
+
+      const render = createRichTextRenderer({ components });
+      const wrapper = mount({ render: () => render(document) });
+
+      expect(wrapper.text()).toBe("deep");
+      // Rendering children twice per level would render it 2^16 times.
+      expect(paragraphRenders).toBe(1);
+    });
+
+    it("should render each node once through StoryblokRichText and useStoryblokRichText", () => {
+      let attrReads = 0;
+      const attrs = {
+        get textAlign() {
+          attrReads += 1;
+          return "center";
+        },
+      };
+      let node: Record<string, unknown> = {
+        type: "paragraph",
+        attrs,
+        content: [{ type: "text", text: "deep" }],
+      };
+      for (let depth = 0; depth < 16; depth += 1) {
+        node = { type: "blockquote", content: [node] };
+      }
+      const document = { type: "doc", content: [node] } as unknown as StoryblokRichTextInput;
+
+      const componentWrapper = mount({
+        render: () => h(StoryblokRichText, { document }),
+      });
+      expect(componentWrapper.text()).toBe("deep");
+      expect(attrReads).toBe(1);
+
+      attrReads = 0;
+      const render = useStoryblokRichText({});
+      const composableWrapper = mount({ render: () => render(document) });
+      expect(composableWrapper.text()).toBe("deep");
+      expect(attrReads).toBe(1);
+    });
+
+    it("should render children once for tables, static-children nodes, tagless nodes, and ignore emoji children", () => {
+      const counts: Record<string, number> = {};
+      const components = new Proxy({} as StoryblokVueRichTextComponentMap, {
+        get(target, key, receiver) {
+          if (typeof key === "string") {
+            counts[key] = (counts[key] ?? 0) + 1;
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      const document = {
+        type: "doc",
+        content: [
+          {
+            type: "table",
+            content: [
+              {
+                type: "tableRow",
+                content: [
+                  {
+                    type: "tableCell",
+                    content: [{ type: "paragraph", content: [{ type: "text", text: "cell" }] }],
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: "code_block",
+            attrs: { class: "ts" },
+            content: [{ type: "text", text: "const x = 1" }],
+          },
+          {
+            type: "doc",
+            content: [
+              { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "nested" }] },
+            ],
+          },
+          {
+            type: "emoji",
+            attrs: { emoji: "🔥" },
+            content: [{ type: "blockquote", content: [{ type: "text", text: "unused" }] }],
+          },
+        ],
+      } as unknown as StoryblokRichTextInput;
+
+      const render = createRichTextRenderer({ components });
+      const wrapper = mount({ render: () => render(document) });
+
+      expect(wrapper.html({ raw: true })).toContain("<td><p>cell</p></td>");
+      expect(wrapper.html({ raw: true })).toContain("const x = 1");
+      expect(wrapper.html({ raw: true })).toContain("<h2>nested</h2>");
+      expect(wrapper.html({ raw: true })).toContain("🔥");
+      expect(counts.tableRow).toBe(1);
+      expect(counts.tableCell).toBe(1);
+      expect(counts.paragraph).toBe(1);
+      expect(counts.heading).toBe(1);
+      expect(counts.text).toBe(3);
+      expect(counts.blockquote ?? 0).toBe(0);
+    });
+
+    it("should preserve custom component slot behavior when content is empty or present", () => {
+      const slotPresence: boolean[] = [];
+      const components: StoryblokVueRichTextComponentMap = {
+        paragraph: (_props, { slots }) => {
+          slotPresence.push(Boolean(slots.default));
+          return h("p", { "data-custom": "true" }, slots.default?.());
+        },
+      };
+      const document = {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [] },
+          { type: "paragraph", content: [{ type: "text", text: "hello" }] },
+        ],
+      } as unknown as StoryblokRichTextInput;
+
+      const wrapper = mount(StoryblokRichText, {
+        props: { document, components },
+      });
+
+      expect(slotPresence).toEqual([false, true]);
+      expect(wrapper.html({ raw: true })).toBe(
+        '<p data-custom="true"></p><p data-custom="true">hello</p>',
+      );
     });
   });
 });

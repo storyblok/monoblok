@@ -1515,6 +1515,157 @@ describe("assets push command", () => {
     );
   });
 
+  it("should preserve asset_folder_id from sidecar json when pushing a single local asset without --folder", async () => {
+    const assetPath = "/tmp/local-asset.png";
+    const assetJsonPath = "/tmp/local-asset.json";
+    const pngBuffer = makePngBuffer(120, 80);
+    preconditions.canLoadLocalFile(assetPath, pngBuffer);
+    preconditions.canLoadLocalFile(
+      assetJsonPath,
+      JSON.stringify({
+        asset_folder_id: 42,
+        meta_data: {
+          alt: "Alt text",
+        },
+      }),
+    );
+    const asset = makeMockAsset({ short_filename: "local-asset.png", asset_folder_id: 42 });
+    preconditions.canUpsertRemoteAssets([asset]);
+
+    await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE, assetPath]);
+
+    expect(actions.createAsset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        asset_folder_id: 42,
+        meta_data: {
+          alt: "Alt text",
+        },
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("should preserve asset_folder_id from --data when pushing a single local asset without --folder", async () => {
+    const assetPath = "/tmp/local-asset.png";
+    const pngBuffer = makePngBuffer(120, 80);
+    preconditions.canLoadLocalFile(assetPath, pngBuffer);
+    const asset = makeMockAsset({ short_filename: "local-asset.png", asset_folder_id: 42 });
+    preconditions.canUpsertRemoteAssets([asset]);
+
+    await assetsCommand.parseAsync([
+      "node",
+      "test",
+      "push",
+      "--space",
+      DEFAULT_SPACE,
+      "--data",
+      '{"asset_folder_id":42,"meta_data":{"alt":"Alt text"}}',
+      assetPath,
+    ]);
+
+    expect(actions.createAsset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        asset_folder_id: 42,
+        meta_data: {
+          alt: "Alt text",
+        },
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("should override sidecar asset_folder_id when --folder is provided", async () => {
+    const assetPath = "/tmp/local-asset.png";
+    const assetJsonPath = "/tmp/local-asset.json";
+    const pngBuffer = makePngBuffer(120, 80);
+    preconditions.canLoadLocalFile(assetPath, pngBuffer);
+    preconditions.canLoadLocalFile(
+      assetJsonPath,
+      JSON.stringify({
+        asset_folder_id: 42,
+      }),
+    );
+    const asset = makeMockAsset({ short_filename: "local-asset.png", asset_folder_id: 99 });
+    preconditions.canUpsertRemoteAssets([asset]);
+
+    await assetsCommand.parseAsync([
+      "node",
+      "test",
+      "push",
+      "--space",
+      DEFAULT_SPACE,
+      "--folder",
+      "99",
+      assetPath,
+    ]);
+
+    expect(actions.createAsset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        asset_folder_id: 99,
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("should omit asset_folder_id when sidecar sets it to null and --folder is not provided", async () => {
+    const assetPath = "/tmp/local-asset.png";
+    const assetJsonPath = "/tmp/local-asset.json";
+    const pngBuffer = makePngBuffer(120, 80);
+    preconditions.canLoadLocalFile(assetPath, pngBuffer);
+    preconditions.canLoadLocalFile(
+      assetJsonPath,
+      JSON.stringify({
+        asset_folder_id: null,
+        meta_data: {
+          alt: "Alt text",
+        },
+      }),
+    );
+    const asset = makeMockAsset({ short_filename: "local-asset.png" });
+    preconditions.canUpsertRemoteAssets([asset]);
+
+    await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE, assetPath]);
+
+    expect(actions.createAsset).toHaveBeenCalledTimes(1);
+    expect(createAssetSpy.mock.calls[0][0].asset_folder_id).toBeUndefined();
+  });
+
+  it("should preserve asset_folder_id from sidecar json when updating an existing single asset without --folder", async () => {
+    const assetPath = "/tmp/local-asset.png";
+    const assetJsonPath = "/tmp/local-asset.json";
+    const pngBuffer = makePngBuffer(120, 80);
+    const localAsset = makeMockAsset({ short_filename: "local-asset.png", asset_folder_id: 42 });
+    const updateSpy = vi.fn();
+    const [remoteAsset] = preconditions.canUpsertRemoteAssets([localAsset], { updateSpy });
+    preconditions.canFetchRemoteAssets([remoteAsset]);
+    preconditions.canLoadLocalFile(assetPath, pngBuffer);
+    preconditions.canLoadLocalFile(
+      assetJsonPath,
+      JSON.stringify({
+        id: localAsset.id,
+        asset_folder_id: 42,
+      }),
+    );
+
+    await assetsCommand.parseAsync(["node", "test", "push", "--space", DEFAULT_SPACE, assetPath]);
+
+    expect(actions.updateAsset).toHaveBeenCalledWith(
+      remoteAsset.id,
+      expect.objectContaining({
+        asset_folder_id: 42,
+      }),
+      expect.anything(),
+    );
+    expect(updateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        asset_folder_id: 42,
+      }),
+    );
+  });
+
   it("should clean up binary and sidecar json when pushing a single local asset with --cleanup", async () => {
     const assetPath = "/tmp/local-asset.png";
     const assetJsonPath = "/tmp/local-asset.json";
@@ -2086,6 +2237,36 @@ describe("assets push command", () => {
       // otherwise shared-asset creation 403s.
       expect(actions.createSharedAsset).toHaveBeenCalledWith(
         expect.objectContaining({ asset_folder_id: 7 }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(process.exitCode).toBe(0);
+    });
+
+    it("should preserve sidecar asset_folder_id when pushing a single asset to a shared library without --folder", async () => {
+      preconditions.hasLibraries([{ id: 7, name: "Brand", accessLevel: "write" }]);
+      preconditions.canUpsertSharedAssets(
+        [makeMockAsset({ short_filename: "hero.png", filename: "hero.png", asset_folder_id: 42 })],
+        { libraryId: 7 },
+      );
+      preconditions.canLoadLocalFile("./hero.png", "binary-content");
+      preconditions.canLoadLocalFile("./hero.json", JSON.stringify({ asset_folder_id: 42 }));
+
+      await assetsCommand.parseAsync([
+        "node",
+        "test",
+        "push",
+        "./hero.png",
+        "--space",
+        DEFAULT_SPACE,
+        "--target",
+        "shared",
+        "--library",
+        "7",
+      ]);
+
+      expect(actions.createSharedAsset).toHaveBeenCalledWith(
+        expect.objectContaining({ asset_folder_id: 42 }),
         expect.anything(),
         expect.anything(),
       );
